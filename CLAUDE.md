@@ -1,0 +1,74 @@
+# PCB – notes for coding agents
+
+Circuit board simulator in the browser: Svelte 5 + TypeScript + Vite, Brownout (SPICE-like engine), three.js (3D), avr8js /
+rp2040js (microcontrollers). It began as a copy of the breadboard simulator `electronics_page`, whose parts and engine it shares;
+that repository is never changed from here. Code and comments are in English.
+The interface is in English, Polish, German, French, Spanish and Italian: write a new text in English as `tr('…')` or
+`` tr`… ${x}` ``, and add its line to every file of `src/lib/lang/` (`pl`, `de`, `fr`, `es`, `it`; texts of tables, such
+as part names, need only those lines). The `i18n` test lists missing ones.
+
+## Save tokens
+- Read only the files the task needs. Every source file starts with a comment that says what it holds: `head -3` first.
+- Never read `package-lock.json`, `public/firmware/*`, `src/lib/arduino-examples.ts`, `src/lib/examples-data.json`,
+  `scripts/examples/circuits.json`, `src/lib/lang/*`, `src/lib/parts/pcb-*.ts` (generated) or `samples/` unless the task is about them.
+- Big files: search them (`grep -n`) and read the part you need: `src/lib/scene3d.ts` (3D), `src/App.svelte`,
+  `src/components/Board.svelte` (2D), `src/lib/pcb/tool.svelte.ts`, `e2e/app.spec.ts`.
+- Run only the tests of the changed area (below). The full suite runs in CI.
+
+## Commands
+- `npm run check` – types (svelte-check), `npx vitest run src/lib/<file>.test.ts` – one unit test file,
+  `npm run build`, then `npx playwright test e2e/<file>.spec.ts -g "<title>" --trace off` – some browser tests (on :4173).
+- CI (`.github/workflows`): check, all unit tests, all e2e tests. WebGL there is software: 3D frames are slow.
+
+## Things to know
+- `Doc = { pcb, sch }`: the board and the schematic are separate circuits, each simulated on its own.
+- Places are in pitches (2.54 mm), y down; rules in mm (`mm()`, `toMm()`), rounded with `snap`.
+- Nets are physical (what the copper touches); `Pcb.nets` holds only which pads are meant to be joined.
+- `pcb/router.ts` only plans (`Plan`); `apply` puts a plan on the board. Selection ids: a part or wire id, `t:<track or via>`,
+  `z:<area>`, `board`, `n:<part.pin>` (a net).
+- `Copper` of a board is kept until the circuit changes: do not work it out again in a frame.
+
+## Where things are
+| Area | Code | Tests |
+|---|---|---|
+| Circuit data, designators, free places | `lib/circuit.ts`, `lib/place.ts`, `lib/editor.ts` (moving, copying) | `circuit`, `editor` |
+| Copper: data, nets and currents, geometry, areas | `lib/pcb/types.ts`, `copper.ts`, `geom.ts`, `zones.ts`, `ratsnest.ts` (missing connections), `layers.ts` | `pcb/copper` |
+| Pads, holes, surface-mount cases, parts from above | `lib/pcb/footprints.ts`, `lib/pcb/topview.ts` | `parts`, e2e `app.spec.ts` (boxes) |
+| Drawing and pushing tracks, autorouter, placement | `lib/pcb/search.ts`, `router.ts`, `autoroute.ts`, `autoplace.ts`; tools in hand `tool.svelte.ts` | `pcb/router`, `pcb/autoroute`, e2e `board` |
+| Design rules | `lib/pcb/drc.ts`, texts `drc-text.ts`, fields `RULE_FIELDS` in `types.ts`; `components/BoardProps.svelte` | `pcb/autoroute`, e2e `board` |
+| 2D board / 3D board | `components/Board.svelte`, `BoardTools.svelte` / `components/Board3D.svelte` + `lib/scene3d.ts`, `lib/pcb/paint.ts` (the made board), `lib/wires3d.ts` | e2e `board`, `view3d` |
+| Schematic | `lib/schematic/*`, `components/Schematic.svelte` | `schematic/*`, e2e `schematic` |
+| Ready circuits (Circuits menu) | `lib/examples.ts`; made by `scripts/examples/make.test.ts` from `circuits.json` | `examples` |
+| Displays (LCD, OLED), I²C bus, libraries for programs | `lib/parts/display.ts`, `lib/displays.ts`, Waveshare OLEDs `lib/parts/oled-modules.ts` + `lib/oleds.ts`, `lib/i2c.ts`, `lib/engine/module.ts`, `lib/micropython.ts`, `tools/arduino/libraries` | `displays`, `oleds`, `arduino/compile` |
+| Parts (one file per kind, registry in `lib/parts/index.ts`, shape in `types.ts`) | `lib/parts/*` (tables of real models: `discrete-models`, `opamp-models`, `logic-chips`; types made from them: `discretes`, `power`, `analog`, `analog-more`, `passive-more`) | `parts`, `ics`, `digital`, `families`, `logic-chips`, `real-parts`, `power-parts` |
+| Simulation (Brownout), diagnostics | `lib/simulate.ts`, `lib/engine/*`, `lib/messages.ts` (needs the result), `lib/hints.ts` (wiring alone) | `simulate`, `outputs`, `messages`, `hints`, `engine/*` |
+| Microcontrollers (Nano, Pico, Pico 2, STM32 Nucleo) | `lib/mcu.ts`, `lib/stm32.ts` (STM32 emulator), `lib/thumb.ts` and `tools/pico2/plain.go` (fast path of the plain instructions), `lib/rp2350.ts` + `tools/pico2` (RP2350 emulator, wasm), `lib/parts/mcu.ts`, `lib/parts/nucleo.ts` (boards drawn by `lib/parts/pcb.ts` from `scripts/pcb`), `components/ProgramPane.svelte` | `mcu`, `thumb`, `examples-mcu` |
+| Tracks on boards: autorouter, copper of small modules | `lib/parts/route.ts`, `lib/parts/copper.ts`, `scripts/pcb` | `copper` |
+| Servo, sensors; SPI, UART, 1-Wire on the pins | `lib/parts/sensor.ts`, `lib/sensors.ts`, `lib/pinlines.ts`, `lib/serialpins.ts`, `lib/nano.ts` | `buses` |
+| Converters, half-bridge drivers, charger, CD4046 | `lib/parts/converters.ts`, `lib/parts/modules.ts`, `lib/engine/switcher.ts` | `converters` |
+| Quartz crystal (a ready clock, no vibrations) | `lib/parts/crystal.ts`, `lib/crystal.ts` (used by `simulate.ts`, `messages.ts`, `hints.ts`) | `crystal` |
+| I²C, SPI, RS-485, CAN chips, microSD | `lib/parts/bus-chips.ts`, `lib/busparts.ts`, `lib/sdimage.ts` | `bus-chips` (helpers: `lib/testbench.ts`) |
+| Keypads, encoder, motors, TFT, WS2812B, MAX7219, scale, IR receiver and IR LED (`lib/parts/light.ts`) | `lib/parts/input-output.ts`, `lib/parts/drives.ts`, `lib/parts/desk.ts` (shared drawing), `lib/ioparts.ts` | `ioparts`, `irled` |
+| FPGA board: compiler of VHDL and SystemVerilog, the board | `lib/hdl/` (`verilog.ts`, `vhdl.ts` → `ir.ts` → `codegen.ts`, pins `pins.ts`), `lib/fpga.ts`, `lib/parts/fpga.ts`, `components/HdlPane.svelte` | `hdl/*`, `fpga`, e2e `fpga` |
+| Overlays, logic levels | `lib/overlays.ts`, `lib/levels.ts`, `components/Overlays.svelte` | `overlays`, `levels` |
+| Scopes, logic analyzer | `lib/scopes.ts`, `components/Scope*.svelte`, `LogicPane.svelte` | `scopes` |
+| Imported parts, SPICE | `lib/partfile/*`, `lib/spice.ts` | `partfile/*`, `spice` |
+| File examples in Help | `lib/file-formats.ts`, `components/FileFormats.svelte` | `file-formats`, e2e `import` |
+| File menu (open, save, export, import, autosave), keyboard shortcuts | `lib/file-actions.svelte.ts`, `lib/shortcuts.ts` | e2e `import`, `history`, `dialog-keys`, `app.spec.ts` |
+| Windows: Options, Help, Offline, import report | `components/*Dialog.svelte` (frame: `Dialog.svelte`) | e2e `app.spec.ts`, `offline`, `import` |
+| Moving, snapping and tabs of pop-up windows; the flag picker | `lib/windows.ts`, `components/LangPicker.svelte` | e2e `windows`, `language` |
+| Files, version history, link, settings, BOM, search | `lib/files.ts`, `lib/versions.ts`, `lib/share.ts`, `lib/settings.ts`, `lib/bom.ts`, `lib/catalog.ts` | same names, e2e `bom`, `catalog`, `import`, `history` |
+| Language (6 of them) | `lib/i18n.ts` (`tr`), `lib/lang/*.ts` (texts: search, don't read), `lib/parts/names.ts` | `i18n`, e2e `language` |
+| Menus and app wiring | `App.svelte`, `components/MenuBar.svelte` | e2e `app.spec.ts` |
+
+Unit tests sit next to the code: `src/lib/<name>.test.ts`. End-to-end helpers: `e2e/helpers.ts`.
+
+## 3D speed
+Big boards are the heavy case. Two separate limits:
+- Pixels: with software WebGL (no graphics card, as in CI) it draws about 3 frames a second (resolution, anti-aliasing,
+  shadows). When frames are slow, `Scene3D.pace` draws a turning camera with fewer pixels and sharpens it when it stops.
+  The time of `render()` says nothing about the card: a slow card shows only as a late next frame.
+- The page's own work, which limits a computer with a graphics card: `Scene3D.update` runs about 30 times a second, so
+  nothing there (or in `Sim.read`, `diagnose`) may be worked out again while the circuit stays the same. Draw calls
+  cost mostly material switches: use `sharedMaterial`, and `ownMaterial` before changing one.
+To measure the second without the first, draw a tiny picture (`scene3d.resize(32, 20)`) and profile.

@@ -31,14 +31,14 @@ test.describe('low quality', () => {
     await menu(page, 'Circuits', 'LED with resistor');
     await to3d(page);
     await expect.poll(() => dots(page), { timeout: 20_000 }).toBeGreaterThan(5);
-    // R1 stands at (8, 3), its body in the middle between its legs.
-    let p = await place(page, 10, 3, 0.5);
+    // R1 stands upright from (8, 3) to (8, 7).
+    let p = await place(page, 8, 5, 0.5);
     await page.mouse.click(p.x, p.y, { button: 'right' });
     await expect(inspector(page)).toContainText('Resistor');
     await page.keyboard.press('Escape');
-    // Dragged two pitches to the right: its tracks follow, so the current goes on.
-    p = await place(page, 10, 3, 0.5);
-    const q = await place(page, 11, 4, 0.5);
+    // Dragged a pitch to the right: its tracks follow, so the current goes on.
+    p = await place(page, 8, 5, 0.5);
+    const q = await place(page, 9, 5, 0.5);
     await page.mouse.move(p.x, p.y);
     await page.mouse.down();
     await page.mouse.move(q.x, q.y, { steps: 6 });

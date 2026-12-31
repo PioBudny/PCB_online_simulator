@@ -1,5 +1,5 @@
 // Blink: the LED on pin D13 (and the board's own "L" LED) goes on and off every half second.
-// Wire an LED with a 220 Ω resistor from D13 to GND to see it on the breadboard too.
+// Wire an LED with a 220 Ω resistor from D13 to GND to see it on the board too.
 
 void setup() {
   pinMode(13, OUTPUT);

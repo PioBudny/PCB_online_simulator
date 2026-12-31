@@ -44,7 +44,7 @@
   import { si } from './lib/parts/format';
   import { backdrop } from './lib/backdrops';
   import { loadSettings, saveSettings } from './lib/settings';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { History, buzz, click } from './lib/editor';
   import { toPng, type Picture } from './lib/image';
   import { shortcut, type Shortcuts } from './lib/shortcuts';
@@ -53,7 +53,7 @@
   let { first }: { first: Doc } = $props();
   // A project in the link wins (unless the page was left before the link followed the last change); without one the last
   // autosaved project comes back; the first visit gets a working example.
-  let doc = $state<Doc>(location.hash.length > 1 && !linkIsOld() ? decode(location.hash) : (restoreAutosave() ?? first));
+  let doc = $state<Doc>(location.hash.length > 1 && !linkIsOld() ? decode(location.hash) : (restoreAutosave() ?? untrack(() => first)));
   let settings = $state(loadSettings());
   /** The board and the schematic are two circuits of their own: the one that is shown is what the page works on. */
   const schematic = $derived(settings.view === 'sch');

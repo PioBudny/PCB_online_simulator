@@ -305,7 +305,7 @@ test('keys: V switches 2D/3D, P the schematic, Space pauses and runs the simulat
   await page.keyboard.press('v');
   await expect(page.getByLabel('Board in 3D')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: '3D', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  // From the schematic, V and P go back to the breadboard as it was: 3D.
+  // From the schematic, V and P go back to the board as it was: 3D.
   await page.keyboard.press('p');
   await expect(sch).toBeVisible();
   await page.keyboard.press('v');
