@@ -358,7 +358,7 @@
         { label: tr('Save…'), key: 'Ctrl+S', action: () => (saveOpen = true) },
         { label: tr('Version history…'), action: () => (files.saveNow(), (historyOpen = true)) },
         { label: schematic ? tr('Export schematic as PNG') : viewName === '3d' ? tr('Export 3D view as PNG') : tr('Export board as PNG'), action: () => files.exportImage('png') },
-        { label: schematic ? tr('Export schematic as SVG') : viewName === '3d' ? tr('Export 3d as SVG') : tr('Export board as SVG'), action: () => files.exportImage('svg'), disabled: viewName === '3d' },
+        { label: schematic ? tr('Export schematic as SVG') : viewName === '3d' ? tr('Export 3D view as SVG') : tr('Export board as SVG'), action: () => files.exportImage('svg'), disabled: viewName === '3d' },
         { label: tr('Export SPICE netlist (.cir)'), action: () => files.exportSpice() },
         { label: tr('Bill of materials…'), action: () => (bomOpen = true) },
         { label: files.copied ? tr('Link copied!') : tr('Copy link to this project'), action: () => files.copyLink() },

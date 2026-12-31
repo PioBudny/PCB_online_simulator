@@ -8,7 +8,7 @@ import { PICO2_COPPER } from './pcb-pico2-copper';
 import { NUCLEO_BUSES, PICO_BUSES } from './programs';
 import ARDUINO from '../arduino-examples';
 
-// Microcontroller boards that plug into the breadboard. The engine runs their firmware (see ../mcu.ts): the Arduino
+// Microcontroller boards that stand on the board. The engine runs their firmware (see ../mcu.ts): the Arduino
 // Nano its compiled program (Intel HEX, parameter `hex`), the Raspberry Pi Pico and Pico 2 a MicroPython program (`script`).
 // Both lie with the USB connector on the left and straddle the center channel: the Nano's rows are 6 pitches apart
 // (rows d and h), the Picos' 7 (rows c and h). Pin ids are the engine's.

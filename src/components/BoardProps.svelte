@@ -9,7 +9,7 @@
   import { trackLimit } from '../lib/overlays';
   import { MAX_SIDE } from '../lib/files';
   import { copperOf } from '../lib/pcb/copper';
-  import { LAYER_NAMES, PRESETS, layersOf, mm, snap, toMm, type Layer, type Pcb, type Rules } from '../lib/pcb/types';
+  import { LAYER_NAMES, PRESETS, RULE_FIELDS, layersOf, mm, snap, toMm, type Layer, type Pcb } from '../lib/pcb/types';
   import { collidingLayers, setLayers } from '../lib/pcb/layers';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
 
@@ -35,10 +35,6 @@
   });
   const volts = $derived(track || via ? result.v[copperOf(plain).node.get(what) ?? ''] : undefined);
 
-  const RULES: [keyof Rules, string, number, number][] = [
-    ['track', 'New track', 0.09, 5], ['power', 'New power track', 0.09, 10], ['clear', 'Clearance', 0.05, 5], ['min', 'Thinnest track', 0.05, 5],
-    ['via', 'New via', 0.3, 5], ['drill', 'Hole of a new via', 0.1, 4], ['ring', 'Copper round a hole', 0, 2], ['edge', 'Copper to edge', 0, 5], ['holes', 'Hole to hole', 0, 5],
-  ];
   const preset = $derived(PRESETS.find((p) => JSON.stringify(p.rules) === JSON.stringify($state.snapshot(pcb.rules)))?.id ?? '');
   /** A number field in mm: takes what is typed when it is within the range. */
   function take(e: Event & { currentTarget: HTMLInputElement }, now: number, lo: number, hi: number, set: (mm: number) => void) {
@@ -92,7 +88,7 @@
         {#each PRESETS as p}<option value={p.id}>{tr(p.name)}</option>{/each}
       </select>
     </label>
-    {#each RULES as [k, label, lo, hi] (k)}{@render num(tr(label), pcb.rules[k], lo, hi, (v) => (pcb.rules[k] = v))}{/each}
+    {#each RULE_FIELDS as [k, label, lo, hi] (k)}{@render num(tr(label), pcb.rules[k], lo, hi, (v) => (pcb.rules[k] = v))}{/each}
   </div>
   <p class="pins">{tr`${pcb.tracks.length} tracks, ${pcb.vias.length} vias, ${pcb.zones.length} copper areas, ${pcb.nets.length} nets`}</p>
 {:else if track}

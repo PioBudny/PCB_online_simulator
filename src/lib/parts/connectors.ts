@@ -1,5 +1,4 @@
 // Parts that only make sense on a printed board: pin headers, screw terminals, a jumper, a test point, a mounting hole.
-import { tr } from '../i18n';
 import type { Sym } from '../schematic/symbols';
 import { METAL, type PartDef, type Solid } from './types';
 
@@ -63,7 +62,7 @@ export const jumper = {
   params: { on: { label: 'Cap', options: [[1, 'on'], [0, 'off']] } }, defaults: { on: 1 },
   press: { param: 'on', mode: 'toggle' },
   sim: (p) => (p.on ? [{ kind: 'resistor', pins: ['a', 'b'], params: { resistance: 0.02 } }] : []),
-  label: (p) => (p.on ? tr('closed') : tr('open')),
+  label: (p) => (p.on ? 'closed' : 'open'),
   words: ['zworka', 'link'],
   art: {
     '2d': (p) => `<rect x="-0.48" y="-0.48" width="1.96" height="0.96" rx="0.06" fill="${BLACK}"/>${[0, 1].map((x) => `<rect x="${x - 0.13}" y="-0.13" width="0.26" height="0.26" fill="${GOLD}"/>`).join('')}${p.on ? '<rect x="-0.42" y="-0.42" width="1.84" height="0.84" rx="0.1" fill="#1f5fae" stroke="#0e3566" stroke-width="0.05"/><rect x="0.2" y="-0.14" width="0.6" height="0.28" rx="0.06" fill="#0e3566"/>' : ''}`,

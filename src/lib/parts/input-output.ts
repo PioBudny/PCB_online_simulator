@@ -66,7 +66,7 @@ function keypad(type: string, name: string, cols: number): PartDef {
 export const keypad16 = keypad('keypad', 'Keypad, 16 keys', 4);
 export const keypad12 = keypad('keypad12', 'Keypad, 12 keys', 3);
 
-// ---- On the breadboard ----
+// ---- On the board ----
 
 const axis = (label: string): Param => ({ label, range: [-100, 100, 1], unit: '%', common: [0, -100, 100] });
 const JOY: Board = {

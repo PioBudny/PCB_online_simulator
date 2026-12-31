@@ -21,7 +21,7 @@ const isI2c = (p: Params) => p.bus === 'i2c';
 /** Its supply, and what an open input reads as. */
 const inputs = (rst: string) => [supply('vcc', 'gnd'), ...['din', 'clk', 'dc', rst].map((q) => R(q, 'gnd', 1e6)), R('cs', 'vcc', 1e6)];
 
-// ---- 0.96″ and 1.3″, on the breadboard ----
+// ---- 0.96″ and 1.3″, on the board ----
 
 const PINS = row([['vcc', 'VCC', 'to +3.3 V'], ['gnd', 'GND', MINUS], ['nc', 'NC', 'not connected inside'], ['din', 'DIN', DIN], ['clk', 'CLK', CLK], ['cs', 'CS', CS], ['dc', 'D/C', 'SPI: low for commands, high for data; I²C: low (or open) address 0x3C, high 0x3D'], ['rst', 'RES', RES]]);
 type Small = { board: Board; panel: Panel; chip: OledChip; most: number };

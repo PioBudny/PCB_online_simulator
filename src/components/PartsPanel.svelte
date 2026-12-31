@@ -59,7 +59,7 @@
             </button>
           </li>
         {:else}
-          <li class="none">{tr('Nothing found. Try a kind (diode, tranzystor) or a part number; other parts can be imported (File → Import part).')}</li>
+          <li class="none">{tr('Nothing found. Try a kind (diode, transistor) or a part number; other parts can be imported (File → Import part).')}</li>
         {/each}
       </ul>
     {/if}

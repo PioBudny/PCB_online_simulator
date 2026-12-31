@@ -2,13 +2,9 @@
 import type { Circuit } from '../circuit';
 import { tr } from '../i18n';
 import type { Msg } from '../messages';
-import type { Rule, Violation } from './drc';
+import type { Violation } from './drc';
 import { drc } from './drc';
 
-export const RULE_NAMES: Record<Rule, string> = {
-  short: 'Two nets joined', clearance: 'Copper too near', width: 'Track too thin', ring: 'Too little copper round a hole', holes: 'Holes too near', edge: 'Too near the edge',
-  missing: 'Not connected yet', overlap: 'Parts on top of each other', outside: 'Part off the board', dangling: 'Leads nowhere',
-};
 const n = (x?: number) => `${+(x ?? 0).toFixed(2)} mm`;
 
 /** What it is called: a track, a via, or the pad's own name. */

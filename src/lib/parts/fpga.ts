@@ -7,7 +7,7 @@ import { HDL_EXAMPLES } from '../hdl/examples';
 
 // FPGA boards. The design is written in VHDL or SystemVerilog in the Program window and runs in ../fpga.ts. Parameters:
 // `src` the program, `lang` its language, `pcf` the pins of its ports (a constraint file).
-// The TinyFPGA BX (Lattice iCE40LP8K, 16 MHz) plugs into the breadboard across the channel, its rows 6 pitches apart
+// The TinyFPGA BX (Lattice iCE40LP8K, 16 MHz) has two rows of pins, its rows 6 pitches apart
 // (d and h), with the USB connector on the left. The pins, the row
 // spacing and the places of the parts and the copper (pcb-tinyfpga.ts) are from the board's design files.
 

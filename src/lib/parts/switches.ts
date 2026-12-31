@@ -52,7 +52,7 @@ export const button2 = {
   group: 'Basic parts',
   box: [-0.3, -0.75, 2.3, 0.75],
   symbol: "<path d='M0 0.4H1.2M2.8 0.4H4M1 -0.2H3M2 -0.2V-1M1.6 -1H2.4'/><circle cx='1.2' cy='0.4' r='0.12'/><circle cx='2.8' cy='0.4' r='0.12'/>",
-  // 6 × 3.5 mm tact switch with two legs 5 mm apart: it fits a breadboard row. Pressing connects the legs.
+  // 6 × 3.5 mm tact switch with two legs 5 mm apart. Pressing connects the legs.
   pins: [
     { id: 'p1', x: 0, y: 0, name: 'leg 1', does: 'joined to leg 2 while pressed', tag: '1' },
     { id: 'p2', x: 2, y: 0, name: 'leg 2', does: 'joined to leg 1 while pressed', tag: '2' },

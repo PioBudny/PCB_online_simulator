@@ -1,4 +1,4 @@
-// Backgrounds of the breadboard views (Options → Appearance): what the board lies on in 2D and 3D.
+// Backgrounds of the board views (Options → Appearance): what the board lies on in 2D and 3D.
 
 export type BackdropId = 'plain' | 'esd' | 'wood' | 'workshop' | 'paper';
 

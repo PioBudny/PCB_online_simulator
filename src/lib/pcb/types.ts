@@ -61,3 +61,8 @@ export function nextId(list: { id: string }[], prefix: string) {
   for (const x of list) if (x.id.startsWith(prefix)) n = Math.max(n, +x.id.slice(prefix.length) || 0);
   return `${prefix}${n + 1}`;
 }
+/** The rules as they stand in the board's window: name, least and largest value (mm). */
+export const RULE_FIELDS: [keyof Rules, string, number, number][] = [
+  ['track', 'New track', 0.09, 5], ['power', 'New power track', 0.09, 10], ['clear', 'Clearance', 0.05, 5], ['min', 'Thinnest track', 0.05, 5],
+  ['via', 'New via', 0.3, 5], ['drill', 'Hole of a new via', 0.1, 4], ['ring', 'Copper round a hole', 0, 2], ['edge', 'Copper to edge', 0, 5], ['holes', 'Hole to hole', 0, 5],
+];

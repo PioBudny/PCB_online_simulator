@@ -71,7 +71,7 @@
   let box = $state<{ a: Pt; b: Pt; add: boolean } | null>(null);
   /** More than one symbol selected (by the box or Shift+click); `selected` is one of them. */
   let multi = $state<string[]>([]);
-  // Something else chose another part (the parts list, Esc, the breadboard): the group selection ends.
+  // Something else chose another part (the parts list, Esc): the group selection ends.
   $effect(() => {
     if (multi.length && (!selected || !multi.includes(selected))) multi = [];
   });
@@ -93,7 +93,7 @@
   const netOfPin = $derived(new Map(drawn.flatMap((g, i) => g.pins.map((p) => [p, i] as const))));
 
   // Current flow: dots along the wires (each stretch carries what the pins beyond it take, see flow.ts) and straight
-  // through two-pin parts from pin to pin, moved every frame like on the breadboard.
+  // through two-pin parts from pin to pin, moved every frame like on the board.
   const flows = $derived.by((): WireFlow[] => {
     if (!settings?.showCurrent || !settings.running) return [];
     const at = (ref: string) => pins.get(ref)?.p;
@@ -330,7 +330,7 @@
       if (at.flip) delete at.flip;
       else at.flip = true;
   }
-  /** Deletes the selected wire branch, power symbol or part (the part leaves the breadboard too). */
+  /** Deletes the selected wire branch, power symbol or part. */
   export function remove() {
     const s = circuit.sch;
     if (!s) return;

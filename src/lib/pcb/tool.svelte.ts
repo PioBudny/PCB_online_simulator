@@ -25,6 +25,8 @@ export const TOOLS: { id: ToolName; name: string; key: string; hint: string }[] 
   { id: 'connect', name: 'Connection', key: 'N', hint: 'Say which pins belong together: a thin line shows what is still to be laid' },
   { id: 'measure', name: 'Measure', key: 'M', hint: 'Measure a distance' },
 ];
+/** What a track being drawn does about copper in its way. */
+export const ROUTE_MODES = [['push', 'Push others aside'], ['around', 'Walk around'], ['mark', 'Mark what is in the way']] as const;
 export const TOOL_KEYS: Record<string, ToolName> = Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.id]));
 /** Track widths W goes through (mm). */
 export const WIDTHS = [0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.8, 1, 1.5, 2, 3];

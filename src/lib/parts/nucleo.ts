@@ -7,8 +7,8 @@ import { PAINT, circle, paintLayers, strokes, svgLayers, type Layer } from './pc
 import { NUCLEO_PCB } from './pcb-nucleo';
 import { NUCLEO_TRACKS } from './pcb-nucleo-tracks';
 
-// The NUCLEO-G0B1RE: ST's board with an STM32G0B1RE (Cortex-M0+) and a built-in ST-LINK. Too wide for a breadboard,
-// it lies on the desk behind it, and jumper wires go from its Arduino sockets to the holes. MicroPython runs in the
+// The NUCLEO-G0B1RE: ST's board with an STM32G0B1RE (Cortex-M0+) and a built-in ST-LINK. Too wide for the board,
+// it lies on the desk behind it, and jumper wires go from its Arduino sockets to the pads. MicroPython runs in the
 // emulator of ../stm32.ts. Part units: pitches from the board's bottom left corner, y down (the board is at y < 0).
 
 /** Pins of the engine element, in the order of `sim`: all I/O pins, then the supply. */

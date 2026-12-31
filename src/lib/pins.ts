@@ -28,7 +28,7 @@ export function pinTag(pin: Pin) {
 }
 
 /** Does the pins only overlay hide the part's body? Not those of instruments and sources, whose front panels stand
- *  behind the board; boards that lie on the desk (a NUCLEO, a servo) are hidden like the parts on the breadboard. */
+ *  behind the board; boards that lie on the desk (a NUCLEO, a servo) are hidden like the parts on the board. */
 export const pinsOnlyHides = (def?: PartDef) => !!def && (def.place !== 'top' || !!def.flat);
 
 /** A pin's label and the side of the pin it goes to: [0, -1] above it, [1, 0] right of it. */

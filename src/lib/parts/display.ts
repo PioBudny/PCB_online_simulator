@@ -216,7 +216,7 @@ export const lcd = withModels({
 
 const BUS = { gnd: ['GND', 'ground (−)', 'black'], vcc: ['VCC', 'to + (3.3–5 V)', 'red'], sda: ['SDA', 'I²C data', 'blue'], scl: ['SCL', 'I²C clock', 'yellow'] } as const;
 type BusPin = keyof typeof BUS;
-/** Height of a module's board over the breadboard's top, and of the ends of its pins. */
+/** Height of a module's board over the board's top, and of the ends of its pins. */
 export const LOW = -2.2, PIN_TOP = 0.9;
 /** A column of four sockets for jumper wires at x = 0, the middle of the column at `y`. */
 const column = (order: BusPin[], y: number, does: Partial<Record<BusPin, string>> = {}): PartDef['pins'] => order.map((id, k) => ({

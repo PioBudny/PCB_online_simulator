@@ -35,9 +35,8 @@
       <legend>{tr('Board and editing')}</legend>
       <label>
         {tr('Highlight under the mouse')}
-        <select bind:value={settings.highlight} title={tr('What lights up green when the mouse is over a hole, a pin or a wire')}>
+        <select bind:value={settings.highlight} title={tr('What lights up green when the mouse is over a pad, a track or a wire')}>
           <option value="net">{tr('Everything connected (net)')}</option>
-          <option value="strip">{tr('Only the strip of holes')}</option>
           <option value="off">{tr('Nothing')}</option>
         </select>
       </label>
@@ -61,7 +60,7 @@
       </label>
       <label>
         {tr('Background')}
-        <select bind:value={settings.backdrop} title={tr('What the breadboard lies on, in 2D and 3D')}>
+        <select bind:value={settings.backdrop} title={tr('What the board lies on, in 2D and 3D')}>
           {#each BACKDROPS as b}<option value={b.id}>{tr(b.label)}</option>{/each}
         </select>
       </label>
@@ -95,8 +94,8 @@
       <div>
         <label for="opt-view">{tr('View')}</label>
         <select id="opt-view" bind:value={settings.view}>
-          <option value="2d">{tr('Breadboard 2D')}</option>
-          <option value="3d">{tr('Breadboard 3D')}</option>
+          <option value="2d">{tr('Board 2D')}</option>
+          <option value="3d">{tr('Board 3D')}</option>
           <option value="sch">{tr('Schematic')}</option>
         </select>
       </div>

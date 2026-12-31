@@ -1,7 +1,7 @@
 // Service worker of the offline version. The build (see vite.config.ts) puts the list of the site's files and a
 // version in place of the two names below: every file is kept in the browser, so the page also opens without internet.
 const FILES = self.__FILES__;
-const CACHE = 'breadboard-' + self.__VERSION__;
+const CACHE = 'pcb-' + self.__VERSION__;
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -12,7 +12,7 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('breadboard-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('pcb-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

@@ -1,7 +1,7 @@
 {
-  "name": "Breadboard – circuit simulator",
-  "short_name": "Breadboard",
-  "description": "Place parts on a breadboard, wire them up and watch the live simulation. Works offline.",
+  "name": "PCB – circuit board simulator",
+  "short_name": "PCB",
+  "description": "Place parts on a circuit board, lay the tracks and watch the live simulation. Works offline.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

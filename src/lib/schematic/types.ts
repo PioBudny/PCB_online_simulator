@@ -1,5 +1,5 @@
-// Schematic data stored with the circuit (and in the link). Parts are shared with the breadboard (same ids and
-// parameters); the schematic keeps only where each symbol stands and which pins are wired together.
+// Schematic data stored with the circuit (and in the link). The parts are those of the circuit;
+// the schematic keeps only where each symbol stands and which pins are wired together.
 
 /** Where a symbol stands: grid position of its origin, quarter turns clockwise and a mirror image (before turning). */
 export type Place = { x: number; y: number; rot: number; flip?: boolean };

@@ -4,7 +4,7 @@
   import { tr } from '../lib/i18n';
   import type { Settings } from '../lib/settings';
   import { LAYER_COLORS, LAYER_NAMES, toMm } from '../lib/pcb/types';
-  import { GRIDS, TOOLS, WIDTHS, type BoardTool, type ToolName } from '../lib/pcb/tool.svelte';
+  import { GRIDS, ROUTE_MODES, TOOLS, WIDTHS, type BoardTool, type ToolName } from '../lib/pcb/tool.svelte';
   import { airwires } from '../lib/pcb/ratsnest';
   import type { Circuit } from '../lib/circuit';
 
@@ -22,7 +22,6 @@
     connect: '<path d="M5 15L15 5" stroke-dasharray="2.4 2"/><circle cx="4" cy="16" r="1.8"/><circle cx="16" cy="4" r="1.8"/>',
     measure: '<path d="M2.5 13.5l11-11 4 4-11 11z"/><path d="M6 10l1.6 1.6M8.6 7.4l1.6 1.6M11.2 4.8l1.6 1.6" />',
   };
-  const MODES = [['push', 'Push others aside'], ['around', 'Walk around'], ['mark', 'Mark what is in the way']] as const;
 </script>
 
 <div class="tools" role="toolbar" aria-orientation="vertical" aria-label={tr('Drawing tools')}>
@@ -51,7 +50,7 @@
       </select>
     </label>
     <label title={tr('What to do about other tracks in the way (Shift+R)')}>{tr('Obstacles')}
-      <select bind:value={settings.routeMode}>{#each MODES as [v, name]}<option value={v}>{tr(name)}</option>{/each}</select>
+      <select bind:value={settings.routeMode}>{#each ROUTE_MODES as [v, name]}<option value={v}>{tr(name)}</option>{/each}</select>
     </label>
     <span class="hint">{tool.routing ? tr('Click: bend · V: via · /: turn the bend · Backspace: back · Ctrl+click: finish · Esc: stop') : tr('Click a pad or a track to start')}</span>
   {:else if tool.tool === 'via'}

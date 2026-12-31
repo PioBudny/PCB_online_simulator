@@ -28,7 +28,7 @@
     </details>
   </section>
 {/each}
-<p class="note">{@html tr('Not read: LTspice schematics (.asc), KiCad, Eagle and Fritzing files, Gerber files, pictures. The PNG, SVG, CSV and SPICE netlist files that File → Save writes are for other programs; to open a circuit again, save it as <code>.circuit.json</code>.')}</p>
+<p class="note">{@html tr('Not read: LTspice schematics (.asc), KiCad, Eagle and Fritzing files, Gerber files, pictures. The PNG, SVG, CSV and SPICE netlist files that File → Save writes are for other programs; to open a project again, save it as <code>.pcb.json</code>.')}</p>
 
 <style>
   section { border-top: 1px solid var(--line); padding: 0.5rem 0; }
