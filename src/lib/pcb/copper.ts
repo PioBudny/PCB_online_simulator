@@ -5,12 +5,15 @@ import type { Circuit, PartInst, Pt } from '../circuit';
 import { toBoard } from '../circuit';
 import { footprintOf, offBoard, type Pad } from './footprints';
 import { Index, at, boxOf, dist, gap, inside, segSeg, toSeg, type Box, type Shape } from './geom';
-import { ALL, BIT, maskOf, mm, type Net, type Pcb } from './types';
+import { edgeOf } from './edge';
+import { textLines } from './strokes';
+import { ALL, BIT, classOf, maskOf, mm, type Net, type Pcb } from './types';
 import { fillZone, type Fill } from './zones';
 
 export type Item = Shape & Box & {
-  kind: 'pad' | 'track' | 'via';
-  /** `part.pin` of a pad, the id of a track or via. */
+  /** `text`: one stroke of a text written in copper. */
+  kind: 'pad' | 'track' | 'via' | 'text';
+  /** `part.pin` of a pad, the id of a track, via or text. */
   ref: string;
   /** Layers it has copper on (bits). */
   mask: number;
@@ -18,6 +21,8 @@ export type Item = Shape & Box & {
   k: number;
   /** Middle, and the hole through the board. */
   c: Pt; hole?: number;
+  /** Pads: number in the footprint, and how areas meet it. */
+  pad?: number; join?: 'solid' | 'none';
 };
 /** A filled area: its zone and layer (a bit), islands that reach something of their net, and the node each belongs to. */
 export type Area = { id: string; fill: Fill; node: string; layer: number };
@@ -36,6 +41,9 @@ export type Copper = {
   nets: Map<string, Set<string>>;
   /** The declared net of each pin. */
   want: Map<string, Net>;
+  /** Distance (pitches) a node keeps from others by the classes of its nets, where it is not the board's usual one; the
+   *  usual and the largest one. */
+  clear: Map<string, number>; usual: number; most: number;
   /** For the currents, worked out when first asked for. */
   meshes?: Mesh[];
 };
@@ -72,21 +80,36 @@ class Union {
 /** The copper shapes of a circuit's board. */
 export function itemsOf(c: Circuit): Item[] {
   const b = c.pcb!, all = maskOf(b), out: Item[] = [];
-  const add = (x: Shape & Pick<Item, 'kind' | 'ref' | 'mask' | 'c' | 'hole'>) => out.push({ ...x, ...boxOf(x), k: out.length });
+  const add = (x: Shape & Pick<Item, 'kind' | 'ref' | 'mask' | 'c' | 'hole' | 'pad' | 'join'>) => out.push({ ...x, ...boxOf(x), k: out.length });
   for (const inst of c.parts) {
     if (offBoard(inst.type)) continue;
     // A surface-mount pad is on the part's side; on a one-sided board everything is at the bottom.
     const own = b.layers === 1 ? BIT.B : inst.side ? BIT.B : BIT.F;
-    for (const p of footprintOf(inst).pads) add({ kind: 'pad', ref: `${inst.id}.${p.pin}`, mask: p.drill ? ALL : own, ...padShape(inst, p), c: toBoard(inst, p.x, p.y), hole: p.drill });
+    footprintOf(inst).pads.forEach((p, k) => add({ kind: 'pad', ref: `${inst.id}.${p.pin}`, mask: p.drill ? ALL : own, ...padShape(inst, p), c: toBoard(inst, p.x, p.y), hole: p.drill, pad: k, join: p.join }));
   }
   for (const t of b.tracks) if (BIT[t.layer] & all) add({ kind: 'track', ref: t.id, mask: BIT[t.layer], pts: [t.a, t.b], r: t.w / 2, c: at(t.a, t.b, 0.5) });
   for (const v of b.vias) add({ kind: 'via', ref: v.id, mask: ALL, pts: [{ x: v.x, y: v.y }], r: v.d / 2, c: { x: v.x, y: v.y }, hole: v.h });
+  for (const t of b.texts ?? []) if (t.layer.length === 1 && BIT[t.layer as 'F'] & all) {
+    for (const l of textLines(t)) for (let k = 1; k < l.length; k++) add({ kind: 'text', ref: t.id, mask: BIT[t.layer as 'F'], pts: [l[k - 1], l[k]], r: mm(t.w) / 2, c: at(l[k - 1], l[k], 0.5) });
+  }
   return out;
 }
 
 const cache: { key: string; copper: Copper }[] = [];
 /** The board of a circuit without what does not change the copper (settings of parts, cables). */
-export const copperKey = (c: Circuit) => JSON.stringify([c.pcb, c.parts.map((p) => [p.id, p.type, p.x, p.y, p.rot, p.side, p.fp])]);
+export const copperKey = (c: Circuit) => JSON.stringify([c.pcb, c.parts.map((p) => [p.id, p.type, p.x, p.y, p.rot, p.side, p.fp, p.pads])]);
+
+const partOf = (ref: string) => ref.slice(0, ref.lastIndexOf('.'));
+/** Parts that have a pad on one of the nodes. */
+export const partsOn = (cu: Copper, nodes: Iterable<string>) => new Set([...nodes].flatMap((n) => cu.members.get(n) ?? []).flatMap((x) => (x.kind === 'pad' ? [partOf(x.ref)] : [])));
+/** The distance two pieces of copper must keep (pitches): the larger one of their classes. Only the usual one to a pad of a
+ *  part the other net is joined to as well: there the part itself sets how far apart its pads are. */
+export function apart(cu: Copper, x: Item, y: Item) {
+  const [a, b] = [cu.node.get(x.ref)!, cu.node.get(y.ref)!], d = Math.max(cu.clear.get(a) ?? cu.usual, cu.clear.get(b) ?? cu.usual);
+  if (d <= cu.usual || (x.kind !== 'pad' && y.kind !== 'pad')) return d;
+  const shares = (pad: Item, other: string) => pad.kind === 'pad' && cu.members.get(other)!.some((q) => q.kind === 'pad' && partOf(q.ref) === partOf(pad.ref));
+  return shares(x, b) || shares(y, a) ? cu.usual : d;
+}
 
 /** What touches what on the circuit's board. The last few boards are kept. */
 export function copperOf(c: Circuit): Copper {
@@ -103,8 +126,8 @@ function connect(c: Circuit): Copper {
   const u = new Union(items.length);
   const firstPad = new Map<string, number>();
   for (const x of items) {
-    if (x.kind === 'pad') {
-      // Several pads of one pin (a tab and its leg) are one piece of metal.
+    if (x.kind === 'pad' || x.kind === 'text') {
+      // Several pads of one pin (a tab and its leg) are one piece of metal; a text counts as one, too.
       const f = firstPad.get(x.ref);
       if (f === undefined) firstPad.set(x.ref, x.k);
       else u.join(f, x.k);
@@ -124,21 +147,22 @@ function connect(c: Circuit): Copper {
     return m;
   };
   const areas: { id: string; fill: Fill; root: number; layer: number; net: string }[] = [];
-  const r = b.rules;
+  const r = b.rules, usual = mm(r.clear), byId = new Map(b.nets.map((n) => [n.id, mm(classOf(b, n).clear)]));
+  const keep = (ids?: Iterable<string>) => { const l = [...(ids ?? [])].map((id) => byId.get(id) ?? usual); return l.length ? Math.max(...l) : usual; };
   for (const z of [...b.zones].sort((p, q) => (q.top ?? 0) - (p.top ?? 0))) {
     const bit = BIT[z.layer];
     if (!(bit & maskOf(b)) || z.pts.length < 3) continue;
     const nets = netsAt(), foreign: { shape: Shape; gap: number }[] = [], own: Shape[] = [];
-    const mine: Item[] = [];
+    const parts = new Set(b.nets.find((n) => n.id === z.net)?.pins.map(partOf)), mine: Item[] = [], wide = Math.max(keep([z.net]), mm(0.2));
     for (const x of items) {
       if (!(x.mask & bit)) continue;
-      if (nets.get(u.find(x.k))?.has(z.net)) {
+      if (nets.get(u.find(x.k))?.has(z.net) && x.join !== 'none') {
         mine.push(x);
-        if (x.kind === 'pad') own.push(x);
-      } else foreign.push({ shape: x, gap: mm(Math.max(r.clear, 0.2)) });
+        if (x.kind === 'pad' && x.join !== 'solid') own.push(x);
+      } else foreign.push({ shape: x, gap: x.kind === 'pad' && parts.has(partOf(x.ref)) ? Math.max(usual, mm(0.2)) : Math.max(wide, keep(nets.get(u.find(x.k)))) });
     }
-    const before = areas.filter((a) => a.layer === bit).map((a) => ({ fill: a.fill, gap: a.net === z.net ? 0 : mm(Math.max(r.clear, 0.2)) }));
-    for (const fill of fillZone({ zone: z.pts, board: b, edge: mm(r.edge), foreign, own, before, thermal: mm(0.4), spoke: mm(Math.max(0.5, r.min)), least: mm(r.min) })) {
+    const before = areas.filter((a) => a.layer === bit).map((a) => ({ fill: a.fill, gap: a.net === z.net ? 0 : Math.max(wide, keep([a.net])) }));
+    for (const fill of fillZone({ zone: z.pts, board: edgeOf(b), edge: mm(r.edge), foreign, own, before, thermal: mm(0.4), spoke: mm(Math.max(0.5, r.min)), least: mm(r.min) })) {
       const on = (p: Pt) => inside(p, fill.outer) && !fill.holes.some((h) => inside(p, h));
       const touch = mine.filter((x) => (x.kind === 'track' ? Array.from({ length: Math.ceil(dist(x.pts[0], x.pts[1]) / 0.2) + 1 }, (_, i, ) => i * 0.2 / Math.max(0.2, dist(x.pts[0], x.pts[1]))).some((t) => on(at(x.pts[0], x.pts[1], Math.min(1, t)))) : on(x.c)));
       if (!touch.length) continue; // an island that reaches nothing is left out
@@ -157,7 +181,8 @@ function connect(c: Circuit): Copper {
     const n = x.kind === 'pad' && want.get(x.ref)?.id;
     if (n) (nets.get(name) ?? nets.set(name, new Set()).get(name)!).add(n);
   }
-  return { items, index, node, members, areas: areas.map((a) => ({ id: a.id, fill: a.fill, layer: a.layer, node: names.get(u.find(a.root))! })), nets, want };
+  const clear = new Map([...nets].map(([name, ids]): [string, number] => [name, keep(ids)]).filter(([, d]) => Math.abs(d - usual) > 1e-6));
+  return { items, index, node, clear, usual, most: Math.max(usual, ...clear.values()), members, areas: areas.map((a) => ({ id: a.id, fill: a.fill, layer: a.layer, node: names.get(u.find(a.root))! })), nets, want };
 }
 
 /** Whether a copper area's island covers a point. */

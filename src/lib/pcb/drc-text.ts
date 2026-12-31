@@ -9,7 +9,7 @@ const n = (x?: number) => `${+(x ?? 0).toFixed(2)} mm`;
 
 /** What it is called: a track, a via, or the pad's own name. */
 function nameOf(c: Circuit, ref: string) {
-  const net = c.pcb!.tracks.some((t) => t.id === ref) ? tr('a track') : c.pcb!.vias.some((v) => v.id === ref) ? tr('a via') : null;
+  const net = c.pcb!.tracks.some((t) => t.id === ref) ? tr('a track') : c.pcb!.vias.some((v) => v.id === ref) ? tr('a via') : c.pcb!.texts?.some((t) => t.id === ref) ? tr('a text') : null;
   return net ?? ref;
 }
 export function violationText(c: Circuit, v: Violation): { text: string; fix: string } {

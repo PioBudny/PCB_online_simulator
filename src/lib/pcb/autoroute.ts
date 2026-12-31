@@ -7,7 +7,7 @@ import { apply, merge, type Line, type Plan } from './router';
 import { airwires, family } from './ratsnest';
 import { dist } from './geom';
 import { Space, search, stops, type Found } from './search';
-import { layersOf, mm, snap, type Net, type Pcb } from './types';
+import { classOf, layersOf, mm, snap, type Net, type Pcb } from './types';
 
 export type Progress = { done: number; total: number; left: number };
 export type Routed = { pcb: Pcb; laid: number; left: number };
@@ -19,7 +19,8 @@ const lengthOf = (b: Pcb, ids: ReadonlySet<string>) => b.tracks.reduce((n, t) =>
 export function* autoroute(c: Circuit, o: { nets?: ReadonlySet<string>; polish?: boolean } = {}): Generator<Progress, Routed> {
   const zones = c.pcb!.zones, work: Circuit = { parts: c.parts, wires: [], pcb: structuredClone(c.pcb!) };
   work.pcb!.zones = [];
-  const b = work.pcb!, r = b.rules, layers = layersOf(b), via = { d: mm(r.via), h: mm(r.drill) };
+  const b = work.pcb!, r = b.rules, layers = layersOf(b);
+  const viaOf = (n: Net) => { const k = classOf(b, n); return { d: snap(mm(k.via)), h: snap(mm(k.drill)) }; };
   /** Tracks and vias laid here, by net. */
   const laid = new Map<string, Set<string>>(), owner = new Map<string, string>(), rips = new Map<string, number>();
   const wanted = (n: Net) => !o.nets || o.nets.has(n.id);
@@ -32,22 +33,24 @@ export function* autoroute(c: Circuit, o: { nets?: ReadonlySet<string>; polish?:
   };
   // Ids stay different while tracks come and go.
   let serial = 0;
-  const lay = (net: string, f: Found, w: number) => {
+  const lay = (net: string, f: Found, w: number, via: { d: number; h: number }) => {
     const add: Line[] = f.legs.flatMap((l) => l.pts.slice(1).map((p, k) => ({ layer: l.layer, w, a: l.pts[k], b: p })));
     const plan: Plan = { ok: true, add, vias: f.vias.map((v) => ({ ...v, ...via })), moved: [], remove: [], hits: [], end: f.end.p };
     const ids = new Set(apply(b, plan)), mine = laid.get(net) ?? laid.set(net, new Set()).get(net)!;
     for (const x of [...b.tracks, ...b.vias]) if (ids.has(x.id)) { x.id = `${x.id[0]}${100000 + serial++}`; mine.add(x.id); owner.set(x.id, net); }
   };
-  const widths = (n: Net) => (n.cls === 'power' && r.power > r.track ? [snap(mm(r.power)), snap(mm(r.track))] : [snap(mm(r.track))]);
+  /** The width of its class; a wide one may get as narrow as a signal where there is no room. */
+  const widths = (n: Net) => { const w = classOf(b, n).track; return w > r.track ? [snap(mm(w)), snap(mm(r.track))] : [snap(mm(w))]; };
   /** Lays one missing connection of a net; false when there is no way. `hard`: without taking up other nets. */
   const connect = (net: Net, hard: boolean): boolean => {
     const cu = copperOf(work), wire = airwires(work).filter((a) => a.net === net || a.net.id === net.id).sort((p, q) => dist(p.a, p.b) - dist(q.a, q.b))[0];
     if (!wire) return true;
     const items = (n: string) => stops(cu.members.get(n)!), from = items(wire.from), to = items(wire.to), space = new Space(work, family(cu, wire.from));
+    const via = viaOf(net);
     const opts = { layers, via: { ...via, cost: VIA_COST }, lanes: true };
     for (const w of widths(net)) for (const margin of [4, 1000]) {
       const f = search(space, from, to, { ...opts, w, margin });
-      if (f) return lay(net.id, f, w), true;
+      if (f) return lay(net.id, f, w, via), true;
     }
     if (hard) return false;
     const w = widths(net).at(-1)!, price = (x: Item) => (owner.has(x.ref) ? 12 + 20 * (rips.get(owner.get(x.ref)!) ?? 0) : 0);
@@ -58,7 +61,7 @@ export function* autoroute(c: Circuit, o: { nets?: ReadonlySet<string>; polish?:
     for (const v of f.vias) for (const x of space.viaHits(v, via.d, via.h) ?? []) hit.add(owner.get(x.ref) ?? '');
     if (hit.has('')) return false;
     for (const n of hit) { rip(n); rips.set(n, (rips.get(n) ?? 0) + 1); queue.push(n); }
-    lay(net.id, f, w);
+    lay(net.id, f, w, via);
     return true;
   };
 

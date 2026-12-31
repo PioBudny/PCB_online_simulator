@@ -47,7 +47,7 @@
 
   const inst = $derived(circuit.parts.find((p) => p.id === id));
   /** The window of the board, a track, a via or a copper area (BoardProps). */
-  const own = $derived(!!tool && !!circuit.pcb && (id === 'board' || /^[tz]:/.test(id)));
+  const own = $derived(!!tool && !!circuit.pcb && (id === 'board' || id === 'classes' || /^[tzscp]:/.test(id)));
   const wire = $derived(circuit.wires.find((w) => w.id === id));
   const def = $derived(inst && PART[inst.type]);
   /** The real part (or the generic one) this part is, and the settings it has: a generic part's own settings are
@@ -320,6 +320,7 @@
           </select>
         </label>
       </div>
+      <button class="more" data-edit-pads onclick={() => tool!.openWindow(`p:${inst!.id}.0`, { x, y })}><span aria-hidden="true">›</span> {inst.pads ? tr('Pads (changed)…') : tr('Pads…')}</button>
     {/if}
     <p class="readout">
       {#if def.pins.length === 2}

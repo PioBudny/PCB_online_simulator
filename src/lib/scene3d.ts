@@ -18,6 +18,7 @@ import { viewOf, type Result, type Segment } from './simulate';
 import { Flow, MIN_FLOW, dotGap, dotGaps, flowKeys } from './editor';
 import { THICK as BOARD, area, badgeSpot, bodies, type Body, type Rect } from './place';
 import { copperKey, itemsOf } from './pcb/copper';
+import { edgeOf } from './pcb/edge';
 import { footprintOf, offBoard, solidsOf } from './pcb/footprints';
 import { MASK, paintBoard } from './pcb/paint';
 import { emptyPcb } from './pcb/types';
@@ -862,7 +863,7 @@ export class Scene3D {
   /** Builds the board (only when its size changed) and paints it (when anything on it changed): a slab on four spacers,
    *  its two sides painted. True when it was built anew. */
   private setBoard(c: Circuit): boolean {
-    const b = c.pcb!, key = `${b.w},${b.h}`;
+    const b = c.pcb!, key = JSON.stringify([b.w, b.h, b.shape, b.round, b.cuts]);
     const anew = key !== this.boardKey;
     if (anew) {
       this.boardKey = key;
@@ -870,10 +871,13 @@ export class Scene3D {
       for (const s of this.sides) s.map.dispose();
       clearGroup(this.boards);
       const at = (g: THREE.BufferGeometry) => g.translate(b.w / 2, 0, b.h / 2);
-      const slab = new THREE.Mesh(at(new THREE.BoxGeometry(b.w, BOARD - 0.01, b.h).translate(0, -BOARD / 2, 0)), new THREE.MeshStandardMaterial({ color: '#b9b071', roughness: 0.8 }));
+      // With an outline of its own or openings: pushed out of that shape (its y is the board's y, turned to lie flat).
+      const rim = edgeOf(b), flat = new THREE.Shape(rim.ring.map((p) => new THREE.Vector2(p.x, p.y)));
+      flat.holes = rim.cuts.map((l) => new THREE.Path(l.map((p) => new THREE.Vector2(p.x, p.y))));
+      const slab = new THREE.Mesh(rim.plain ? at(new THREE.BoxGeometry(b.w, BOARD - 0.01, b.h).translate(0, -BOARD / 2, 0)) : new THREE.ExtrudeGeometry(flat, { depth: BOARD - 0.01, bevelEnabled: false, curveSegments: 1 }).rotateX(Math.PI / 2).translate(0, -0.005, 0), new THREE.MeshStandardMaterial({ color: '#b9b071', roughness: 0.8 }));
       Object.assign(slab, { castShadow: true, receiveShadow: true });
-      const feet = [[1, 1], [b.w - 1, 1], [1, b.h - 1], [b.w - 1, b.h - 1]].map(([x, y]) => new THREE.CylinderGeometry(0.75, 0.75, THICK - BOARD, 6).translate(x, -(THICK + BOARD) / 2, y));
-      const stand = new THREE.Mesh(merge(feet), new THREE.MeshStandardMaterial({ color: '#c9a24a', metalness: 0.8, roughness: 0.35 }));
+      const feet = [[1, 1], [b.w - 1, 1], [1, b.h - 1], [b.w - 1, b.h - 1]].filter(([x, y]) => rim.has({ x, y })).map(([x, y]) => new THREE.CylinderGeometry(0.75, 0.75, THICK - BOARD, 6).translate(x, -(THICK + BOARD) / 2, y));
+      const stand = new THREE.Mesh(feet.length ? merge(feet) : new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#c9a24a', metalness: 0.8, roughness: 0.35 }));
       stand.castShadow = true;
       stand.raycast = () => {};
       this.boards.add(slab, stand);
@@ -886,7 +890,7 @@ export class Scene3D {
         map.anisotropy = 8;
         const face = new THREE.PlaneGeometry(b.w, b.h).rotateX(side === 'F' ? -Math.PI / 2 : Math.PI / 2);
         if (side === 'B') { const uv = face.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - uv.getY(k)); }
-        const mesh = new THREE.Mesh(at(face).translate(0, side === 'F' ? 0.002 : -BOARD - 0.002, 0), new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0.05 }));
+        const mesh = new THREE.Mesh(at(face).translate(0, side === 'F' ? 0.002 : -BOARD - 0.002, 0), new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0.05, alphaTest: rim.plain ? 0 : 0.5 }));
         mesh.receiveShadow = side === 'F';
         this.boards.add(mesh);
         return { side, g: cv.getContext('2d')!, map, px: cv.width / b.w };
@@ -897,7 +901,7 @@ export class Scene3D {
       this.placeSun();
     }
     this.paint(c);
-    const holes = JSON.stringify(c.parts.map((p) => [p.id, p.type, p.x, p.y, p.rot, p.side, p.fp]));
+    const holes = JSON.stringify(c.parts.map((p) => [p.id, p.type, p.x, p.y, p.rot, p.side, p.fp, p.pads]));
     if (anew || holes !== this.solderKey) (this.solderKey = holes), this.solderJoints(c);
     return anew;
   }

@@ -2,6 +2,7 @@
 // the pads of its own net, and without slivers thinner than the least track (Clipper does the polygon work).
 import ClipperLib from 'clipper-lib';
 import type { Pt } from '../circuit';
+import type { Edge } from './edge';
 import { outline, type Shape } from './geom';
 
 const S = 1e5; // Clipper works on whole numbers
@@ -33,7 +34,7 @@ const wound = (pts: Pt[]) => to(area(pts) < 0 ? [...pts].reverse() : pts);
 const round = (r: number, gap: number) => (r + gap) / Math.cos(Math.PI / 20) - r;
 
 export function fillZone(o: {
-  zone: Pt[]; board: { w: number; h: number }; edge: number;
+  zone: Pt[]; board: Edge; edge: number;
   /** Copper of other nets, with the gap to keep; pads of the zone's own net (they get spokes). */
   foreign: Iterable<{ shape: Shape; gap: number }>; own: Iterable<Shape>;
   /** Already filled areas that go first, with the gap to keep. */
@@ -41,8 +42,11 @@ export function fillZone(o: {
   thermal: number; spoke: number; least: number;
 }): Fill[] {
   const e = o.edge, D = ClipperLib.ClipType.ctDifference;
-  const frame = [{ x: e, y: e }, { x: o.board.w - e, y: e }, { x: o.board.w - e, y: o.board.h - e }, { x: e, y: o.board.h - e }];
-  let area = clip([wound(o.zone)], [to(frame)], ClipperLib.ClipType.ctIntersection);
+  const { w, h } = o.board.b, plain = o.board.plain;
+  // The board without a rim along its edge and round its openings.
+  const frame = plain ? [to([{ x: e, y: e }, { x: w - e, y: e }, { x: w - e, y: h - e }, { x: e, y: h - e }])]
+    : clip(grow([wound(o.board.ring)], -e), o.board.cuts.flatMap((c) => grow([wound(c)], Math.max(e, 1e-3))), D);
+  let area = clip([wound(o.zone)], frame, ClipperLib.ClipType.ctIntersection);
   const far: Path[] = [], spokes: Path[] = [];
   for (const { shape, gap } of o.foreign) far.push(wound(outline(shape, round(shape.r, gap), 20)));
   for (const b of o.before) far.push(...grow([wound(b.fill.outer), ...b.fill.holes.map((h) => wound(h).reverse())], b.gap));
@@ -58,10 +62,10 @@ export function fillZone(o: {
   if (spokes.length) {
     // Spokes stay inside the area's outline and off other nets.
     const legs = clip(clip(spokes, [wound(o.zone)], ClipperLib.ClipType.ctIntersection), far, D);
-    area = clip([...area, ...clip(legs, [to(frame)], ClipperLib.ClipType.ctIntersection)], [], ClipperLib.ClipType.ctUnion);
+    area = clip([...area, ...clip(legs, frame, ClipperLib.ClipType.ctIntersection)], [], ClipperLib.ClipType.ctUnion);
   }
   // Nothing thinner than the least track: shrink and grow back.
-  area = clip(grow(grow(area, -o.least / 2), o.least / 2), [to(frame)], ClipperLib.ClipType.ctIntersection);
+  area = clip(grow(grow(area, -o.least / 2), o.least / 2), frame, ClipperLib.ClipType.ctIntersection);
   const tree = new ClipperLib.PolyTree(), c = new ClipperLib.Clipper(), nz = ClipperLib.PolyFillType.pftNonZero;
   c.AddPaths(ClipperLib.Clipper.CleanPolygons(area, 0.001 * S).filter((p) => p.length > 2), ClipperLib.PolyType.ptSubject, true);
   c.Execute(ClipperLib.ClipType.ctUnion, tree, nz, nz);

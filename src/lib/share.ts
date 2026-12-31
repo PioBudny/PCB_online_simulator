@@ -3,8 +3,9 @@
 import { compressToEncodedURIComponent as pack, decompressFromEncodedURIComponent as unpack } from 'lz-string';
 import { emptyDoc, emptySch, syncEnds, terminal, type Circuit, type Doc, type End, type PartInst, type Pt, type Wire } from './circuit';
 import { PART } from './parts';
-import { footprintsOf, offBoard } from './pcb/footprints';
-import { emptyPcb, layersOf, LAYERS, RULES, snap, type Layer, type Net, type Pcb, type Rules } from './pcb/types';
+import { cutRing, edgeOf } from './pcb/edge';
+import { footprintOf, footprintsOf, offBoard } from './pcb/footprints';
+import { emptyPcb, layersOf, LAYERS, RULES, snap, TEXT_LAYERS, type BoardText, type Cut, type Layer, type Net, type NetClass, type PadEdit, type Pcb, type Rules, type Stack } from './pcb/types';
 import type { Params } from './parts/types';
 import { cleanScopes } from './scopes';
 import { useLib, withLib } from './partfile';
@@ -40,12 +41,25 @@ function cleanPart(p: PartInst): PartInst {
     const v = p.p?.[k];
     if (typeof v === 'string' && v.length <= max) params[k] = v;
   }
-  const board = !offBoard(p.type);
+  const board = !offBoard(p.type), fp = board && p.fp && footprintsOf(p.type).some((f) => f.id === p.fp) ? p.fp : undefined, pads = board ? cleanPads(p.pads, footprintOf({ type: p.type, fp }).pads.length) : undefined;
   return {
     id: name(p.id), type: p.type, ...pt(p), rot: int(p.rot) & 3, p: params,
     ...(board && p.side === 'b' && { side: 'b' as const }),
-    ...(board && p.fp && footprintsOf(p.type).some((f) => f.id === p.fp) && { fp: p.fp }),
+    ...(fp && { fp }), ...(pads && { pads }),
   };
+}
+/** Pads changed by hand: sizes up to 30 pitches, holes smaller than the pad's larger side. */
+function cleanPads(raw: unknown, count: number): Record<number, PadEdit> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Record<number, PadEdit> = {}, n = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && v >= lo && v <= hi ? snap(v) : undefined);
+  for (let k = 0; k < count; k++) {
+    const e = (raw as Record<number, PadEdit>)[k];
+    if (!e || typeof e !== 'object') continue;
+    const q: PadEdit = { x: n(e.x, -100, 100), y: n(e.y, -100, 100), w: n(e.w, 0.03, 30), h: n(e.h, 0.03, 30), drill: n(e.drill, 0, 10), shape: ['round', 'rect', 'oval'].includes(e.shape!) ? e.shape : undefined, join: e.join === 'solid' || e.join === 'none' ? e.join : undefined };
+    for (const key of Object.keys(q) as (keyof PadEdit)[]) if (q[key] === undefined) delete q[key];
+    if (Object.keys(q).length) out[k] = q;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** A cable end: on a pin ("part.pin", checked once the parts are known). */
@@ -116,16 +130,31 @@ export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
   const nets: Net[] = listOf<Net>(b.nets, 2000).map((n) => ({
     id: id(n.id, 'n'), name: String(n.name ?? '').replace(/[^\p{L}\p{N}_+\-./ ()~#]/gu, '').slice(0, 24) || 'Net',
     pins: (Array.isArray(n.pins) ? n.pins : []).filter((p) => typeof p === 'string' && pins.has(p) && !used.has(p) && used.add(p)),
-    ...(n.cls === 'power' && { cls: 'power' as const }),
+    ...(typeof n.cls === 'string' && name(n.cls) && { cls: name(n.cls) }),
   }));
   const kept = new Set(nets.map((n) => n.id));
-  return {
-    w: size(b.w, base.w), h: size(b.h, base.h), layers,
+  // Names of classes and nets, and the board's own shape, openings, texts and build: only what differs from a plain board.
+  const word = (v: unknown, max: number) => String(v ?? '').replace(/[^\p{L}\p{N}_+\-./ ()~#]/gu, '').slice(0, max);
+  const within = (v: unknown, lo: number, hi: number, or: number) => (typeof v === 'number' && v >= lo && v <= hi ? v : or);
+  const seenClass = new Set<string>();
+  const classes = listOf<NetClass>(b.classes, 50).map((k) => ({ id: name(k.id), name: word(k.name, 24), track: within(k.track, 0.05, 20, rules.track), clear: within(k.clear, 0.05, 20, rules.clear), via: within(k.via, 0.2, 10, rules.via), drill: within(k.drill, 0.1, 9, rules.drill) }))
+    .filter((k) => k.id && k.name && !seenClass.has(k.id) && seenClass.add(k.id));
+  for (const n of nets) if (n.cls && n.cls !== 'power' && n.cls !== 'hv' && !seenClass.has(n.cls)) delete n.cls;
+  const w = size(b.w, base.w), h = size(b.h, base.h), corners = listOf<Pt>(b.shape, 400).filter(real).map((p) => ({ x: Math.min(w, Math.max(0, num(p.x))), y: Math.min(h, Math.max(0, num(p.y))) }));
+  const shape = corners.length > 2 ? corners : undefined, round = within(b.round, 0.001, 100, 0);
+  const cuts = listOf<Cut>(b.cuts, 300).map((k) => ({ id: id(k.id, 'c'), pts: listOf<Pt>(k.pts, 200).filter(real).map(pt), r: within(k.r, 0, 100, 0) })).filter((k) => k.pts.length && (k.pts.length > 2 || k.r > 0.01) && cutRing(k).length > 2);
+  const texts = listOf<BoardText>(b.texts, 500).filter(real).map((t) => ({ id: id(t.id, 's'), ...pt(t), text: String(t.text ?? '').replace(/[^\P{C}\n]/gu, '').slice(0, 200), size: within(t.size, 0.3, 50, 1.5), w: within(t.w, 0.05, 10, 0.2), rot: ((Math.round(within(t.rot, -360, 360, 0)) % 360) + 360) % 360, layer: TEXT_LAYERS({ layers }).includes(t.layer) ? t.layer : ('FS' as const) })).filter((t) => t.text.trim());
+  const s = b.stack, stack: Stack | undefined = s && typeof s === 'object' ? { cu: within(s.cu, 0.005, 0.3, 0.035), inner: within(s.inner, 0.005, 0.3, 0.0152), pre: within(s.pre, 0.03, 4, 0.2104), core: within(s.core, 0.03, 4, 1.065), er: within(s.er, 1, 15, 4.4) } : undefined;
+  const board: Pcb = {
+    w, h, layers,
     tracks: listOf<Pcb['tracks'][0]>(b.tracks, 20000).filter((t) => LAYERS.includes(t.layer) && real(t.a) && real(t.b)).map((t) => ({ id: id(t.id, 't'), layer: layer(t.layer), w: width(t.w, 0.1), a: pt(t.a), b: pt(t.b) })).filter((t) => t.a.x !== t.b.x || t.a.y !== t.b.y),
     vias: listOf<Pcb['vias'][0]>(b.vias, 5000).filter(real).map((v) => { const d = width(v.d, 0.315); return { id: id(v.id, 'v'), ...pt(v), d, h: Math.min(width(v.h, 0.1575), snap(d * 0.9)) }; }),
     zones: listOf<Pcb['zones'][0]>(b.zones, 200).map((z) => ({ id: id(z.id, 'z'), layer: layer(z.layer), pts: listOf<Pt>(z.pts, 500).filter(real).map(pt), net: String(z.net ?? '').slice(0, 20), ...(int(z.top) && { top: int(z.top) }) })).filter((z) => z.pts.length > 2 && (kept.has(z.net) || (z.net = '', true))),
-    nets, rules,
+    nets, rules, ...(shape && { shape }), ...(round && { round }), ...(cuts.length && { cuts }), ...(texts.length && { texts }), ...(classes.length && { classes }), ...(stack && { stack }),
   };
+  // An outline that crosses itself into nothing is no board.
+  if (edgeOf(board).ring.length < 3) delete board.shape;
+  return board;
 }
 
 // Checks schematic data from a link: only placements of existing parts, known power symbols and wires between

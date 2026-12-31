@@ -9,7 +9,7 @@ import { copperOf, type Copper, type Item } from './copper';
 import { at, dist, dogleg, gap, same, straighten, toSeg, type Shape } from './geom';
 import { airwires, anchor, family, foreign } from './ratsnest';
 import { Space, search, stops } from './search';
-import { BIT, layersOf, mm, nextId, snap, type Layer, type Pcb, type Track } from './types';
+import { BIT, classOf, layersOf, mm, nextId, snap, type Layer, type Pcb, type Track } from './types';
 
 export type Line = { layer: Layer; w: number; a: Pt; b: Pt };
 export type Plan = {
@@ -49,10 +49,10 @@ export function apply(b: Pcb, p: Plan): string[] {
 
 /** The copper at a point on some layers: a pad before a via before a track, the nearest one. `reach`: how far off it may be. */
 export function itemAt(cu: Copper, p: Pt, mask: number, reach = 0): Item | undefined {
-  const rank = { pad: 0, via: 1, track: 2 }, spot: Shape = { pts: [p], r: 0 };
+  const rank = { pad: 0, via: 1, track: 2, text: 3 }, spot: Shape = { pts: [p], r: 0 };
   let best: { x: Item; k: number } | undefined;
   for (const x of cu.index.near({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }, reach)) {
-    if (!(x.mask & mask)) continue;
+    if (!(x.mask & mask) || x.kind === 'text') continue;
     const d = gap(spot, x);
     if (d > reach) continue;
     const k = rank[x.kind] * 100 + Math.max(0, d) * 10 + dist(p, x.c) * 0.01;
@@ -386,7 +386,7 @@ export function follow(before: Circuit, now: Circuit, ties: Tie[], careful: bool
     const space = new Space(rest, own), bit = BIT[t.layer];
     const good = straight.find((pts) => lines(t.layer, t.w, pts).every((l) => space.free(l.a, l.b, t.w, bit)));
     if (good) { put(good); continue; }
-    const via = { d: mm(rest.pcb!.rules.via), h: mm(rest.pcb!.rules.drill) };
+    const cls = classOf(rest.pcb!, rest.pcb!.nets.find((n) => old.nets.get(node)?.has(n.id))), via = { d: snap(mm(cls.via)), h: snap(mm(cls.drill)) };
     const mask = (ref?: string) => (ref ? (padAt(bare, ref)?.mask ?? bit) : bit);
     const f = search(space, [{ p: a, mask: mask(tie.a) }], [{ p: b, mask: mask(tie.b) }], { w: t.w, layers: layersOf(rest.pcb!), via: { ...via, cost: 7 }, margin: 12 });
     if (!f) { lost++; continue; }

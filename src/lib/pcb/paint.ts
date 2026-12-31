@@ -3,9 +3,11 @@
 import type { Circuit } from '../circuit';
 import { area } from '../place';
 import { copperOf } from './copper';
+import { cutRing, edgeOf } from './edge';
 import { offBoard } from './footprints';
 import { outline } from './geom';
-import { BIT, layersOf } from './types';
+import { strokesOf, textLines } from './strokes';
+import { BIT, layersOf, mm } from './types';
 
 export const MASK = '#155a39';
 const COVERED = '#33a06a', POUR = '#1d7347', GOLD = '#d9b45c', HOLE = '#141a18';
@@ -16,6 +18,11 @@ export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 
   const color = (ref: string, usual: string) => { const n = cu.node.get(ref); return (n && colors?.get(n)) ?? usual; };
   g.setTransform(px, 0, 0, px, 0, 0);
   g.fillStyle = MASK;
+  g.clearRect(0, 0, b.w, b.h);
+  // Nothing outside the outline and in the openings: the 3D board has its shape from the same lines.
+  const rim = edgeOf(b), run = (l: { x: number; y: number }[]) => l.forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+  g.save();
+  if (!rim.plain) { g.beginPath(); for (const l of [rim.ring, ...(b.cuts ?? []).map(cutRing)]) run(l), g.closePath(); g.clip('evenodd'); }
   g.fillRect(0, 0, b.w, b.h);
   g.lineCap = g.lineJoin = 'round';
   if (has) {
@@ -35,8 +42,9 @@ export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 
       g.strokeStyle = color(t.id, COVERED);
       g.stroke();
     }
+    for (const t of b.texts ?? []) if (t.layer === side) { g.beginPath(); textLines(t).forEach(run); g.lineWidth = mm(t.w); g.strokeStyle = COVERED; g.stroke(); }
   }
-  for (const x of cu.items) if (x.kind !== 'track' && (x.mask & bit || x.hole)) {
+  for (const x of cu.items) if (x.kind !== 'track' && x.kind !== 'text' && (x.mask & bit || x.hole)) {
     if (has || x.kind === 'pad') {
       g.beginPath();
       outline(x).forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
@@ -54,17 +62,15 @@ export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 
   // The print: where each part goes, and its name.
   g.strokeStyle = g.fillStyle = '#e8eee9';
   g.lineWidth = 0.06;
-  g.font = '600 0.62px sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'alphabetic';
   for (const p of c.parts) {
     if (offBoard(p.type) || (p.side === 'b') !== (side === 'B')) continue;
     const a = area(p);
     g.strokeRect(a.x0, a.y0, a.x1 - a.x0, a.y1 - a.y0);
-    g.save();
-    g.translate((a.x0 + a.x1) / 2, a.y0 - 0.14);
-    if (side === 'B') g.scale(-1, 1);
-    g.fillText(p.id, 0, 0);
-    g.restore();
+    const m = side === 'B' ? -1 : 1, [x, y] = [(a.x0 + a.x1) / 2, a.y0 - 0.36];
+    g.beginPath();
+    strokesOf(p.id, 1).forEach((l) => run(l.map((q) => ({ x: x + m * q.x, y: y + q.y }))));
+    g.stroke();
   }
+  for (const t of b.texts ?? []) if (t.layer === `${side}S`) { g.beginPath(); textLines(t).forEach(run); g.lineWidth = mm(t.w); g.stroke(); }
+  g.restore();
 }

@@ -7,12 +7,12 @@ import type { PartInst } from '../circuit';
 import { LIKE } from '../parts/discretes';
 import { fill, rgbMix, shine, unlit } from '../parts/light';
 import { printed } from '../parts/passive';
-import { MM } from './types';
+import { MM, type PadEdit } from './types';
 import { solidBounds, topView } from './topview';
 
 /** A pad: `shape` with the size `w` × `h` (unturned); `drill` = hole of a through-hole pad (on every layer); without
  *  one the pad is on the part's own side only. `slot`: a thermal tab. */
-export type Pad = { pin: string; x: number; y: number; w: number; h: number; shape: 'round' | 'rect' | 'oval'; drill?: number };
+export type Pad = { pin: string; x: number; y: number; w: number; h: number; shape: 'round' | 'rect' | 'oval'; drill?: number; join?: PadEdit['join'] };
 export type Footprint = { id: string; name: string; smd: boolean; pads: Pad[]; box: Box; solids?: (p: Params, v: View) => Solid[] };
 
 const IDLE: View = { i: [], v: {}, failed: false };
@@ -305,10 +305,18 @@ export function footprintsOf(type: string): Footprint[] {
   if (!list) known.set(def, (list = [through(def), ...surface(def)]));
   return list;
 }
-export const footprintOf = (inst: Pick<PartInst, 'type' | 'fp'>): Footprint => {
-  const l = footprintsOf(inst.type);
-  return l.find((f) => f.id === (inst.fp ?? '')) ?? l[0];
+export const footprintOf = (inst: Pick<PartInst, 'type' | 'fp' | 'pads'>): Footprint => {
+  const l = footprintsOf(inst.type), f = l.find((q) => q.id === (inst.fp ?? '')) ?? l[0];
+  return inst.pads ? { ...f, pads: f.pads.map((p, k) => editPad(p, inst.pads![k])) } : f;
 };
+/** A pad with what was changed by hand; a hole of 0 makes it a surface pad. */
+export function editPad(p: Pad, e?: PadEdit): Pad {
+  if (!e) return p;
+  const q = { ...p, ...e };
+  if (!q.drill) delete q.drill;
+  if (q.shape === 'round') q.w = q.h = Math.min(q.w, q.h);
+  return q;
+}
 /** Whether the part stands beside the board (a battery, an instrument) instead of on it. */
 export const offBoard = (type: string) => !!PART[type]?.pins.some((p) => p.terminal);
 
@@ -320,7 +328,7 @@ const boxes = new Map<string, Box>();
 export function bodyBox(inst: PartInst): Box {
   const def = PART[inst.type];
   if (offBoard(inst.type)) return typeof def.box === 'function' ? def.box(inst.p) : def.box;
-  const key = `${inst.type}|${inst.fp ?? ''}|${JSON.stringify({ ...inst.p, code: 0, script: 0, hdl: 0, pressed: 0 })}`;
+  const key = `${inst.type}|${inst.fp ?? ''}|${inst.pads ? JSON.stringify(inst.pads) : ''}|${JSON.stringify({ ...inst.p, code: 0, script: 0, hdl: 0, pressed: 0 })}`;
   let b = boxes.get(key);
   if (!b) {
     const f = footprintOf(inst);

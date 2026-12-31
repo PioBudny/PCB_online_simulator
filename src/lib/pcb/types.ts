@@ -18,8 +18,24 @@ export type Track = { id: string; layer: Layer; w: number; a: Pt; b: Pt };
 export type Via = Pt & { id: string; d: number; h: number };
 /** A copper area ("pour"): fills its outline on one layer, keeping clear of every other net. */
 export type Zone = { id: string; layer: Layer; pts: Pt[]; net: string; top?: number };
-/** Pins that should be connected (from a "connect" line or a loaded example); `cls`: power nets get wider tracks. */
-export type Net = { id: string; name: string; pins: string[]; cls?: 'power' };
+/** Pins that should be connected (from a "connect" line, the schematic or a loaded example); `cls`: its class (see
+ *  `classesOf`), none = a signal. */
+export type Net = { id: string; name: string; pins: string[]; cls?: string };
+/** What the tracks of some nets are like (mm): width, distance to other nets, vias. */
+export type NetClass = { id: string; name: string; track: number; clear: number; via: number; drill: number };
+/** An opening in the board: a round hole (one point), a slot (two) or a cut-out (three and more). `r`: radius of the hole
+ *  or slot, or of the cut-out's corners. No copper: a plated hole is a via or a pad. */
+export type Cut = { id: string; pts: Pt[]; r: number };
+/** Where a text can stand: white print on top or bottom, or in the copper of a layer. */
+export type TextLayer = 'FS' | 'BS' | Layer;
+/** `size`: height of its capitals, `w`: thickness of its lines (mm); `rot` in degrees, clockwise. */
+export type BoardText = Pt & { id: string; text: string; size: number; w: number; rot: number; layer: TextLayer };
+/** What the board is built of (mm): copper outside and inside, the insulation under the outer layers, the middle of a
+ *  4-layer board, and the insulation's permittivity. */
+export type Stack = { cu: number; inner: number; pre: number; core: number; er: number };
+/** A pad changed by hand (in the part's own directions, pitches): its shape, size, place and hole; `join`: how a copper
+ *  area meets it. */
+export type PadEdit = { x?: number; y?: number; w?: number; h?: number; shape?: 'round' | 'rect' | 'oval'; drill?: number; join?: 'solid' | 'none' };
 export type Rules = {
   /** Widths of new signal and power tracks. */
   track: number; power: number;
@@ -30,7 +46,11 @@ export type Rules = {
   /** Least distance from copper to the board's edge, and between holes. */
   edge: number; holes: number;
 };
-export type Pcb = { w: number; h: number; layers: 1 | 2 | 4; tracks: Track[]; vias: Via[]; zones: Zone[]; nets: Net[]; rules: Rules };
+/** `w` × `h`: the box the board fills. `shape`: its corners when it is no plain rectangle, `round`: radius of its corners. */
+export type Pcb = {
+  w: number; h: number; layers: 1 | 2 | 4; tracks: Track[]; vias: Via[]; zones: Zone[]; nets: Net[]; rules: Rules;
+  shape?: Pt[]; round?: number; cuts?: Cut[]; texts?: BoardText[]; classes?: NetClass[]; stack?: Stack;
+};
 
 export const MM = 1 / 2.54;
 /** Millimetres to pitches, pitches to millimetres. */
@@ -66,3 +86,20 @@ export const RULE_FIELDS: [keyof Rules, string, number, number][] = [
   ['track', 'New track', 0.09, 5], ['power', 'New power track', 0.09, 10], ['clear', 'Clearance', 0.05, 5], ['min', 'Thinnest track', 0.05, 5],
   ['via', 'New via', 0.3, 5], ['drill', 'Hole of a new via', 0.1, 4], ['ring', 'Copper round a hole', 0, 2], ['edge', 'Copper to edge', 0, 5], ['holes', 'Hole to hole', 0, 5],
 ];
+
+/** The classes a net can be of: signals and power as the design rules say, high voltage, and the board's own ones. A class
+ *  in `b.classes` with the id of a ready one takes its place. */
+export function classesOf(b: Pcb): NetClass[] {
+  const { track, power, clear, via, drill } = b.rules, own = b.classes ?? [];
+  const ready: NetClass[] = [
+    { id: '', name: 'signal', track, clear, via, drill }, { id: 'power', name: 'power', track: power, clear, via, drill },
+    { id: 'hv', name: 'high voltage', track: Math.max(power, 0.5), clear: Math.max(clear, 2.5), via, drill },
+  ];
+  return [...ready.map((c) => ({ ...c, ...own.find((o) => c.id && o.id === c.id), ...(c.id !== 'power' ? {} : { track: power }) })), ...own.filter((o) => !ready.some((c) => c.id === o.id))];
+}
+export const classOf = (b: Pcb, net?: Net): NetClass => { const l = classesOf(b); return (net?.cls && l.find((c) => c.id === net.cls)) || l[0]; };
+
+/** Usual boards 1.6 mm thick: two layers, and the common 4-layer build of JLCPCB (JLC04161H-7628). */
+export const stackOf = (b: Pcb): Stack => b.stack ?? (b.layers === 4 ? { cu: 0.035, inner: 0.0152, pre: 0.2104, core: 1.065, er: 4.4 } : { cu: 0.035, inner: 0.035, pre: 1.53, core: 1.53, er: 4.5 });
+export const TEXT_LAYERS = (b: { layers: number }): TextLayer[] => ['FS', 'BS', ...layersOf(b)];
+export const PRINT_NAMES: Record<'FS' | 'BS', string> = { FS: 'Top print', BS: 'Bottom print' };

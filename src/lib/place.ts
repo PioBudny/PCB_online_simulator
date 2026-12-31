@@ -4,6 +4,7 @@ import { newPart, rotate, stackLift, toBoard, type Circuit, type PartInst } from
 import { PART } from './parts';
 import type { Params, Solid } from './parts/types';
 import { copperOf, itemsOf } from './pcb/copper';
+import { edgeOf } from './pcb/edge';
 import { bodyBox, dressed, offBoard, solidsOf } from './pcb/footprints';
 import { gap } from './pcb/geom';
 import { mm } from './pcb/types';
@@ -108,8 +109,8 @@ export function nearestFree(c: Circuit, inst: PartInst, reach = 3, step = 0.5): 
 /** Its pads keep clear of the copper that is there. */
 function clear(c: Circuit, inst: PartInst) {
   if (!c.pcb) return true;
-  const cu = copperOf(c), room = mm(c.pcb.rules.clear);
-  return itemsOf({ parts: [inst], wires: [], pcb: { ...c.pcb, tracks: [], vias: [], zones: [] } }).every((x) => [...cu.index.near(x, room)].every((y) => !(x.mask & y.mask) || gap(x, y) >= room));
+  const cu = copperOf(c), room = mm(c.pcb.rules.clear), rim = edgeOf(c.pcb);
+  return itemsOf({ parts: [inst], wires: [], pcb: { ...c.pcb, tracks: [], vias: [], zones: [] } }).every((x) => (rim.plain || rim.room(x) >= mm(c.pcb!.rules.edge)) && [...cu.index.near(x, room)].every((y) => !(x.mask & y.mask) || gap(x, y) >= room));
 }
 
 /** A new part at the first free spot on the board: not over another part, its pads clear of the copper. With no room left it

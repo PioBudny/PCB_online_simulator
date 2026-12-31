@@ -3,8 +3,8 @@
   // bottom right corner.
   import { tr } from '../lib/i18n';
   import type { Settings } from '../lib/settings';
-  import { LAYER_COLORS, LAYER_NAMES, toMm } from '../lib/pcb/types';
-  import { GRIDS, ROUTE_MODES, TOOLS, WIDTHS, type BoardTool, type ToolName } from '../lib/pcb/tool.svelte';
+  import { LAYER_COLORS, LAYER_NAMES, PRINT_NAMES, TEXT_LAYERS, toMm } from '../lib/pcb/types';
+  import { GRIDS, ROUTE_MODES, SHAPES, TOOLS, WIDTHS, type BoardTool, type ToolName } from '../lib/pcb/tool.svelte';
   import { airwires } from '../lib/pcb/ratsnest';
   import type { Circuit } from '../lib/circuit';
 
@@ -18,6 +18,8 @@
     route: '<path d="M4 15h4l6-9h3" /><circle cx="3.6" cy="15" r="1.7" fill="currentColor" stroke="none"/><circle cx="16.6" cy="6" r="1.7" fill="currentColor" stroke="none"/>',
     via: '<circle cx="10" cy="10" r="6" /><circle cx="10" cy="10" r="2" fill="currentColor"/>',
     zone: '<path d="M3 6l6-3 8 4-2 9-9 1z" fill="currentColor" fill-opacity="0.35"/>',
+    text: '<path d="M4.5 5.5v-1.5h11v1.5M10 4v12M7.5 16h5"/>',
+    shape: '<path d="M3 5a2 2 0 0 1 2-2h7l5 5v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="8" cy="12" r="2.2"/>',
     cable: '<path d="M3 15c4 0 3-10 7-10s3 10 7 10"/>',
     connect: '<path d="M5 15L15 5" stroke-dasharray="2.4 2"/><circle cx="4" cy="16" r="1.8"/><circle cx="16" cy="4" r="1.8"/>',
     measure: '<path d="M2.5 13.5l11-11 4 4-11 11z"/><path d="M6 10l1.6 1.6M8.6 7.4l1.6 1.6M11.2 4.8l1.6 1.6" />',
@@ -58,6 +60,28 @@
   {:else if tool.tool === 'zone'}
     <span class="hint">{tr('Click the corners, then the first one again')}</span>
     <button onclick={() => tool.addZone()}>{tr('Fill the whole board')}</button>
+  {:else if tool.tool === 'text'}
+    <label>{tr('Layer')}
+      <select bind:value={tool.textLayer} data-text-layer>{#each TEXT_LAYERS(pcb) as l}<option value={l}>{tr(l === 'FS' || l === 'BS' ? PRINT_NAMES[l] : LAYER_NAMES[l])}</option>{/each}</select>
+    </label>
+    <label>{tr('Height')}
+      <select bind:value={tool.textSize}>{#each [0.8, 1, 1.5, 2, 3, 5, 8] as s}<option value={s}>{s} mm</option>{/each}</select>
+    </label>
+    <span class="hint">{tr('Click where the text goes')}</span>
+  {:else if tool.tool === 'shape'}
+    <label>{tr('Shape')}
+      <select bind:value={tool.shape} data-shape onchange={() => (tool.corners = [])}>{#each SHAPES as [v, name]}<option value={v}>{tr(name)}</option>{/each}</select>
+    </label>
+    {#if tool.shape === 'hole' || tool.shape === 'slot'}
+      <label>{tool.shape === 'hole' ? tr('Diameter') : tr('Width')}
+        <select bind:value={tool.holeSize}>{#each [...new Set([1, 1.5, 2, 2.2, 2.7, 3.2, 4.3, 5.3, 6, 8, 10, 15, 20, tool.holeSize])].sort((a, b) => a - b) as d}<option value={d}>{d} mm</option>{/each}</select>
+      </label>
+    {:else if tool.shape !== 'outline'}
+      <label>{tr('Rounded corners')}
+        <select bind:value={tool.cutRadius}>{#each [0, 0.5, 1, 2, 3, 5] as d}<option value={d}>{d} mm</option>{/each}</select>
+      </label>
+    {/if}
+    <span class="hint">{tool.shape === 'hole' ? tr('Click where the hole goes') : tool.shape === 'slot' ? tr('Click both ends of the slot') : tool.shape === 'rect' ? tr('Click two opposite corners') : tr('Click the corners, then the first one again')}</span>
   {:else if tool.tool === 'connect'}
     <span class="hint">{tool.from ? tr`${tool.from.ref} belongs with…` : tr('Click two pads that belong together')}</span>
   {:else if tool.tool === 'cable'}

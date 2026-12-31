@@ -3,11 +3,12 @@ import type { Params, Vec } from './parts/types';
 import type { Schematic } from './schematic/types';
 import type { ScopePane } from './scopes';
 import { footprintOf, offBoard } from './pcb/footprints';
-import { emptyPcb, type Pcb } from './pcb/types';
+import { emptyPcb, type PadEdit, type Pcb } from './pcb/types';
 
 /** A part placed on the board. `rot` = quarter turns clockwise, 0–3; `side` 'b': on the board's bottom, seen through it
- *  (mirrored left to right, then turned); `fp`: its footprint, absent = the through-hole one (pcb/footprints.ts). */
-export type PartInst = { id: string; type: string; x: number; y: number; rot: number; p: Params; side?: 'b'; fp?: string };
+ *  (mirrored left to right, then turned); `fp`: its footprint, absent = the through-hole one (pcb/footprints.ts);
+ *  `pads`: pads changed by hand, by their number in the footprint. */
+export type PartInst = { id: string; type: string; x: number; y: number; rot: number; p: Params; side?: 'b'; fp?: string; pads?: Record<number, PadEdit> };
 /** A cable between two pins (`on` = "part.pin"; x, y follow the pin): from an instrument's terminal to a pad, or from pad
  *  to pad (`pad`: that end is soldered to a pad). */
 export type Wire = { id: string; a: End; b: End; color: string };

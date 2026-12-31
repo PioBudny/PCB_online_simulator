@@ -1,7 +1,8 @@
 // Path finding for tracks: A* on a fine grid over the copper layers, then the path is pulled straight into 45° lines that
 // are checked against the real shapes. Used by the drawing tool, by pushing tracks aside and by the autorouter.
 import type { Circuit, Pt } from '../circuit';
-import { copperOf, type Item } from './copper';
+import { copperOf, partsOn, type Copper, type Item } from './copper';
+import { edgeOf, type Edge } from './edge';
 import { Index, boxOf, dist, dogleg, gap, inside, pathLength, straighten, toSeg, type Box, type Shape } from './geom';
 import { BIT, mm, snap, type Layer, type Pcb } from './types';
 
@@ -13,21 +14,40 @@ export class Space {
   /** Copper added while planning (its `ref` starts with "+"), and what was taken away. */
   private gone = new Set<string>();
   readonly b: Pcb;
-  readonly clear: number;
+  /** Distance its own nodes keep; other copper may ask for more (`need`). */
+  clear: number;
   readonly edge: number;
+  readonly cu: Copper;
+  readonly rim: Edge;
   constructor(c: Circuit, public own: ReadonlySet<string>) {
     const cu = copperOf(c);
     this.b = c.pcb!;
     this.items = [...cu.items];
     this.index = new Index(cu.items);
     this.node = new Map(cu.node);
-    this.clear = mm(this.b.rules.clear);
+    this.cu = cu;
+    this.clear = this.keep(own);
     this.edge = mm(this.b.rules.edge);
+    this.rim = edgeOf(this.b);
   }
+  private keep(own: ReadonlySet<string>) {
+    const l = [...own].map((n) => this.cu.clear.get(n) ?? this.cu.usual);
+    return l.length ? Math.max(...l) : this.cu.usual;
+  }
+  /** The distance to keep from a piece of copper. */
+  need(x: Item, clear = this.clear) {
+    if (this.cu.most > this.cu.usual && x.kind === 'pad' && this.beside.has(x.ref.slice(0, x.ref.lastIndexOf('.')))) return this.cu.usual;
+    return Math.max(clear, this.cu.clear.get(this.node.get(x.ref) ?? '') ?? this.cu.usual);
+  }
+  /** Parts its own nodes have pads of: their other pads are as near as the part makes them. */
+  private parts?: Set<string>;
+  private get beside() { return (this.parts ??= partsOn(this.cu, this.own)); }
   /** The same copper seen from other nodes; what is added or taken away shows in both. */
   as(own: ReadonlySet<string>): Space {
     const s: Space = Object.create(this);
     s.own = own;
+    s.clear = this.keep(own);
+    s.parts = undefined;
     return s;
   }
   remove(refs: Iterable<string>) {
@@ -44,14 +64,13 @@ export class Space {
   mine(x: Item) { return this.own.has(this.node.get(x.ref) ?? ''); }
   /** Foreign copper nearer than the clearance to a shape. */
   hits(s: Shape, mask: number, own = this.own): Item[] {
-    const out: Item[] = [];
-    for (const x of this.index.near(boxOf(s), this.clear)) if (x.mask & mask && this.has(x) && !own.has(this.node.get(x.ref) ?? '') && gap(s, x) < this.clear - 1e-4) out.push(x);
+    const out: Item[] = [], clear = own === this.own ? this.clear : this.keep(own);
+    for (const x of this.index.near(boxOf(s), Math.max(clear, this.cu.most))) if (x.mask & mask && this.has(x) && !own.has(this.node.get(x.ref) ?? '') && gap(s, x) < this.need(x, clear) - 1e-4) out.push(x);
     return out;
   }
   /** A shape keeps its distance from the board's edge. */
   onBoard(s: Shape) {
-    const b = boxOf(s), e = this.edge - 1e-4;
-    return b.x0 >= e && b.y0 >= e && b.x1 <= this.b.w - e && b.y1 <= this.b.h - e;
+    return this.rim.room(s, this.edge + 1) >= this.edge - 1e-4;
   }
   free(a: Pt, b: Pt, w: number, bit: number) {
     const s = { pts: [a, b], r: w / 2 };
@@ -114,10 +133,11 @@ export function search(space: Space, from: Stop[], to: Stop[], o: SearchOptions)
     const c0 = Math.max(0, Math.ceil((x.y0 - r) / s) - j0), c1 = Math.min(ny - 1, Math.floor((x.y1 + r) / s) - j0);
     for (let j = c0; j <= c1; j++) for (let i = a0; i <= a1; i++) { const k = j * nx + i; if (away({ x: (i + i0) * s, y: (j + j0) * s }, x) < r - 1e-6) f(k); }
   };
-  const R = space.clear + o.w / 2, V = o.via ? space.clear + o.via.d / 2 : 0;
+  const far = Math.max(space.clear, space.cu.most) + Math.max(o.w, o.via?.d ?? 0) / 2;
   const box = { x0: i0 * s, y0: j0 * s, x1: i1 * s, y1: j1 * s };
-  for (const x of space.index.near(box, Math.max(R, V))) {
+  for (const x of space.index.near(box, far)) {
     if (!space.has(x)) continue;
+    const need = space.need(x), R = need + o.w / 2, V = o.via ? need + o.via.d / 2 : 0;
     const mine = space.mine(x);
     if (viaHard && x.hole) each({ ...x, pts: [x.c], r: x.hole / 2, x0: x.c.x - x.hole / 2, x1: x.c.x + x.hole / 2, y0: x.c.y - x.hole / 2, y1: x.c.y + x.hole / 2 }, mm(b.rules.holes) + o.via!.h / 2, (k) => (viaHard[k] = 1));
     // No via in a pad of the own net: solder would run down its hole.
@@ -129,7 +149,13 @@ export function search(space: Space, from: Stop[], to: Stop[], o: SearchOptions)
   }
   const rim = (r: number, f: (k: number) => void) => {
     const e = space.edge + r - 1e-6;
-    for (let k = 0; k < n; k++) { const p = at(k); if (p.x < e || p.y < e || p.x > b.w - e || p.y > b.h - e) f(k); }
+    if (space.rim.plain) { for (let k = 0; k < n; k++) { const p = at(k); if (p.x < e || p.y < e || p.x > b.w - e || p.y > b.h - e) f(k); } return; }
+    // Off the board, row by row: between which sides of the outline and the openings a place lies.
+    for (let j = 0; j < ny; j++) {
+      const y = (j + j0) * s + 1e-6, xs = space.rim.sides.filter(({ pts: [p, q] }) => p.y > y !== q.y > y).map(({ pts: [p, q] }) => p.x + ((q.x - p.x) * (y - p.y)) / (q.y - p.y)).sort((p, q) => p - q);
+      for (let i = 0, c = 0; i < nx; i++) { const x = (i + i0) * s; while (c < xs.length && xs[c] < x) c++; if (!(c & 1)) f(j * nx + i); }
+    }
+    for (const x of space.rim.sides) each(x, e, f);
   };
   rim(o.w / 2, (k) => { for (let l = 0; l < L; l++) hard[l * n + k] = 1; });
   if (viaHard) rim(o.via!.d / 2, (k) => (viaHard[k] = 1));

@@ -3,10 +3,11 @@
 // each other, tracks that lead nowhere.
 import type { Circuit, Pt } from '../circuit';
 import { PART } from '../parts';
-import { overlap, area, boardRect } from '../place';
-import { copperOf, type Copper, type Item } from './copper';
+import { overlap, area } from '../place';
+import { apart, copperOf, type Copper, type Item } from './copper';
+import { edgeOf } from './edge';
 import { offBoard } from './footprints';
-import { at, boxOf, dist, gap, segSeg, toSeg } from './geom';
+import { at, dist, gap, segSeg, toSeg } from './geom';
 import { airwires } from './ratsnest';
 import { BIT, layersOf, mm, toMm } from './types';
 
@@ -35,7 +36,7 @@ export function drc(c: Circuit): Violation[] {
 }
 
 function check(c: Circuit, cu: Copper): Violation[] {
-  const b = c.pcb!, r = b.rules, out: Violation[] = [], eps = 1e-3;
+  const b = c.pcb!, r = b.rules, out: Violation[] = [], eps = 1e-3, rim = edgeOf(b);
   // Two declared nets on one piece of copper: shown where a track of the one meets the other.
   for (const [node, nets] of cu.nets) {
     if (nets.size < 2) continue;
@@ -43,13 +44,16 @@ function check(c: Circuit, cu: Copper): Violation[] {
     const other = pads.find((x) => cu.want.get(x.ref) !== first)!;
     out.push({ rule: 'short', severity: 'error', at: other.c, refs: [pads[0].ref, other.ref] });
   }
+  const told = new Set<string>();
   for (const x of cu.items) {
     // Too near: copper of different nodes on the same layer.
-    for (const y of cu.index.near(x, mm(r.clear))) {
+    for (const y of cu.index.near(x, cu.most)) {
       if (y.k >= x.k) continue;
       if (x.mask & y.mask && cu.node.get(x.ref) !== cu.node.get(y.ref) && x.ref.split('.')[0] !== y.ref.split('.')[0]) {
-        const g = toMm(gap(x, y));
-        if (g < r.clear - eps) out.push({ rule: 'clearance', severity: 'error', at: between(x, y), refs: [x.ref, y.ref], value: Math.max(0, g), least: r.clear });
+        const g = toMm(gap(x, y)), least = toMm(apart(cu, x, y));
+        // Strokes of a text: told about once.
+        const key = x.kind === 'text' || y.kind === 'text' ? [x.ref, y.ref].sort().join() : '';
+        if (g < least - eps && !(key && told.has(key))) told.add(key), out.push({ rule: 'clearance', severity: 'error', at: between(x, y), refs: [x.ref, y.ref], value: Math.max(0, g), least });
       }
       if (x.hole && y.hole && (x.kind === 'via' || y.kind === 'via')) {
         const g = toMm(dist(x.c, y.c) - x.hole / 2 - y.hole / 2);
@@ -58,9 +62,10 @@ function check(c: Circuit, cu: Copper): Violation[] {
     }
     if (x.kind === 'track' && toMm(2 * x.r) < r.min - eps) out.push({ rule: 'width', severity: 'error', at: x.c, refs: [x.ref], value: toMm(2 * x.r), least: r.min });
     if (x.kind === 'via' && toMm(x.r - x.hole! / 2) < r.ring - eps) out.push({ rule: 'ring', severity: 'error', at: x.c, refs: [x.ref], value: toMm(x.r - x.hole! / 2), least: r.ring });
-    const q = boxOf(x), rim = toMm(Math.min(q.x0, q.y0, b.w - q.x1, b.h - q.y1));
+    const room = toMm(rim.room(x, mm(r.edge) + 0.1));
     // Pins off the board are told about with their part.
-    if (rim < r.edge - eps && !(x.kind === 'pad' && rim < 0)) out.push({ rule: 'edge', severity: 'warning', at: x.kind === 'track' ? x.pts.reduce((m, p) => (Math.min(p.x, p.y, b.w - p.x, b.h - p.y) < Math.min(m.x, m.y, b.w - m.x, b.h - m.y) ? p : m)) : x.c, refs: [x.ref], value: rim, least: r.edge });
+    if (room < r.edge - eps && !(x.kind === 'pad' && room < 0) && !(x.kind === 'text' && told.has(x.ref))) told.add(x.ref), out.push({ rule: 'edge', severity: 'warning', at: x.kind === 'track' ? x.pts.reduce((m, p) => (rim.room({ pts: [p], r: 0 }) < rim.room({ pts: [m], r: 0 }) ? p : m)) : x.c, refs: [x.ref], value: Math.max(0, room), least: r.edge });
+    if (x.kind === 'text' && 2 * x.r < mm(r.min) - 1e-4 && !told.has(`w${x.ref}`)) told.add(`w${x.ref}`), out.push({ rule: 'width', severity: 'error', at: x.c, refs: [x.ref], value: toMm(2 * x.r), least: r.min });
     // Tracks that end nowhere, vias that join nothing.
     if (x.kind === 'track') {
       for (const p of x.pts) {
@@ -78,10 +83,10 @@ function check(c: Circuit, cu: Copper): Violation[] {
   }
   for (const w of airwires(c)) out.push({ rule: 'missing', severity: 'warning', at: at(w.a, w.b, 0.5), refs: [w.net.id, w.from.slice(2), w.to.slice(2)] });
   // Parts: on top of each other, or with pins off the board.
-  const own = c.parts.filter((p) => PART[p.type] && !offBoard(p.type)), areas = own.map(area), board = boardRect(c);
+  const own = c.parts.filter((p) => PART[p.type] && !offBoard(p.type)), areas = own.map(area);
   own.forEach((p, i) => {
     const pads = cu.items.filter((x) => x.kind === 'pad' && x.ref.startsWith(`${p.id}.`));
-    if (pads.some((x) => x.x0 < board.x0 || x.y0 < board.y0 || x.x1 > board.x1 || x.y1 > board.y1)) out.push({ rule: 'outside', severity: 'error', at: { x: p.x, y: p.y }, refs: [p.id] });
+    if (pads.some((x) => rim.room(x) < 0)) out.push({ rule: 'outside', severity: 'error', at: { x: p.x, y: p.y }, refs: [p.id] });
     for (let j = 0; j < i; j++) if ((own[j].side ?? '') === (p.side ?? '') && overlap(areas[i], areas[j], 0.05)) {
       const [m, n] = [areas[i], areas[j]];
       out.push({ rule: 'overlap', severity: 'warning', at: { x: (Math.max(m.x0, n.x0) + Math.min(m.x1, n.x1)) / 2, y: (Math.max(m.y0, n.y0) + Math.min(m.y1, n.y1)) / 2 }, refs: [own[j].id, p.id] });

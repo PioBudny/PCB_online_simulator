@@ -208,6 +208,11 @@ export function mergeBoard(base: Circuit, extra: Circuit): Circuit {
   }
   for (const t of e.tracks) pcb.tracks.push({ ...t, id: nextId(pcb.tracks, 't'), a: move(t.a), b: move(t.b) });
   for (const v of e.vias) pcb.vias.push({ ...v, id: nextId(pcb.vias, 'v'), x: v.x + dx });
+  // Side by side they are one rectangle again; the openings stay.
+  delete pcb.shape, delete pcb.round;
+  for (const k of e.cuts ?? []) (pcb.cuts ??= []).push({ ...k, id: nextId(pcb.cuts, 'c'), pts: k.pts.map(move) });
+  for (const t of e.texts ?? []) (pcb.texts ??= []).push({ ...t, id: nextId(pcb.texts, 's'), x: t.x + dx });
+  for (const k of e.classes ?? []) if (!pcb.classes?.some((q) => q.id === k.id)) (pcb.classes ??= []).push({ ...k });
   for (const z of e.zones) pcb.zones.push({ ...z, id: nextId(pcb.zones, 'z'), pts: z.pts.map(move), net: nets.get(z.net) ?? '' });
   const ids = new Set(base.wires.map((w) => w.id));
   const end = (x: Wire['a']) => ({ ...x, ...move(x), ...(x.on && { on: n.ref(x.on) }) });

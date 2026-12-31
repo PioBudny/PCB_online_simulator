@@ -22,13 +22,15 @@
   import { PanelInput, controlTip, controlAt, controlCursor, localPoint } from '../lib/controls';
   import { copperOf, nodeName, type Copper, type Item } from '../lib/pcb/copper';
   import { art2d, bodyBox, offBoard } from '../lib/pcb/footprints';
+  import { boardPath, cutRing, edgeOf } from '../lib/pcb/edge';
+  import { strokePath, textLines } from '../lib/pcb/strokes';
   import { fillPath } from '../lib/pcb/zones';
   import { BIT, LAYER_COLORS, LAYER_NAMES, toMm, type Layer } from '../lib/pcb/types';
   import { airwires } from '../lib/pcb/ratsnest';
   import { drc } from '../lib/pcb/drc';
   import { violationText } from '../lib/pcb/drc-text';
   import { pathLength } from '../lib/pcb/geom';
-  import { endAt, type BoardTool } from '../lib/pcb/tool.svelte';
+  import { cornersAt, endAt, type BoardTool } from '../lib/pcb/tool.svelte';
 
   type Props = {
     circuit: Circuit;
@@ -92,6 +94,11 @@
   const dimmed = (l: Layer) => !real && settings.otherLayers === 'dim' && l !== active;
   const holes = $derived(copper.items.filter((x) => x.hole));
   const smd = (l: Layer) => copper.items.filter((x) => x.kind === 'pad' && !x.hole && x.mask & BIT[l]);
+  const edge = $derived(edgeOf(pcb));
+  const boardD = $derived(boardPath(edge));
+  /** The corners of what is chosen that can be dragged: an area, a cut-out, the board. */
+  const handles = $derived(tool.tool === 'select' && selected && (selected === 'board' || /^[zc]:/.test(selected)) && !(real && selected[0] === 'z') ? { id: selected, pts: cornersAt(pcb, selected) ?? [] } : null);
+  const ringPath = (l: readonly Pt[]) => `M${l.map((p) => `${p.x} ${p.y}`).join('L')}Z`;
   /** SVG outline of a pad. */
   const outlineOf = (x: Item) => (x.pts.length === 1 ? `M${x.pts[0].x} ${x.pts[0].y}h0` : `M${x.pts.map((p) => `${p.x} ${p.y}`).join('L')}${x.pts.length > 2 ? 'Z' : ''}`);
 
@@ -272,10 +279,10 @@
       return;
     }
     const id = tool.under(cursor);
-    if (id && !real) {
+    if (id && (!real || /^[sc]:/.test(id))) {
       if (e.ctrlKey || e.metaKey) return tool.selectNet(id.slice(2)), (selected = null);
       if (!tool.group.includes(id)) selected = id;
-      if (id.startsWith('t:') || tool.group.includes(id)) tool.grab(id, cursor), svg.setPointerCapture(e.pointerId);
+      if (/^[tsc]:/.test(id) || tool.group.includes(id)) tool.grab(id, cursor), svg.setPointerCapture(e.pointerId);
       else startPan(e);
       return;
     }
@@ -348,6 +355,7 @@
     for (const x of cu.index.near({ x0: cursor.x, y0: cursor.y, x1: cursor.x, y1: cursor.y }, 0.05)) if (x.kind === 'pad' && x.pts.length && Math.hypot(x.c.x - cursor.x, x.c.y - cursor.y) < Math.max(x.x1 - x.x0, x.y1 - x.y0) / 2 && (!best || x.mask & BIT[active])) best = x;
     const id = best ? null : tool.under(cursor), ref = best?.ref ?? id?.slice(2);
     if (!ref) return void ((hover = null), (hoverKey = null));
+    if (id && /^[sc]:/.test(id)) return (hoverKey = null), tip(e, id[0] === 's' ? tr('Text') : tr('Opening in the board'));
     const area = id?.startsWith('z:') ? cu.areas.find((a) => a.id === ref) : undefined, zone = id?.startsWith('z:') ? pcb.zones.find((z) => z.id === ref) : undefined;
     const node = area?.node ?? cu.node.get(ref), v = node ? result.v[node] : undefined;
     const track = plain.pcb!.tracks.find((t) => t.id === ref), i = track && result.trackI[ref];
@@ -371,7 +379,7 @@
       if (tool.tool !== 'select' || tool.picking) tool.click({ finish: e.ctrlKey || e.metaKey, join: e.shiftKey });
       else {
         const id = tool.under(cursor);
-        selected = id && !real ? id : null;
+        selected = id && (!real || /^[sc]:/.test(id)) ? id : null;
         tool.group = [];
       }
     }
@@ -509,8 +517,9 @@
     </defs>
 
     <g bind:this={world} class:flip={tool.flipped} transform={tool.flipped ? `translate(${pcb.w} 0) scale(-1 1)` : undefined}>
-    <rect class="board" class:real class:chosen={selected === 'board'} width={pcb.w} height={pcb.h} rx="0.35" data-board />
-    {#if !real && vb.w / tool.grid < 170}<rect class="dotgrid" width={pcb.w} height={pcb.h} fill="url(#dotgrid)" />{/if}
+    {#if edge.plain}<rect class="board" class:real class:chosen={selected === 'board'} width={pcb.w} height={pcb.h} rx="0.35" data-board />
+    {:else}<path class="board" class:real class:chosen={selected === 'board'} d={boardD} fill-rule="evenodd" data-board />{/if}
+    {#if !real && vb.w / tool.grid < 170}<path class="dotgrid" d={boardD} fill-rule="evenodd" fill="url(#dotgrid)" />{/if}
 
     <!-- Copper, one group for each layer. -->
     {#each stack as l (l)}
@@ -525,6 +534,9 @@
           {@const load = settings.showLoad ? Math.abs(result.trackI[t.id] ?? 0) / trackLimit(toMm(t.w), l === '1' || l === '2') : 0}
           <line class="track" class:lit={lit(node)} class:gone={tool.plan?.remove.includes(t.id)} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} stroke-width={t.w}
             style:stroke={settings.showLoad ? (load > 0.01 ? heatColor(load) : '#7a828c') : vc(node, nv(node))} data-track={t.id} data-logic={lv(node)} />
+        {/each}
+        {#each (pcb.texts ?? []).filter((t) => t.layer === l) as t (t.id)}
+          <path class="text" d={strokePath(textLines(t))} stroke-width={t.w / 2.54} data-text={t.id} />
         {/each}
         {#each smd(l) as x}
           {@const node = copper.node.get(x.ref)}
@@ -542,15 +554,20 @@
       </g>
     {/each}
 
-    <!-- Outlines of the copper areas, the chosen one with its corners. -->
+    <!-- The white print, and what is chosen of texts and openings. -->
+    {#each (pcb.texts ?? []).filter((t) => t.layer.length > 1 && tool.sees(t.layer)) as t (t.id)}
+      <path class="text print" d={strokePath(textLines(t))} stroke-width={t.w / 2.54} data-text={t.id} />
+    {/each}
+    {#each (pcb.texts ?? []).filter((t) => selected === `s:${t.id}` || tool.group.includes(`s:${t.id}`)) as t (t.id)}
+      <path class="chosen-track" d={strokePath(textLines(t))} fill="none" stroke-width={t.w / 2.54 + 0.12} />
+    {/each}
+    {#each pcb.cuts ?? [] as k (k.id)}
+      <path class="cut" class:chosen={selected === `c:${k.id}` || tool.group.includes(`c:${k.id}`)} d={ringPath(cutRing(k))} data-cut={k.id} />
+    {/each}
+
+    <!-- Outlines of the copper areas. -->
     {#each pcb.zones.filter((z) => tool.shown(z.layer) && !real) as z (z.id)}
       <path class="zone" class:chosen={selected === `z:${z.id}` || tool.group.includes(`z:${z.id}`)} style:stroke={LAYER_COLORS[z.layer]} d="M{z.pts.map((p) => `${p.x} ${p.y}`).join('L')}Z" data-zone={z.id} />
-      {#if selected === `z:${z.id}` && tool.tool === 'select'}
-        {#each z.pts as p, k}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <rect class="corner" x={p.x - 0.22} y={p.y - 0.22} width="0.44" height="0.44" data-corner="{z.id}.{k}" onpointerdown={(e) => e.button === 0 && (e.stopPropagation(), tool.grabCorner(z.id, k), svg.setPointerCapture(e.pointerId))} />
-        {/each}
-      {/if}
     {/each}
 
     <!-- What is selected: outlined over the copper. -->
@@ -566,6 +583,19 @@
       {#each [['e', pcb.w, 0, pcb.w, pcb.h], ['s', 0, pcb.h, pcb.w, pcb.h], ['se', pcb.w - 0.3, pcb.h, pcb.w, pcb.h]] as const as [side, x1, y1, x2, y2]}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <line class="side {side}" {x1} {y1} {x2} {y2} data-side={side} onpointerdown={(e) => e.button === 0 && (e.stopPropagation(), tool.grabSide(side, toGrid(e)), svg.setPointerCapture(e.pointerId))}><title>{tr('Drag to change the size of the board')}</title></line>
+      {/each}
+    {/if}
+
+    <!-- Corners to drag; the small ones between them make a new corner, a right click takes one away. -->
+    {#if handles}
+      {#each handles.pts as p, k}
+        {@const q = handles.pts[(k + 1) % handles.pts.length]}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <rect class="corner" x={p.x - 0.22} y={p.y - 0.22} width="0.44" height="0.44" data-corner="{handles.id}.{k}" onpointerdown={(e) => e.button === 0 && (e.stopPropagation(), tool.grabCorner(handles.id, k), svg.setPointerCapture(e.pointerId))} oncontextmenu={(e) => (e.preventDefault(), e.stopPropagation(), tool.dropCorner(handles.id, k))}><title>{tr('Drag to move this corner, right click to take it away')}</title></rect>
+        {#if handles.pts.length > 2}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <circle class="corner" cx={(p.x + q.x) / 2} cy={(p.y + q.y) / 2} r="0.16" data-mid="{handles.id}.{k}" onpointerdown={(e) => e.button === 0 && (e.stopPropagation(), tool.grabCorner(handles.id, k, true), svg.setPointerCapture(e.pointerId))}><title>{tr('Drag to make a corner here')}</title></circle>
+        {/if}
       {/each}
     {/if}
 
@@ -692,10 +722,15 @@
       {#if tool.tool === 'route'}
         <circle class="spot" class:on={!!tool.mouse.item} cx={tool.mouse.p.x} cy={tool.mouse.p.y} r={tool.widthFor() / 2 + 0.05} />
       {/if}
-      {#if tool.tool === 'zone' && tool.corners.length}
-        <path class="outline" style:stroke={LAYER_COLORS[active]} d="M{[...tool.corners, tool.mouse.p].map((p) => `${p.x} ${p.y}`).join('L')}" />
+      {#if tool.tool === 'shape' && tool.corners.length && (tool.shape === 'rect' || tool.shape === 'slot')}
+        {@const [a, b] = [tool.corners[0], tool.mouse.p]}
+        {#if tool.shape === 'rect'}<rect class="outline new-cut" x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(a.x - b.x)} height={Math.abs(a.y - b.y)} />
+        {:else}<line class="new-slot" x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke-width={tool.holeSize / 2.54} />{/if}
+      {:else if (tool.tool === 'zone' || tool.tool === 'shape') && tool.corners.length}
+        <path class="outline" style:stroke={tool.tool === 'zone' ? LAYER_COLORS[active] : '#d6c878'} d="M{[...tool.corners, tool.mouse.p].map((p) => `${p.x} ${p.y}`).join('L')}" />
         <circle class="first" cx={tool.corners[0].x} cy={tool.corners[0].y} r="0.25" />
-      {/if}
+      {:else if tool.tool === 'shape' && tool.shape === 'hole'}<circle class="outline new-cut" cx={tool.mouse.p.x} cy={tool.mouse.p.y} r={tool.holeSize / 5.08} />
+      {:else if tool.tool === 'text'}<path class="text print" d={strokePath(textLines({ ...tool.mouse.p, text: tr('Text'), size: tool.textSize, rot: 0, layer: tool.textLayer }))} stroke-width={(tool.textSize * 0.14) / 2.54} />{/if}
       {#if tool.tool === 'connect' && tool.from}<line class="rubber" x1={tool.from.p.x} y1={tool.from.p.y} x2={cursor.x} y2={cursor.y} />{/if}
       {#if tool.tool === 'measure' && (tool.from || tool.measured)}
         {@const [a, b] = tool.measured ?? [tool.from!.p, tool.mouse.p]}
@@ -897,6 +932,12 @@
   .pad, .via { pointer-events: none; }
   .zone { fill: none; stroke-width: 0.07; stroke-dasharray: 0.35 0.2; pointer-events: none; }
   .zone.chosen { stroke-width: 0.16; stroke-dasharray: none; }
+  .text { fill: none; stroke: var(--c); stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .text.print { stroke: #eef3f0; }
+  .cut { fill: transparent; stroke: #d6c878; stroke-width: 0.07; pointer-events: none; }
+  .cut.chosen { stroke: var(--accent); stroke-width: 0.18; }
+  .new-cut { stroke: #d6c878; }
+  .new-slot { stroke: #d6c878; stroke-linecap: round; opacity: 0.6; }
   .corner { fill: #fff; stroke: var(--accent); stroke-width: 0.08; cursor: move; }
   .chosen-track { stroke: #fff; stroke-opacity: 0.75; stroke-linecap: round; pointer-events: none; mix-blend-mode: difference; }
   .chosen-via { fill: none; stroke: #fff; stroke-width: 0.1; pointer-events: none; }
