@@ -1,4 +1,4 @@
-// Three.js scene of the breadboard: board, holes, parts built from their `art['3d']` solids, wires and current dots.
+// Three.js scene of the board: the board with its copper, parts built from their solids, cables and current dots.
 // Board coordinates (x right, y down, z up) map to three.js as (x, z, y) with y up. 1 unit = 1 pitch = 2.54 mm.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -9,16 +9,18 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutlinePass } from 'three/addons/postprocessing/OutlinePass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { HOLES, ROW_LABELS, boardHoles, boardRect, boardsOf, colsOf, holeAt, outline, railXs, sizeField, sizeOf, toLayout, turnsOf, useBoards, type BoardPos, type Hole } from './board';
-import { pinPositions, rotate as rotateQ, stackLift, terminal, type Circuit, type End, type PartInst, type Pt } from './circuit';
+import { pinPositions, stackLift, terminal, type Circuit, type End, type PartInst, type Pt } from './circuit';
 import { PART } from './parts';
 import { METAL, type Solid, type Vec } from './parts/types';
 import { lightLook } from './parts/light';
 import { PAINT } from './parts/pcb';
 import { viewOf, type Result, type Segment } from './simulate';
 import { Flow, MIN_FLOW, dotGap, dotGaps, flowKeys } from './editor';
-import { area, badgeSpot, bodies, type Body, type Rect } from './place';
-import { partsOn, wiresOn } from './arrange';
+import { THICK as BOARD, area, badgeSpot, bodies, type Body, type Rect } from './place';
+import { copperKey } from './pcb/copper';
+import { footprintOf, offBoard, solidsOf } from './pcb/footprints';
+import { MASK, paintBoard } from './pcb/paint';
+import { emptyPcb } from './pcb/types';
 import { burnt } from './messages';
 import { hiddenPins, pinLabels, pinsOnlyHides } from './pins';
 import type { Quality3d } from './settings';
@@ -32,18 +34,13 @@ const SLOW = 50;
 const STILL = 250;
 /** Size of a current dot's dark rim against the dot. */
 const RIM = new THREE.Vector3(1.45, 1.45, 1.45);
-const HOLE = new THREE.Color('#1d1d1d');
 /** Outline of the selected part or wire (red while it cannot be dropped there). */
 const EDGE = new THREE.Color('#1e64c8');
 const EDGE_BAD = new THREE.Color('#e53935');
-const LIT = new THREE.Color('#33cc33');
-/** A real 400-point board: 8.5 mm thick, 82 × 55 mm (other sizes: see `outline` in board.ts). The desk is at
- *  z = −THICK. */
+/** The board stands on spacers: its top is at z = 0, the desk at −THICK (legs stick out under the board). */
 const THICK = 3.3;
-/** The top is split by grooves (y, width): between the rails and the terminal strips (on boards with rails), and the
- *  center channel. */
-const groovesOf = (b: { size?: number }): (readonly [number, number])[] => (sizeOf(b).rails ? [[2.2, 0.3], [8.5, 0.8], [14.8, 0.3]] : [[8.5, 0.8]]);
-const PLASTIC = '#f4f2ed';
+/** Pixels of the painted board per pitch, at most this many in all across. */
+const PX = 40, MAX_PX = 4096;
 /** Size of the desk plane (pitches). */
 const DESK = 1000;
 
@@ -59,7 +56,7 @@ function jumper(curve: THREE.Curve<THREE.Vector3>, a: End, b: End, color: string
   const at = (geo: THREE.BufferGeometry, p: THREE.Vector3, q?: THREE.Quaternion) =>
     geo.applyMatrix4(new THREE.Matrix4().compose(p, q ?? new THREE.Quaternion(), new THREE.Vector3(1, 1, 1)));
   for (const [p, q, next] of [[a, pts[0], pts[1]], [b, pts[pts.length - 1], pts[pts.length - 2]]] as const) {
-    if (p.on) {
+    if (p.on && !p.pad) {
       const dir = next.clone().sub(q).normalize();
       const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       for (const [r0, r1, len, d] of [[0.3, 0.27, 1, 0.45], [0.25, 0.2, 0.5, 1.2]])
@@ -312,7 +309,7 @@ function allPinMarks(c: Circuit, list: PartInst[]) {
 }
 
 /** The light of a lit lamp: a soft glow in the air around it and a colored spot on the board under it. Neither is
- *  picked by the mouse nor casts shadows. The white board is brighter than the screen can show, so added light
+ *  picked by the mouse nor casts shadows. The board is brighter than the screen can show, so added light
  *  would not show on it: the light also tints what is under it (multiplies it by the lamp's color).
  *  `userData.restyle` changes its color, brightness and place in place. */
 let haloTexture: THREE.CanvasTexture | undefined;
@@ -570,72 +567,9 @@ function seeThrough(o: THREE.Mesh) {
   for (const m of [o.material].flat()) Object.assign(m, { opacity: m0.opacity * 0.3, transparent: true, depthWrite: false, needsUpdate: true });
 }
 
-/** The printed top of a board of `size` points: off-white plastic, rail stripes, row letters, column numbers, the
- *  center channel. */
-function boardTexture(size: number) {
-  const b = { size };
-  const BOARD = outline(b);
-  const COLS = colsOf(b);
-  const rails = railXs(b);
-  const px = 48;
-  const w = (BOARD.x1 - BOARD.x0) * px;
-  const h = (BOARD.y1 - BOARD.y0) * px;
-  const cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = h;
-  const g = cv.getContext('2d')!;
-  const X = (x: number) => (x - BOARD.x0) * px;
-  const Y = (y: number) => (y - BOARD.y0) * px;
-  g.fillStyle = PLASTIC;
-  g.fillRect(0, 0, w, h);
-  // The grooves are cut out (transparent): the real grooves of the board show through.
-  for (const [y, gw] of groovesOf(b)) g.clearRect(0, Y(y - gw / 2 - 0.12), w, (gw + 0.24) * px);
-  // Each hole sits in a small square funnel; its walls catch the light (from the front left) differently.
-  const o = 0.3 * px, i = 0.17 * px;
-  const walls: [string, number[]][] = [
-    ['#fdfcf8', [-o, -o, o, -o, i, -i, -i, -i]], // far wall, faces the viewer and the light
-    ['#cdc8bd', [-o, o, o, o, i, i, -i, i]],
-    ['#bfb9ad', [-o, -o, -o, o, -i, i, -i, -i]],
-    ['#e9e5dc', [o, -o, o, o, i, i, i, -i]],
-  ];
-  for (const hole of boardHoles(size))
-    for (const [c, q] of walls) {
-      g.fillStyle = c;
-      g.beginPath();
-      for (let k = 0; k < 8; k += 2) g.lineTo(X(hole.x) + q[k], Y(hole.y) + q[k + 1]);
-      g.fill();
-    }
-  g.lineWidth = 0.09 * px;
-  if (rails.length)
-    for (const [y, c] of [[-0.75, '#d22'], [1.75, '#1f5fd1'], [15.25, '#d22'], [17.75, '#1f5fd1']] as const) {
-      g.strokeStyle = c;
-      g.beginPath();
-      g.moveTo(X(rails[0] - 0.5), Y(y));
-      g.lineTo(X(rails.at(-1)! - 0.5), Y(y));
-      g.stroke();
-    }
-  g.fillStyle = '#8a8a8a';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.font = `${0.55 * px}px sans-serif`;
-  for (const { r, y } of ROW_LABELS) (g.fillText(r, X(-0.8), Y(y)), g.fillText(r, X(COLS - 0.2), Y(y)));
-  // Column numbers on both sides of the center channel, in the free strip between the holes and the channel, each
-  // right under (over) its column.
-  g.font = `${0.45 * px}px sans-serif`;
-  for (let x = 0; x < COLS; x++) if (x % 5 === 0 || x === COLS - 1) (g.fillText(String(x + 1), X(x), Y(7.66)), g.fillText(String(x + 1), X(x), Y(9.36)));
-  g.font = `bold ${0.7 * px}px sans-serif`;
-  if (rails.length)
-    for (const [y, s, c] of [[0, '+', '#d22'], [1, '−', '#1f5fd1'], [16, '+', '#d22'], [17, '−', '#1f5fd1']] as const)
-      (g.fillStyle = c), g.fillText(s, X(-0.6), Y(y)), g.fillText(s, X(COLS - 0.4), Y(y));
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
 /** A function that maps a distance along a current path to a 3D point, the path's length and dot spacing, and the
  *  dot size: on wires the dots are a little thicker than the insulation, on legs and cables thicker than the metal;
- *  along board strips (inside the board) they are flat glows on the surface. */
+ *  along tracks at the back they are flat glows on the surface, as if seen through the board. */
 type Track = { at: (d: number, out: THREE.Vector3) => THREE.Vector3; length: number; gap: number; i: number; key: string; size: number; strip?: boolean };
 
 /** Points along a curve every ~0.05 units (by length), looked up by distance without allocating: current dots are
@@ -685,7 +619,6 @@ export class Scene3D {
    *  separates the board's print, the hole openings and decals from the surfaces under them (no flicker). */
   camera = new THREE.PerspectiveCamera(40, 1, 0.5, 600);
   controls: OrbitControls;
-  holes: THREE.InstancedMesh;
   parts = new THREE.Group();
   wires = new THREE.Group();
   dots: THREE.InstancedMesh;
@@ -742,31 +675,15 @@ export class Scene3D {
   private last = 0;
   private desk: THREE.MeshStandardMaterial;
   private hemi = new THREE.HemisphereLight('#ffffff', '#9a9488', 1.2);
-  private c: Circuit = { parts: [], wires: [] };
+  private c: Circuit = { parts: [], wires: [], pcb: emptyPcb() };
   private sun = new THREE.DirectionalLight('#ffffff', 3.2);
   private boards = new THREE.Group();
-  private layout: BoardPos[] = [];
+  private boardKey = '';
+  /** The painted sides: their canvases and textures, and what they show. */
+  private sides: { side: 'F' | 'B'; g: CanvasRenderingContext2D; map: THREE.CanvasTexture; px: number }[] = [];
+  private painted = '';
+  private size = { w: 32, h: 24 };
   private shown = false;
-  private plastic = new THREE.MeshStandardMaterial({ color: PLASTIC, roughness: 0.55 });
-  /** The printed tops, one material for each board size. */
-  private prints = new Map<number, THREE.MeshStandardMaterial>();
-  /** A board being dragged (see `beginBoardDrag`). */
-  private dragged: {
-    k: number;
-    from: BoardPos;
-    group: THREE.Group;
-    plastic: THREE.MeshStandardMaterial;
-    print: THREE.MeshStandardMaterial;
-    /** Built objects that move with the board as they are (by id). */
-    ids: string[];
-    /** Wires with one end on the board: hidden while stand-ins with the moved end are shown. */
-    half: Circuit['wires'];
-    on: (e: End) => boolean;
-    stretch: THREE.Group;
-    holes: number[];
-    at: BoardPos;
-    blocked: boolean;
-  } | null = null;
   /** The hovered part: see-through, its hidden legs marked (see `peek`). */
   private peeked: { id: string; obj: THREE.Object3D; marks: THREE.Group } | null = null;
 
@@ -800,9 +717,12 @@ export class Scene3D {
     desk.rotation.x = -Math.PI / 2;
     desk.position.y = -THICK;
     desk.receiveShadow = true;
-    this.holes = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.3, 0.3).rotateX(-Math.PI / 2).translate(0, 0.005, 0), new THREE.MeshBasicMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), 0);
+    // Light from below, for looking at the bottom of the board.
+    const under = new THREE.DirectionalLight('#ffffff', 1.4);
+    under.position.set(10, -40, 20);
+    this.scene.add(under);
     this.scene.add(desk, this.boards);
-    this.setBoards();
+    this.setBoard({ parts: [], wires: [], pcb: emptyPcb() });
 
     const ball = new THREE.SphereGeometry(1, 12, 8);
     this.dots = new THREE.InstancedMesh(ball, new THREE.MeshBasicMaterial({ color: '#ffe14d', toneMapped: false }), MAX_DOTS);
@@ -833,7 +753,7 @@ export class Scene3D {
     this.controls = new OrbitControls(this.camera, canvas);
     // Left button edits the circuit; right button orbits, middle pans, wheel zooms.
     this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
-    this.controls.maxPolarAngle = Math.PI / 2 - 0.05; // stay above the desk
+    this.controls.maxPolarAngle = Math.PI - 0.05; // the desk is not seen from below: the bottom of the board is
     this.controls.minDistance = 4;
     this.controls.maxDistance = 120;
     this.resetView();
@@ -939,79 +859,67 @@ export class Scene3D {
     this.composer.setPixelRatio(ratio);
   }
 
-  /** The meshes of some boards (all in two merged meshes: the plastic blocks and the printed tops), added to `to`. */
-  /** The printed top of boards of `size` points (made the first time it is needed). */
-  private printOf(size: number) {
-    let print = this.prints.get(size);
-    if (print) return print;
-    const BOARD = outline({ size });
-    const [bw, bd] = [BOARD.x1 - BOARD.x0, BOARD.y1 - BOARD.y0];
-    // The print lies just above the blocks' tops and is pushed toward the camera in depth as well, so the two never
-    // fight over the same pixels (flicker while orbiting).
-    print = new THREE.MeshStandardMaterial({ map: boardTexture(size), roughness: 0.55, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
-    print.map!.repeat.set((bw - 0.3) / bw, (bd - 0.3) / bd);
-    print.map!.offset.set(0.15 / bw, 0.15 / bd);
-    this.prints.set(size, print);
-    return print;
-  }
-
-  private boardMeshes(all: BoardPos[], to: THREE.Group, plastic: THREE.Material) {
-    const blocks: THREE.BufferGeometry[] = [];
-    const tops = new Map<number, THREE.BufferGeometry[]>();
-    for (const o of all) {
-      const BOARD = outline(o);
-      const [bw, bd] = [BOARD.x1 - BOARD.x0, BOARD.y1 - BOARD.y0];
-      const edges = [BOARD.y0, ...groovesOf(o).flatMap(([y, w]) => [y - w / 2, y + w / 2]), BOARD.y1];
-      const size = sizeOf(o).size;
-      if (!tops.has(size)) tops.set(size, []);
-      // Built in the board's own layout, then turned (a quarter turn: (x, y) to (−y, x), as in board.ts) and moved.
-      const cx = (BOARD.x0 + BOARD.x1) / 2;
-      const place = (g: THREE.BufferGeometry) => g.rotateY((-turnsOf(o) * Math.PI) / 2).translate(o.x, 0, o.y);
-      const block = (y0: number, y1: number, h: number, r: number, drop = 0) =>
-        blocks.push(place(new RoundedBoxGeometry(bw, h, y1 - y0, 3, r).translate(cx, -h / 2 - drop, (y0 + y1) / 2)));
-      block(BOARD.y0, BOARD.y1, THICK, 0.35, 0.45);
-      for (let k = 0; k < edges.length; k += 2) block(edges[k], edges[k + 1], 0.8, 0.12);
-      tops.get(size)!.push(place(new THREE.PlaneGeometry(bw - 0.3, bd - 0.3).rotateX(-Math.PI / 2).translate(cx, 0.006, (BOARD.y0 + BOARD.y1) / 2)));
+  /** Builds the board (only when its size changed) and paints it (when anything on it changed): a slab on four spacers,
+   *  its two sides painted. True when it was built anew. */
+  private setBoard(c: Circuit): boolean {
+    const b = c.pcb!, key = `${b.w},${b.h}`;
+    const anew = key !== this.boardKey;
+    if (anew) {
+      this.boardKey = key;
+      this.size = { w: b.w, h: b.h };
+      for (const s of this.sides) s.map.dispose();
+      clearGroup(this.boards);
+      const at = (g: THREE.BufferGeometry) => g.translate(b.w / 2, 0, b.h / 2);
+      const slab = new THREE.Mesh(at(new THREE.BoxGeometry(b.w, BOARD - 0.01, b.h).translate(0, -BOARD / 2, 0)), new THREE.MeshStandardMaterial({ color: '#b9b071', roughness: 0.8 }));
+      Object.assign(slab, { castShadow: true, receiveShadow: true });
+      const feet = [[1, 1], [b.w - 1, 1], [1, b.h - 1], [b.w - 1, b.h - 1]].map(([x, y]) => new THREE.CylinderGeometry(0.75, 0.75, THICK - BOARD, 6).translate(x, -(THICK + BOARD) / 2, y));
+      const stand = new THREE.Mesh(merge(feet), new THREE.MeshStandardMaterial({ color: '#c9a24a', metalness: 0.8, roughness: 0.35 }));
+      stand.castShadow = true;
+      stand.raycast = () => {};
+      this.boards.add(slab, stand);
+      this.sides = (['F', 'B'] as const).map((side) => {
+        const px = Math.min(PX, MAX_PX / Math.max(b.w, b.h));
+        const cv = document.createElement('canvas');
+        (cv.width = Math.round(b.w * px)), (cv.height = Math.round(b.h * px));
+        const map = new THREE.CanvasTexture(cv);
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = 8;
+        const face = new THREE.PlaneGeometry(b.w, b.h).rotateX(side === 'F' ? -Math.PI / 2 : Math.PI / 2);
+        if (side === 'B') { const uv = face.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - uv.getY(k)); }
+        const mesh = new THREE.Mesh(at(face).translate(0, side === 'F' ? 0.002 : -BOARD - 0.002, 0), new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0.05 }));
+        mesh.receiveShadow = side === 'F';
+        this.boards.add(mesh);
+        return { side, g: cv.getContext('2d')!, map, px: cv.width / b.w };
+      });
+      this.painted = '';
+      // The sun's shadow covers the board and the instruments behind it.
+      this.sunAt = { mx: b.w / 2, my: b.h / 2 - 5, r: Math.max(30, b.w / 2 + 14, b.h / 2 + 18) };
+      this.placeSun();
     }
-    if (!all.length) return;
-    to.add(Object.assign(new THREE.Mesh(merge(blocks), plastic), { castShadow: true, receiveShadow: true }));
-    for (const [size, list] of tops) to.add(Object.assign(new THREE.Mesh(merge(list), this.printOf(size)), { receiveShadow: true }));
+    this.paint(c);
+    return anew;
+  }
+  private colors?: Map<string, string>;
+  private paintLater?: ReturnType<typeof setTimeout>;
+  private paintedAt = 0;
+  private paint(c: Circuit) {
+    const key = copperKey(c) + (this.colors ? JSON.stringify([...this.colors]) : '');
+    if (key === this.painted) return;
+    // Changing colors are painted at most eight times a second: a whole picture goes to the graphics card each time.
+    const wait = 125 - (performance.now() - this.paintedAt);
+    if (wait > 0 && this.painted) { clearTimeout(this.paintLater); this.paintLater = setTimeout(() => !this.disposed && this.paint(this.c), wait); return; }
+    this.painted = key;
+    this.paintedAt = performance.now();
+    for (const s of this.sides) paintBoard(s.g, c, s.side, s.px, this.colors), (s.map.needsUpdate = true);
+    this.invalidate(false);
+  }
+  /** Overlay colors of the copper by node (voltages, the net under the mouse); none: as it looks. */
+  colorNets(colors?: Map<string, string>) {
+    this.colors = colors?.size ? colors : undefined;
+    this.paint(this.c);
   }
 
-  /** Builds the breadboards (only when they changed): each a base, four raised blocks separated by the grooves and
-   *  the printed top on them; the hole openings (pick targets, voltage colors) of all boards in one mesh. */
-  setBoards(list?: BoardPos[]) {
-    const all = boardsOf({ boards: list }).map((b) => ({ x: b.x, y: b.y, r: turnsOf(b), ...sizeField(b.size) }));
-    if (JSON.stringify(all) === JSON.stringify(this.layout)) return false;
-    this.layout = all;
-    clearGroup(this.boards);
-    this.boardMeshes(all, this.boards, this.plastic);
-    // No grab handle on the boards (it looked like a stray part): a board is dragged by its edge, where the cursor
-    // turns into a hand.
-    const holes = useBoards(list);
-    this.holes.removeFromParent();
-    this.holes.dispose();
-    this.holes = new THREE.InstancedMesh(this.holes.geometry, this.holes.material, holes.length);
-    const m = new THREE.Matrix4();
-    holes.forEach((h, i) => {
-      this.holes.setMatrixAt(i, m.makeTranslation(h.x, 0.008, h.y));
-      this.holes.setColorAt(i, HOLE);
-    });
-    this.scene.add(this.holes);
-    // The sun's shadow covers all boards and the instruments behind them.
-    // (Board outlines of every size; for 400-point boards side by side: their offsets' middle + 14, 4.)
-    const rs = all.map(boardRect);
-    const [x0, x1, y0, y1] = [Math.min(...rs.map((r) => r.x0)), Math.max(...rs.map((r) => r.x1)), Math.min(...rs.map((r) => r.y0)), Math.max(...rs.map((r) => r.y1))];
-    const [mx, my] = [(x0 + x1) / 2 - 0.5, (y0 + y1) / 2 - 4.5];
-    const r = Math.max(30, (x1 - x0 - 32.2) / 2 + 24, (y1 - y0 - 21) / 2 + 24);
-    // High and a little behind on the left: shadows fall slightly toward the viewer, so they are seen (falling away
-    // from the viewer they hid behind what casts them).
-    this.sunAt = { mx, my, r };
-    this.placeSun();
-    return true;
-  }
-
-  /** Where the boards' middle is and how far the sun's shadow must reach (set with the boards). */
+  /** Where the board's middle is and how far the sun's shadow must reach (set with the board). */
   private sunAt = { mx: 14, my: 4, r: 30 };
   /** The light the user set: direction round the desk and height (degrees), brightness. */
   private light = { angle: 207, height: 67, power: 1 };
@@ -1037,17 +945,18 @@ export class Scene3D {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  /** Boards lying on the desk that the view starts on too (`flat` parts). */
+  /** What stands beside the board: the view starts on it too. */
   private flat: Rect[] = [];
-  /** Looks at all boards from the front, a little from above. */
-  resetView() {
-    // The boards' outlines (turned boards too), as if each were an unturned board's offset.
-    const rs = [...this.layout.map(boardRect), ...this.flat];
-    const [x0, x1, y0, y1] = [Math.min(...rs.map((r) => r.x0)) + 1.6, Math.max(...rs.map((r) => r.x1)) - 30.6, Math.min(...rs.map((r) => r.y0)) + 2, Math.max(...rs.map((r) => r.y1)) - 19];
-    const k = Math.max(1, ((x1 - x0 + 31) / 31) * 0.8, ((y1 - y0 + 21) / 21) * 0.8);
-    const [tx, ty] = [(x0 + x1) / 2 + 14.5, (y0 + y1) / 2 + 4];
+  /** The board is looked at from below. */
+  private below = false;
+  /** Looks at the board and what is round it from the front, a little from above; or at the board from below. */
+  resetView(below = this.below) {
+    this.below = below;
+    const rs = [{ x0: 0, y0: 0, x1: this.size.w, y1: this.size.h }, ...(below ? [] : this.flat)];
+    const [x0, x1, y0, y1] = [Math.min(...rs.map((r) => r.x0)), Math.max(...rs.map((r) => r.x1)), Math.min(...rs.map((r) => r.y0)), Math.max(...rs.map((r) => r.y1))];
+    const k = Math.max(0.45, (x1 - x0) / 38 / Math.min(1.6, this.camera.aspect || 1.6) * 1.5, (y1 - y0) / 25), tx = (x0 + x1) / 2, ty = (y0 + y1) / 2;
     this.controls.target.set(tx, 0, ty);
-    this.camera.position.set(tx, 34 * k, ty + 33 * k);
+    this.camera.position.set(tx, (below ? -34 : 31) * k, ty + (below ? 16 : 27) * k);
     this.controls.update();
   }
 
@@ -1100,7 +1009,7 @@ export class Scene3D {
     this.invalidate(false);
   }
 
-  /** The point of the desk plane under the mouse when the view was grabbed (dragging the empty desk or the holes). */
+  /** The point of the desk plane under the mouse when the view was grabbed (dragging the empty desk or the board). */
   private grabbed: THREE.Vector3 | null = null;
   private planeUnder(e: { clientX: number; clientY: number }) {
     const rect = this.canvas.getBoundingClientRect();
@@ -1193,6 +1102,8 @@ export class Scene3D {
     this.composer.dispose();
     this.scene.environment?.dispose();
     this.desk.map?.dispose();
+    for (const s of this.sides) s.map.dispose();
+    clearTimeout(this.paintLater);
     for (const { obj } of this.built.values()) disposeObject(obj);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -1203,7 +1114,7 @@ export class Scene3D {
 
   /** The path of every wire: over the parts in its way and never through another wire. */
   private routeWires(c: Circuit, all: Body[]) {
-    const terms = c.wires.map((w) => [w.a, w.b].map((e) => (e.on ? terminal(c, e.on)?.at : null)));
+    const terms = c.wires.map((w) => [w.a, w.b].map((e) => (e.on && !e.pad ? terminal(c, e.on)?.at : null)));
     // Nothing moved: checked before any path is worked out (this runs at every simulation update).
     const key = JSON.stringify([c.wires.map((w) => [w.id, w.a, w.b]), all, terms]);
     if (this.routes?.key === key) return this.routes.map;
@@ -1223,9 +1134,10 @@ export class Scene3D {
 
   /** Brings parts and wires up to date. Only what changed is rebuilt (the simulation updates many times a second). */
   update(c: Circuit, r: Result, selected: string | null, showCurrent: boolean, blocked = false) {
-    let changed = this.setBoards(c.boards);
-    this.flat = c.parts.filter((p) => PART[p.type]?.flat).map(area);
-    if (!this.shown && (changed || this.flat.length)) this.resetView(); // the view starts on all boards
+    this.c = c;
+    let changed = this.setBoard(c);
+    this.flat = c.parts.filter((p) => offBoard(p.type)).map(area);
+    if (!this.shown) this.resetView(); // the view starts on the board and what is round it
     this.shown = true;
     const boxes = new Map(c.parts.map((p) => [p.id, bodies(p, stackLift(c, p))]));
     const want = new Map<string, { key: string; base?: string; pose?: string; solids?: Solid[]; make: () => THREE.Object3D; group: THREE.Group }>();
@@ -1239,12 +1151,12 @@ export class Scene3D {
       const bad = scorched.has(inst.id);
       // Instruments (screens, displays) are redrawn at most about 8 times a second: they are big.
       const lift = stackLift(c, inst);
-      const base = JSON.stringify([inst.x, inst.y, inst.rot, inst.p, bad, this.printed, this.look.glow, lift.dy, lift.dz]);
+      const base = JSON.stringify([inst.x, inst.y, inst.rot, inst.side, inst.fp, inst.p, bad, this.printed, this.look.glow, lift.dy, lift.dz]);
       const old = this.built.get(inst.id);
       const wait = PART[inst.type].place === 'top' && old?.base === base && now - (old.at ?? 0) < 120;
       waited ||= wait;
       lightLook.glow = this.look.glow;
-      let solids = wait ? [] : PART[inst.type].art['3d'](inst.p, { ...viewOf(r, inst), printed: this.printed });
+      let solids = wait ? [] : solidsOf(inst, { ...viewOf(r, inst), printed: this.printed });
       // Standing on another instrument: no riser under it.
       if (lift.dz > 0) solids = solids.filter((q) => !('box' in q) || q.at[2] + q.box[2] / 2 > 0.01);
       if (bad) {
@@ -1261,9 +1173,9 @@ export class Scene3D {
         });
       }
       want.set(inst.id, {
-        key: wait ? old!.key : JSON.stringify([inst.x, inst.y, inst.rot, solids, bad, lift.dy, lift.dz]),
+        key: wait ? old!.key : JSON.stringify([inst.x, inst.y, inst.rot, inst.side, inst.fp, solids, bad, lift.dy, lift.dz]),
         base,
-        pose: JSON.stringify([inst.type, inst.x, inst.y, inst.rot, bad, lift.dy, lift.dz]),
+        pose: JSON.stringify([inst.type, inst.fp, inst.side, inst.x, inst.y, inst.rot, bad, lift.dy, lift.dz]),
         solids,
         group: this.parts,
         make: () => {
@@ -1271,9 +1183,10 @@ export class Scene3D {
           const pieces = planPieces(solids).map(makePiece);
           for (const p of pieces) g.add(p.obj);
           g.userData.pieces = pieces;
-          g.userData.pose = JSON.stringify([inst.type, inst.x, inst.y, inst.rot, bad, lift.dy, lift.dz]);
-          g.position.set(inst.x, lift.dz, inst.y + lift.dy);
-          g.rotation.y = (-inst.rot * Math.PI) / 2;
+          g.userData.pose = JSON.stringify([inst.type, inst.fp, inst.side, inst.x, inst.y, inst.rot, bad, lift.dy, lift.dz]);
+          g.position.set(inst.x, inst.side ? -BOARD : lift.dz, inst.y + lift.dy);
+          // On the bottom: turned over (left and right change places), then turned like any part.
+          g.rotation.set(0, (-inst.rot * Math.PI) / 2, inst.side ? Math.PI : 0, 'YXZ');
           g.userData.part = inst.id;
           if (bad) scorch(g);
           return g;
@@ -1317,8 +1230,6 @@ export class Scene3D {
         this.built.set(id, { key: w.key, obj, base: w.base, at: now });
         changed = true;
       }
-    // While a board is dragged, what was rebuilt on it is shown where the board is now.
-    if (this.dragged) this.dragBoardTo(this.dragged.at, this.dragged.blocked);
     // A rebuilt hovered part (its look changed) is made see-through again.
     if (this.peeked) this.peek(this.peeked.id);
     if (this.pinsOnly) this.applyPinsOnly(c);
@@ -1329,8 +1240,8 @@ export class Scene3D {
     const keys = flowKeys(r.segments);
     const had = this.tracks.length > 0;
     const cache = new Map<string, Track>();
-    const places = new Map(c.parts.map((p) => [p.id, JSON.stringify([p.x, p.y, p.rot, p.p])]));
-    this.tracks = showCurrent ? r.segments.flatMap((s, k) => (Math.abs(s.i) > MIN_FLOW ? [this.cachedTrack(s, c, keys[k], cache, places)] : [])) : [];
+    const places = new Map(c.parts.map((p) => [p.id, JSON.stringify([p.x, p.y, p.rot, p.side, p.fp, p.p])]));
+    this.tracks = showCurrent ? r.segments.flatMap((s, k) => (Math.abs(s.i) > MIN_FLOW ? this.cachedTracks(s, c, keys[k], cache, places) : [])) : [];
     this.trackCache = cache;
     // Fewer dots in big circuits (the same spacing rule as in 2D).
     dotGaps(this.tracks).forEach((gap, k) => (this.tracks[k].gap = gap));
@@ -1416,21 +1327,6 @@ export class Scene3D {
     this.invalidate();
   }
 
-  /** Hole colors: voltage colors (optional), an overlay's color of a strip (`tint`, logic levels: before the voltage
-   *  colors) and the highlighted strip. */
-  colorHoles(lit: string | null, tint?: (strip: string) => string | undefined) {
-    if (this.holes.count !== HOLES.length) return; // the boards are rebuilt at the next update
-    const color = new THREE.Color();
-    const colors = this.holes.instanceColor!.array;
-    const before = colors.slice();
-    HOLES.forEach((h, i) => {
-      const over = tint?.(h.strip);
-      this.holes.setColorAt(i, h.strip === lit ? LIT : over ? color.set(over) : HOLE);
-    });
-    // Redrawn only when a color changed (this runs at every simulation update).
-    if (colors.some((x, i) => x !== before[i])) (this.holes.instanceColor!.needsUpdate = true), this.invalidate(false);
-  }
-
   /** Overlay colors of wires by id (logic levels): the insulation takes the color and glows a little; wires left out
    *  get their own color back. Only changed wires are restyled. */
   tintWires(colors: Map<string, string>) {
@@ -1508,17 +1404,22 @@ export class Scene3D {
     this.invalidate(false);
   }
 
-  /** A segment's dot path, from the cache when its shape did not change (only its current is new). */
-  private cachedTrack(s: Segment, c: Circuit, key: string, cache: Map<string, Track>, places: Map<string, string>): Track {
-    const shape = s.wire
-      ? `${key}|${this.built.get(s.wire)?.key}`
-      : `${key}|${s.d}|${s.transform}|${(s.part && places.get(s.part)) ?? ''}`;
-    const t = { ...(this.trackCache.get(shape) ?? this.track(s, c, key)), i: s.i };
-    cache.set(shape, t);
-    return t;
+  /** A segment's dot paths, from the cache when its shape did not change (only its current is new). */
+  private cachedTracks(s: Segment, c: Circuit, key: string, cache: Map<string, Track>, places: Map<string, string>): Track[] {
+    const track = s.track ? c.pcb!.tracks.find((t) => t.id === s.track) : undefined;
+    // A track at the back runs along the board's lower face, and glows through from above; one on an inner layer glows only.
+    const looks = !track || track.layer === 'F' ? [''] : track.layer === 'B' ? ['', 'glow'] : ['glow'];
+    return looks.map((look) => {
+      const shape = (s.wire
+        ? `${key}|${this.built.get(s.wire)?.key}`
+        : `${key}|${s.d}|${s.transform}|${track?.layer}|${(s.part && places.get(s.part)) ?? ''}`) + look;
+      const t = { ...(this.trackCache.get(shape) ?? this.track(s, c, key + look, look ? 0.02 : track?.layer === 'B' ? -BOARD - 0.05 : 0.05, !!look)), i: s.i };
+      cache.set(shape, t);
+      return t;
+    });
   }
 
-  private track(s: Segment, c: Circuit, key: string): Track {
+  private track(s: Segment, c: Circuit, key: string, z: number, strip: boolean): Track {
     const wire = s.wire && c.wires.find((w) => w.id === s.wire);
     const inst = s.part ? c.parts.find((p) => p.id === s.part) : undefined;
     const make = (curve: THREE.Curve<THREE.Vector3>, size: number) => {
@@ -1527,35 +1428,32 @@ export class Scene3D {
     };
     // A wire: along the middle of its insulation (the same curve as the wire).
     if (wire) return make(this.built.get(wire.id)?.obj.userData.curve ?? curveOf(wire.a, wire.b, c), 0.22);
-    if (inst) return make(this.placed(this.partPath(s, inst), inst.x, inst.y, inst.rot), 0.13);
-    // Along a board strip: the metal clip is inside the board, so the current shows as a glow on the surface.
+    if (inst) return make(this.placed(this.partPath(s, inst), inst), 0.13);
     const [x0, y0, x1, y1] = s.d.match(/-?[\d.]+/g)!.map(Number);
-    return { ...make(new THREE.LineCurve3(V(x0, y0, 0.03), V(x1, y1, 0.03)), 0.42), strip: true };
+    return { ...make(new THREE.LineCurve3(V(x0, y0, z), V(x1, y1, z)), strip ? 0.42 : 0.13), strip };
   }
 
   /** A part's current path in its own 3D coordinates: its `flow3d`, or up one leg and down the other. */
   private partPath(s: Segment, inst: PartInst): Vec[] {
     const def = PART[inst.type];
-    const own = s.el !== undefined ? def.flow3d?.[s.el] : undefined;
+    const own = s.el !== undefined && !inst.fp ? def.flow3d?.[s.el] : undefined;
     if (own) return own;
     // Without a flow path of its own the segment is a line between two pins (absolute): find them on the part.
     const [x0, y0, x1, y1] = s.d.match(/-?[\d.]+/g)!.map(Number);
+    const pads = footprintOf(inst).pads, at = pinPositions(inst);
     const local = (x: number, y: number) => {
-      const pin = def.pins.find((p) => {
-        const q = rotateQ(p.x, p.y, inst.rot);
-        return inst.x + q.x === x && inst.y + q.y === y;
-      });
-      return pin ? { x: pin.x, y: pin.y } : { x: 0, y: 0 };
+      const pin = at.find((q) => Math.abs(q.x - x) < 1e-3 && Math.abs(q.y - y) < 1e-3), pad = pin && (pads.find((q) => q.pin === pin.id) ?? def.pins.find((q) => q.id === pin.id));
+      return pad ? { x: pad.x, y: pad.y } : { x: 0, y: 0 };
     };
-    return legPath(def.art['3d'](inst.p, { i: [], v: {}, failed: false }), local(x0, y0), local(x1, y1));
+    return legPath(solidsOf(inst, { i: [], v: {}, failed: false }), local(x0, y0), local(x1, y1));
   }
 
   /** A part-local 3D polyline placed on the board. */
-  private placed(pts: Vec[], x: number, y: number, rot: number) {
+  private placed(pts: Vec[], { x, y, rot, side }: PartInst) {
     const cos = Math.cos((rot * Math.PI) / 2);
     const sin = Math.sin((rot * Math.PI) / 2);
     const path = new THREE.CurvePath<THREE.Vector3>();
-    const v = pts.map(([px, py, pz]) => V(x + px * cos - py * sin, y + px * sin + py * cos, pz));
+    const v = pts.map(([qx, py, pz]) => { const px = side ? -qx : qx; return V(x + px * cos - py * sin, y + px * sin + py * cos, side ? -BOARD - pz : pz); });
     for (let i = 1; i < v.length; i++) path.add(new THREE.LineCurve3(v[i - 1], v[i]));
     return path;
   }
@@ -1586,156 +1484,35 @@ export class Scene3D {
     this.dots.instanceMatrix.needsUpdate = this.rims.instanceMatrix.needsUpdate = this.glows.instanceMatrix.needsUpdate = true;
   }
 
-  /** What is under the mouse: a part, a wire or a hole, plus the board point (in grid units). */
+  /** What is under the mouse: a part, a wire or the board, plus the point of the board (in pitches). */
   pick(e: { clientX: number; clientY: number }) {
     const rect = this.canvas.getBoundingClientRect();
     this.raycaster.setFromCamera(
       new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1),
       this.camera,
     );
-    const hits = this.raycaster.intersectObjects([this.parts, this.wires, this.holes], true);
+    const hits = this.raycaster.intersectObjects([this.parts, this.wires, this.boards], true);
     // A terminal wins over wires in front of it (its own plugs, cables hanging over it), so wires can start there.
     const t = hits.findIndex((h) => h.object.userData.terminal);
     const inWires = (o: THREE.Object3D | null): boolean => !!o && (o === this.wires || inWires(o.parent));
     const hit = t > 0 && hits.slice(0, t).every((h) => inWires(h.object)) ? hits[t] : hits[0];
-    const p = this.raycaster.ray.intersectPlane(this.plane, new THREE.Vector3());
+    const onBoard = !!hit && hit.object.parent === this.boards;
+    const p = onBoard ? hit.point : this.raycaster.ray.intersectPlane(this.plane, new THREE.Vector3());
     let o: THREE.Object3D | null = hit?.object ?? null;
     while (o && !o.userData.part && !o.userData.wire && !o.userData.terminal) o = o.parent;
     // The hit point in the part's own coordinates (x, y, height): instrument front panels find their controls by it.
     const q = o?.userData.part && hit ? o.worldToLocal(hit.point.clone()) : undefined;
-    const hole = hit?.object === this.holes ? (HOLES[hit.instanceId!] as Hole) : !o && p ? this.near(p.x, p.z) : undefined;
     return {
-      /** A board's edge (frame or sides) is under the mouse: the board can be dragged there. */
-      board: !o && !hole ? this.boardEdge() : undefined,
+      /** The board itself is under the mouse, seen from this side. */
+      board: !o && onBoard ? (this.raycaster.ray.direction.y > 0 ? ('B' as const) : ('F' as const)) : undefined,
       local: q ? ([q.x, q.z, q.y] as Vec) : undefined,
       terminal: o?.userData.terminal as string | undefined,
       part: o?.userData.part as string | undefined,
       wire: o?.userData.wire as string | undefined,
       /** Where the mouse is on the wire itself (grid units, `h` above the board): its ends are grabbed by it. */
       onWire: o?.userData.wire && hit ? { x: hit.point.x, y: hit.point.z, h: hit.point.y } : undefined,
-      hole,
       point: p ? { x: p.x, y: p.z } : null,
     };
-  }
-
-  /** The board whose edge the raycaster's ray hits first (see `pick`). */
-  private boardEdge(): number | undefined {
-    const hit = this.raycaster.intersectObjects([this.boards], true)[0];
-    if (!hit) return undefined;
-    const p = hit.point;
-    const inside = (b: BoardPos) => {
-      const l = toLayout(b, p.x, p.z);
-      const BOARD = outline(b);
-      return l.x > BOARD.x0 - 0.1 && l.x < BOARD.x1 + 0.1 && l.y > BOARD.y0 - 0.1 && l.y < BOARD.y1 + 0.1;
-    };
-    const k = this.layout.findIndex(inside);
-    if (k < 0) return undefined;
-    const { x, y } = toLayout(this.layout[k], p.x, p.z);
-    // The sides, or the frame around the holes (outside the outermost columns and rails).
-    const top = sizeOf(this.layout[k]).rails ? 0 : 3;
-    return p.y < -0.05 || x < -0.6 || x > colsOf(this.layout[k]) - 0.4 || y < top - 0.7 || y > 17.7 - top ? k : undefined;
-  }
-
-  /** Starts dragging board `k`: it gets a group of its own that `dragBoardTo` moves with the parts and wires on it,
-   *  without rebuilding them. `endBoardDrag` puts everything back together. */
-  beginBoardDrag(k: number) {
-    if (this.dragged || !this.layout[k]) return;
-    const c = this.c;
-    const from = this.layout[k];
-    clearGroup(this.boards);
-    this.boardMeshes(this.layout.filter((_, j) => j !== k), this.boards, this.plastic);
-    const plastic = this.plastic.clone();
-    const group = new THREE.Group();
-    this.boardMeshes([from], group, plastic);
-    // Its own print too, tinted red with the plastic where the board does not fit.
-    const own = this.printOf(sizeOf(from).size);
-    const print = own.clone();
-    for (const o of group.children) if ((o as THREE.Mesh).material === own) (o as THREE.Mesh).material = print;
-    const { whole, half, on } = wiresOn(c, k);
-    const ids = partsOn(c, k).flatMap((p) => [p.id, `${p.id}~burnt`, `${p.id}~terminals`]).concat(whole.map((w) => w.id));
-    const stretch = new THREE.Group();
-    const holes = HOLES.flatMap((h, i) => (h.board === k ? [i] : []));
-    this.scene.add(group, stretch);
-    this.dots.visible = this.rims.visible = this.glows.visible = false;
-    this.dragged = { k, from, group, plastic, print, ids, half, on, stretch, holes, at: from, blocked: false };
-    this.dragBoardTo(from, false);
-  }
-
-  /** Shows the dragged board at `at` (red when it does not fit there). */
-  dragBoardTo(at: BoardPos, blocked: boolean) {
-    const d = this.dragged;
-    if (!d) return;
-    const [dx, dy] = [at.x - d.from.x, at.y - d.from.y];
-    d.plastic.color.set(blocked ? '#f2a5a0' : PLASTIC);
-    d.plastic.emissive.set(blocked ? '#7a0d0a' : '#000000');
-    d.print.color.set(blocked ? '#ffb4ae' : '#ffffff');
-    const moved = at.x !== d.at.x || at.y !== d.at.y;
-    d.at = at;
-    d.blocked = blocked;
-    d.group.position.set(dx, 0, dy);
-    for (const id of d.ids) {
-      const obj = this.built.get(id)?.obj;
-      if (!obj) continue;
-      const home = (obj.userData.home ??= obj.position.clone()) as THREE.Vector3;
-      obj.position.set(home.x + dx, home.y, home.z + dy);
-    }
-    for (const w of d.half) {
-      const obj = this.built.get(w.id)?.obj;
-      if (obj) obj.visible = false;
-    }
-    const m = new THREE.Matrix4();
-    for (const i of d.holes) this.holes.setMatrixAt(i, m.makeTranslation(HOLES[i].x + dx, 0.008, HOLES[i].y + dy));
-    this.holes.instanceMatrix.needsUpdate = true;
-    this.holes.computeBoundingSphere();
-    if (moved || !d.stretch.children.length) {
-      for (const o of [...d.stretch.children]) disposeObject(o);
-      d.stretch.clear();
-      const shift = (e: End): End => (d.on(e) ? { ...e, x: e.x + dx, y: e.y + dy } : e);
-      for (const w of d.half) {
-        const [a, b] = [shift(w.a), shift(w.b)];
-        d.stretch.add(jumper(curveOf(a, b, this.c), a, b, w.color));
-      }
-    }
-    this.scene.updateMatrixWorld();
-    this.invalidate();
-  }
-
-  /** Ends a board drag: everything goes back to where the circuit has it, the boards at `list` (the circuit's boards
-   *  after the drop: the old ones when it was cancelled). */
-  endBoardDrag(list?: BoardPos[]) {
-    const d = this.dragged;
-    if (!d) return;
-    this.dragged = null;
-    for (const id of d.ids) {
-      const obj = this.built.get(id)?.obj;
-      if (obj?.userData.home) obj.position.copy(obj.userData.home), delete obj.userData.home;
-    }
-    for (const w of d.half) {
-      const obj = this.built.get(w.id)?.obj;
-      if (obj) obj.visible = true;
-    }
-    for (const o of [...d.stretch.children]) disposeObject(o);
-    d.stretch.removeFromParent();
-    for (const o of [...d.group.children]) (o as THREE.Mesh).geometry.dispose();
-    d.group.removeFromParent();
-    d.plastic.dispose();
-    d.print.dispose(); // its texture is the boards' own
-    this.dots.visible = this.rims.visible = this.glows.visible = true;
-    this.layout = []; // built again
-    this.setBoards(list ?? this.c.boards);
-    this.scene.updateMatrixWorld();
-    this.invalidate();
-  }
-
-  /** Where the dragged board is shown now (used by tests). */
-  draggedBoard() {
-    return this.dragged && { k: this.dragged.k, ...this.dragged.at };
-  }
-
-  /** The hole whose opening (with its funnel) contains the board point. */
-  private near(x: number, y: number) {
-    const [hx, hy] = [Math.round(x), Math.round(y)];
-    return Math.max(Math.abs(x - hx), Math.abs(y - hy)) < 0.25 ? holeAt(hx, hy) : undefined;
   }
 
   /** Screen position of a board point (used by tests). */
@@ -1794,7 +1571,7 @@ export class Scene3D {
     this.ghost.visible = !!(a && b);
     if (a && b) {
       const t = a.on ? terminal(this.c, a.on) : undefined;
-      this.ghost.geometry.setFromPoints([t ? V(...t.at) : V(a.x, a.y, 0.3), V(b.x, b.y, 0.3)]);
+      this.ghost.geometry.setFromPoints([t && !a.pad ? V(...t.at) : V(a.x, a.y, 0.3), V(b.x, b.y, 0.3)]);
       this.ghost.computeLineDistances();
     }
   }

@@ -38,7 +38,7 @@
   import { decode, WIRE_COLORS } from './lib/share';
   import { emptyDoc, type Circuit, type Doc, type Pt } from './lib/circuit';
   import { placeNew, nearestFree } from './lib/place';
-  import { EXAMPLES, starter } from './lib/examples';
+  import { EXAMPLES, example, starter } from './lib/examples';
   import { linkIsOld, restoreAutosave } from './lib/files';
   import { FileActions, hasFiles } from './lib/file-actions.svelte';
   import { si } from './lib/parts/format';
@@ -49,9 +49,11 @@
   import { toPng, type Picture } from './lib/image';
   import { shortcut, type Shortcuts } from './lib/shortcuts';
 
+  /** What the first visit starts with (fetched in main.ts before the page shows). */
+  let { first }: { first: Doc } = $props();
   // A project in the link wins (unless the page was left before the link followed the last change); without one the last
   // autosaved project comes back; the first visit gets a working example.
-  let doc = $state<Doc>(location.hash.length > 1 && !linkIsOld() ? decode(location.hash) : (restoreAutosave() ?? starter()));
+  let doc = $state<Doc>(location.hash.length > 1 && !linkIsOld() ? decode(location.hash) : (restoreAutosave() ?? first));
   let settings = $state(loadSettings());
   /** The board and the schematic are two circuits of their own: the one that is shown is what the page works on. */
   const schematic = $derived(settings.view === 'sch');
@@ -383,7 +385,7 @@
         { label: tr('Size, layers and design rules…'), action: () => onBoard(() => onedit('board', innerWidth / 2 - 120, 90)) },
       ],
     },
-    { label: tr('Circuits'), items: EXAMPLES.filter((ex) => (schematic ? ex.sch : ex.pcb)).map((ex) => ({ label: tr(ex.name), group: ex.group && tr(ex.group), action: () => files.load(schematic ? { ...copy(), sch: ex.sch!() } : { ...copy(), pcb: ex.pcb!() }, 'board') })) },
+    { label: tr('Circuits'), items: EXAMPLES.filter((ex) => !schematic || ex.sch).map((ex) => ({ label: tr(ex.name), group: tr(ex.group), action: () => openExample(ex.name) })) },
     {
       label: tr('Options'),
       items: [
@@ -398,6 +400,12 @@
     { label: tr('Help'), items: [{ label: tr('How to use…'), key: 'F1', action: () => (helpOpen = true) }] },
   ]);
 
+  /** Puts a ready circuit in place of what is shown: the board or the schematic; the other one stays. */
+  async function openExample(name: string) {
+    const view = schematic ? 'sch' : 'pcb', c = await example(name, view);
+    files.load({ ...copy(), [view]: c }, 'board');
+    tick().then(() => board?.resetView());
+  }
   /** Does something on the 2D board, which is shown first. */
   function onBoard(f: () => void) {
     if (settings.view === '2d') return f();

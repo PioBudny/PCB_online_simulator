@@ -79,5 +79,5 @@ export default defineConfig({
   worker: { format: 'es' },
   define: { __AVR__: JSON.stringify(AVR) },
   base: './',
-  test: { include: ['src/**/*.test.ts'] },
+  test: { include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'] },
 });

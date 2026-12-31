@@ -6,6 +6,8 @@ import { terminal, type Circuit, type End, type Pt } from './circuit';
 import type { Body } from './place';
 
 /** Board point (x, y) at height h: three.js has y up. */
+/** A wire end in an instrument's jack; the others go into the hole of a pad. */
+const jack = (e: End) => !!e.on && !e.pad;
 const V = (x: number, y: number, h: number) => new THREE.Vector3(x, h, y);
 /** Two wires' axes keep at least this far apart: two insulation radii (0.18) and a little air. */
 export const GAP = 0.44;
@@ -83,7 +85,7 @@ export function clearance(a: Pt, b: Pt, boxes: Body[]) {
  *  Cables from different jacks keep apart a little (a lane picked by the jack's place). `clear` reaches higher
  *  above the hole; `lift` raises the middle of the arc and `shift` moves it aside (to pass over or by other wires). */
 export function cableCurve(a: End, b: End, c: Circuit, clear = 0, lift = 0, shift = 0) {
-  const [ta, tb] = [a, b].map((e) => (e.on ? terminal(c, e.on) : undefined));
+  const [ta, tb] = [a, b].map((e) => (jack(e) ? terminal(c, e.on!) : undefined));
   const side = (e: End, t: ReturnType<typeof terminal>) => {
     if (!t) return { pts: [V(e.x, e.y, -0.2), V(e.x, e.y, BASE)], dir: new THREE.Vector3(0, 1, 0) };
     const [x, y, z] = t.at;
@@ -98,8 +100,8 @@ export function cableCurve(a: End, b: End, c: Circuit, clear = 0, lift = 0, shif
   const c1 = p.clone().addScaledVector(sa.dir, ta ? reach : Math.min(reach, 3) + clear);
   const c2 = q.clone().addScaledVector(sb.dir, tb ? reach : Math.min(reach, 3) + clear);
   if (ta && tb) (c1.y -= Math.min(2, 0.2 + span * 0.1)), (c2.y -= Math.min(2, 0.2 + span * 0.1));
-  const jack = (ta ?? tb)!.at;
-  const lane = ((((jack[0] * 0.37 + jack[1] * 0.11) % 1) + 1) % 1 - 0.5) * Math.min(1.2, span / 6);
+  const at = (ta ?? tb)!.at;
+  const lane = ((((at[0] * 0.37 + at[1] * 0.11) % 1) + 1) % 1 - 0.5) * Math.min(1.2, span / 6);
   const across = new THREE.Vector3(q.z - p.z, 0, p.x - q.x).normalize();
   c1.addScaledVector(across, lane + shift).y += lift;
   c2.addScaledVector(across, lane + shift).y += lift;
@@ -113,12 +115,12 @@ export function cableCurve(a: End, b: End, c: Circuit, clear = 0, lift = 0, shif
 
 /** A wire's own path, with nothing else in the way but the parts (`clear`: the height to pass over them at). */
 export const curveOf = (a: End, b: End, c: Circuit, clear = 0) =>
-  a.on || b.on ? cableCurve(a, b, c, clear) : new ArchCurve(a, b, Math.max(ownHeight(Math.hypot(b.x - a.x, b.y - a.y)), clear));
+  jack(a) || jack(b) ? cableCurve(a, b, c, clear) : new ArchCurve(a, b, Math.max(ownHeight(Math.hypot(b.x - a.x, b.y - a.y)), clear));
 
 /** The shapes a wire may take, the plainest first: its own arch, higher ones, then flatter (a jumper bent over a
  *  part), then tilted aside (past the upright leg of a wire along the same row); a test lead lifted step by step. */
 function* shapes(a: End, b: End, c: Circuit, clear: number, aside = false): Generator<THREE.Curve<THREE.Vector3>> {
-  if (a.on || b.on) {
+  if (jack(a) || jack(b)) {
     for (let k = 0; k <= 8; k++) for (const shift of [0, 0.6, -0.6, 1.2, -1.2]) yield cableCurve(a, b, c, clear, k * 0.4, shift);
     return;
   }
@@ -150,7 +152,7 @@ function* shapes(a: End, b: End, c: Circuit, clear: number, aside = false): Gene
 function asides(ws: Circuit['wires']) {
   const line = ws.map((w) => {
     const len = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
-    return { len, ux: (w.b.x - w.a.x) / (len || 1), uy: (w.b.y - w.a.y) / (len || 1), plain: !w.a.on && !w.b.on && len >= 1 };
+    return { len, ux: (w.b.x - w.a.x) / (len || 1), uy: (w.b.y - w.a.y) / (len || 1), plain: !jack(w.a) && !jack(w.b) && len >= 1 };
   });
   const out = ws.map(() => false);
   ws.forEach((w, i) =>
@@ -178,9 +180,9 @@ type Sampled = { curve: THREE.Curve<THREE.Vector3>; pts: THREE.Vector3[]; skip: 
 function sample(curve: THREE.Curve<THREE.Vector3>, a: End, b: End): Sampled {
   const n = Math.max(12, Math.round(curve.getLength() * 4));
   const pts = curve.getSpacedPoints(n);
-  const above = (v: THREE.Vector3, e: End) => !e.on && Math.hypot(v.x - e.x, v.z - e.y) < 0.3;
+  const above = (v: THREE.Vector3, e: End) => !jack(e) && Math.hypot(v.x - e.x, v.z - e.y) < 0.3;
   const near = (v: THREE.Vector3, e: End) => above(v, e) && v.y < 1.0;
-  const plug = (k: number) => (!!a.on && k <= 6) || (!!b.on && k >= n - 6);
+  const plug = (k: number) => (jack(a) && k <= 6) || (jack(b) && k >= n - 6);
   const skip = pts.map((v, k) => v.y < 0.3 || near(v, a) || near(v, b) || plug(k));
   return { curve, pts, skip, leg: pts.map((v) => above(v, a) || above(v, b)) };
 }
@@ -195,8 +197,8 @@ export function insulation(curve: THREE.Curve<THREE.Vector3>, a: End, b: End, n:
     return [foot, ...pts.slice(foot.distanceTo(pts[k]) < 0.05 ? k + 1 : k)];
   };
   let pts = curve.getSpacedPoints(n);
-  if (!a.on) pts = trim(pts);
-  if (!b.on) pts = trim(pts.reverse()).reverse();
+  if (!jack(a)) pts = trim(pts);
+  if (!jack(b)) pts = trim(pts.reverse()).reverse();
   return pts;
 }
 
@@ -206,7 +208,7 @@ export function wirePaths(c: Circuit, clears: number[], boxes: Body[] = []) {
   const ws = c.wires;
   const raw = ws.map((w, i) => curveOf(w.a, w.b, c, clears[i]));
   const plan = raw.map((cv, i) => sample(cv, ws[i].a, ws[i].b));
-  const len = ws.map((w) => Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) + (w.a.on || w.b.on ? 100 : 0));
+  const len = ws.map((w) => Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) + (jack(w.a) || jack(w.b) ? 100 : 0));
   const key = ws.map((w) => [w.a.x, w.a.y, w.b.x, w.b.y].map((v) => v.toFixed(2)).join(',') + (w.a.on ?? '') + (w.b.on ?? ''));
   const less = (i: number, j: number) => len[i] - len[j] || (key[i] < key[j] ? -1 : key[i] > key[j] ? 1 : i - j);
 
@@ -220,7 +222,7 @@ export function wirePaths(c: Circuit, clears: number[], boxes: Body[] = []) {
   // arch over short ones).
   const toHole = (i: number, v: THREE.Vector3) => {
     const { a, b } = ws[i];
-    return Math.min(a.on ? Infinity : Math.hypot(v.x - a.x, v.z - a.y), b.on ? Infinity : Math.hypot(v.x - b.x, v.z - b.y));
+    return Math.min(jack(a) ? Infinity : Math.hypot(v.x - a.x, v.z - a.y), jack(b) ? Infinity : Math.hypot(v.x - b.x, v.z - b.y));
   };
   const meet = new Map<string, number[]>(); // pair → for each: the nearest it comes to its hole, its lowest point
   for (const [cell, list] of flat) {
@@ -259,7 +261,7 @@ export function wirePaths(c: Circuit, clears: number[], boxes: Body[] = []) {
   const onBoard = boxes.filter((q) => q.z1 > 0 && q.y1 > BOARD_Y0);
   // How many points of a shape touch a wire laid before or a part body (stops counting past `most`).
   const near = ws.map((w) => {
-    if (w.a.on || w.b.on) return onBoard;
+    if (jack(w.a) || jack(w.b)) return onBoard;
     const [x0, x1, y0, y1] = [Math.min(w.a.x, w.b.x) - 1.5, Math.max(w.a.x, w.b.x) + 1.5, Math.min(w.a.y, w.b.y) - 1.5, Math.max(w.a.y, w.b.y) + 1.5];
     return onBoard.filter((q) => q.x1 > x0 && q.x0 < x1 && q.y1 > y0 && q.y0 < y1);
   });

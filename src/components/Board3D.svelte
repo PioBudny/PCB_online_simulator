@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { pinPositions, syncEnds, terminal, type Circuit, type End, type PartInst, type Pt } from '../lib/circuit';
   import { PART } from '../lib/parts';
   import { viewOf, type Result } from '../lib/simulate';
@@ -8,11 +8,10 @@
   import type { Vec } from '../lib/parts/types';
   import type { Settings } from '../lib/settings';
   import { Scene3D } from '../lib/scene3d';
-  import { addWire, wireTip, readout, pressDown, pressUp, holeTip, partTip, notesFor, sameEnd, terminalTip } from '../lib/editor';
+  import { addWire, wireTip, readout, pressDown, pressUp, partTip, notesFor, sameEnd, terminalTip } from '../lib/editor';
   import type { Msg } from '../lib/messages';
-  import { collides, nearestFree } from '../lib/place';
-  import { boardFits, dockInstrument, moveBoard, snapBoard } from '../lib/arrange';
-  import { boardsOf, type BoardPos } from '../lib/board';
+  import { endAt, type BoardTool } from '../lib/pcb/tool.svelte';
+  import { copperOf } from '../lib/pcb/copper';
   import Tip from './Tip.svelte';
   import type { Levels } from '../lib/levels';
   import { heatAlpha, heatColor, heatOf, heatSpot, pinWarnings, voltColor, voltRange } from '../lib/overlays';
@@ -22,6 +21,8 @@
     circuit: Circuit;
     result: Result;
     settings: Settings;
+    /** The drawing tools: moving parts goes through them, so tracks follow as in 2D. */
+    tool: BoardTool;
     selected: string | null;
     snapshot: (json?: string) => void;
     onedit: (id: string, x: number, y: number) => void;
@@ -31,27 +32,24 @@
     /** Logic levels of the nets (logic overlay), when worked out. */
     levels?: Levels | null;
   };
-  let { circuit, result, settings = $bindable(), selected = $bindable(), snapshot, onedit, messages, dark = false, levels = null }: Props = $props();
+  let { circuit, result, settings = $bindable(), tool, selected = $bindable(), snapshot, onedit, messages, dark = false, levels = null }: Props = $props();
 
   let canvas: HTMLCanvasElement;
   let scene = $state<Scene3D>();
-  let hover = $state<{ text: string; x: number; y: number; part?: string; hole?: Pt } | null>(null);
+  let hover = $state<{ text: string; x: number; y: number; part?: string } | null>(null);
+  /** The net under the mouse (its node). */
   let lit = $state<string | null>(null);
   let wireStart = $state<End | null>(null);
-  /** A wire end dragged to another hole or terminal (it moves only onto places it can plug into). */
+  /** A cable's end dragged to another pad or terminal (it moves only onto places it can go to). */
   let endDrag: { id: string; end: 'a' | 'b'; from: End; before: string } | null = null;
   let litTerm = $state<string | undefined>();
-  let drag: { id: string; dx: number; dy: number; moved: boolean; before: string; x: number; y: number } | null = null;
-  /** The dragged part overlaps another one: red outline, and back to its last free spot when dropped. */
-  let blocked = $state(false);
+  let drag: { id: string; from: Pt; moved: boolean } | null = null;
+  /** The dragged part is over another one: red outline. */
+  const blocked = $derived(tool.drag?.kind === 'parts' && tool.drag.blocked);
   let right: { x: number; y: number } | null = null;
-  /** The left button pressed on a hole or the empty desk: a click there starts or ends a wire (on a hole) or clears
+  /** The left button pressed on the board or the empty desk: a click on a pad starts or ends a cable, elsewhere it clears
    *  the selection; dragging moves the view. */
-  let grab: { x: number; y: number; hole?: End; moved: boolean } | null = null;
-  /** A board dragged by its edge: shown moving (with what is on it) until dropped; `ok`: the last spot
-   *  where it fits (it goes there when dropped somewhere it does not fit). */
-  let boardDrag: { k: number; dx: number; dy: number; from: BoardPos; ok: BoardPos } | null = null;
-
+  let grab: { x: number; y: number; pad?: End; moved: boolean } | null = null;
   // Buttons and knobs on the instruments' front panels.
   const panel = new PanelInput(() => snapshot(), (inst) => viewOf(result, inst));
   let cursor = $state<string | undefined>();
@@ -74,36 +72,13 @@
   }
 
   export const resetView = () => scene?.resetView();
-  export const cancel = () => ((wireStart = null), scene?.showGhost(null, null), cancelBoard());
-  /** Esc while dragging a board: it goes back where it was. */
-  function cancelBoard() {
-    if (!boardDrag) return;
-    boardDrag = null;
-    blocked = false;
-    cursor = undefined;
-    scene?.endBoardDrag(boardsOf(circuit));
-  }
-  /** Where the mouse last was on the desk while a board was dragged, and whether the button is still down. */
-  let dragPt: Pt | null = null;
-  let held = false;
-  /** R while a board is dragged: it is dropped at its last free spot, `turn` turns it there (false: it did not fit),
-   *  and it is picked up again under the mouse, so it is never shown in two places at once. */
-  export function turnDragged(turn: () => boolean): boolean {
-    if (!boardDrag) return false;
-    const { k } = boardDrag;
-    const pt = dragPt;
-    dropBoard();
-    if (!turn() || !pt) return true;
-    tick().then(() => {
-      if (!scene || !held || boardDrag) return;
-      const b = boardsOf(circuit)[k];
-      if (!b) return;
-      boardDrag = { k, dx: b.x - pt.x, dy: b.y - pt.y, from: { ...b }, ok: { ...b } };
-      scene.beginBoardDrag(k);
-      cursor = 'grabbing';
-    });
-    return true;
-  }
+  export const cancel = (): boolean => {
+    if (drag?.moved) return tool.cancel();
+    const had = !!wireStart;
+    wireStart = null;
+    scene?.showGhost(null, null);
+    return had;
+  };
   /** The view as a PNG (File → Export). */
   export const exportPng = () => scene?.png();
   /** Turns the camera to a part or a wire (problems list). */
@@ -118,12 +93,19 @@
     return () => (ro.disconnect(), scene!.dispose());
   });
 
-  /** The circuit as plain data: copied when it changes, not at every simulation update. */
+  /** The circuit as plain data (copied when it changes, not at every simulation update), with what is being dragged where
+   *  the mouse holds it. */
   const plain = $derived($state.snapshot(circuit) as Circuit);
+  const shown = $derived(tool.draft ?? plain);
+  // From below or from above: the same switch as in 2D.
+  let seen: boolean | undefined;
+  $effect(() => {
+    if (scene && seen !== tool.flipped) scene.resetView((seen = tool.flipped));
+  });
   $effect(() => {
     if (!scene) return;
     scene.printed = settings.resistorMarking === 'printed';
-    scene.update(plain, result, selected, settings.showCurrent && settings.running, blocked);
+    scene.update(shown, result, selected, settings.showCurrent && settings.running, blocked);
   });
   $effect(() => scene?.setTheme(dark));
   $effect(() => scene?.setPinsOnly(!!settings.showPinsOnly));
@@ -132,18 +114,20 @@
   $effect(() => scene?.setLight(settings.lightAngle ?? 207, settings.lightHeight ?? 67, settings.lightPower ?? 1));
   /** The light window (☀ button at the bottom left of the view). */
   let lightOpen = $state(false);
-  // Overlays: voltage colors (Falstad: green +, gray 0 V, red −) on the holes and the wires, floating nets light
+  // Overlays: voltage colors (Falstad: green +, gray 0 V, red −) on the copper and the cables, floating nets light
   // gray; hot parts glow darker the hotter they are; warning rings at open pins and floating CMOS inputs.
   const logic = $derived(settings.showVoltage ? levels : null);
   const FLOAT = '#c9ced4';
   $effect(() => {
-    const lv = logic;
-    const range = voltRange(result);
-    scene?.colorHoles(settings.highlight === 'off' ? null : lit, lv ? (strip) => {
-      const n = lv.of(strip);
-      const v = n?.v ?? result.v[strip];
-      return n?.level === 'Z' ? FLOAT : v === undefined ? undefined : voltColor(v, range);
-    } : undefined);
+    if (!scene) return;
+    const colors = new Map<string, string>(), range = voltRange(result);
+    if (logic) for (const node of copperOf(plain).members.keys()) {
+      const n = logic.of(node), v = n?.v ?? result.v[node];
+      const color = n?.level === 'Z' ? FLOAT : v === undefined ? undefined : voltColor(v, range);
+      if (color) colors.set(node, color);
+    }
+    if (lit && settings.highlight !== 'off') colors.set(lit, '#8bf08b');
+    scene.colorNets(colors);
   });
   $effect(() => {
     if (!scene) return;
@@ -151,7 +135,7 @@
     const colors = new Map<string, string>();
     const range = voltRange(result);
     if (logic) for (const w of circuit.wires) {
-      const n = logic.of(`w:${w.id}`);
+      const n = logic!.of(`w:${w.id}`);
       if (n) colors.set(w.id, n.level === 'Z' ? FLOAT : voltColor(n.v, range));
     }
     scene.tintWires(colors);
@@ -178,10 +162,15 @@
   $effect(() => syncEnds(circuit));
   $effect(() => scene?.litTerminals([litTerm, wireStart?.on]));
 
-  /** Wire: the first click on a hole or an instrument terminal starts it, the second one finishes it. */
+  /** The pad under the mouse on the board's side that is seen, with its hole or copper there. */
+  const padAt = (hit: { board?: 'F' | 'B'; point: Pt | null }): End | undefined => {
+    const at = hit.board && hit.point ? endAt(plain, hit.point, 0.45) : null;
+    return at?.pad ? at : undefined;
+  };
+  /** Cable: the first click on a pad or an instrument terminal starts it, the second one finishes it. */
   function endClick(e: End) {
     selected = null;
-    if (!wireStart) return (wireStart = { x: e.x, y: e.y, ...(e.on && { on: e.on }) });
+    if (!wireStart) return (wireStart = { x: e.x, y: e.y, on: e.on, ...(e.pad && { pad: true as const }) });
     if (!sameEnd(wireStart, e)) (snapshot(), addWire(circuit, wireStart, e));
     wireStart = null;
   }
@@ -192,7 +181,6 @@
   function down(e: PointerEvent) {
     if (e.button === 2) right = { x: e.clientX, y: e.clientY };
     if (e.button !== 0 || !scene) return;
-    held = true;
     scene.showEndRing(null);
     const hit = scene.pick(e);
     const t = hit.terminal && terminal(circuit, hit.terminal);
@@ -209,15 +197,15 @@
       const inst = circuit.parts.find((p) => p.id === hit.part)!;
       selected = inst.id;
       wireStart = null;
-      const pt = hit.point ?? { x: inst.x, y: inst.y };
-      drag = { id: inst.id, dx: inst.x - pt.x, dy: inst.y - pt.y, moved: false, before: JSON.stringify(circuit), x: inst.x, y: inst.y };
+      drag = { id: inst.id, from: { x: e.clientX, y: e.clientY }, moved: false };
+      if (hit.point) tool.grab(inst.id, hit.point);
       pressDown(inst);
       hover = null;
       canvas.setPointerCapture(e.pointerId);
     } else if (hit.wire) {
       selected = hit.wire;
       wireStart = null;
-      // Pressed near one of its ends: that end drags to another hole or terminal.
+      // Pressed near one of its ends: that end drags to another pad or terminal.
       const w = circuit.wires.find((x) => x.id === hit.wire);
       const end = w && hit.onWire ? wireEndNear(w.id, hit.onWire) : null;
       if (w && end) {
@@ -225,19 +213,9 @@
         hover = null;
         canvas.setPointerCapture(e.pointerId);
       }
-    } else if (hit.hole || hit.board === undefined) {
-      grab = { x: e.clientX, y: e.clientY, hole: hit.hole && { x: hit.hole.x, y: hit.hole.y }, moved: false };
+    } else {
+      grab = { x: e.clientX, y: e.clientY, pad: padAt(hit), moved: false };
       scene.grabView(e);
-      canvas.setPointerCapture(e.pointerId);
-    } else if (hit.board !== undefined && hit.point) {
-      const b = boardsOf(circuit)[hit.board];
-      selected = `board:${hit.board}`;
-      wireStart = null;
-      hover = null;
-      boardDrag = { k: hit.board, dx: b.x - hit.point.x, dy: b.y - hit.point.y, from: { ...b }, ok: { ...b } };
-      dragPt = { ...hit.point };
-      scene.beginBoardDrag(hit.board);
-      cursor = 'grabbing';
       canvas.setPointerCapture(e.pointerId);
     }
   }
@@ -249,54 +227,41 @@
       if (grab.moved) return scene.dragView(e);
     }
     // The right or middle button turns or pans the camera: nothing under the mouse is looked for meanwhile.
-    if (e.buttons & 6 && !endDrag && !boardDrag && !drag) return void (hover = null);
+    if (e.buttons & 6 && !endDrag && !drag) return void (hover = null);
     const hit = scene.pick(e);
     if (endDrag) {
       const w = circuit.wires.find((x) => x.id === endDrag!.id);
       const t = hit.terminal && terminal(circuit, hit.terminal);
-      const to: End | undefined = t ? { ...t.pos, on: hit.terminal } : hit.hole ? { x: hit.hole.x, y: hit.hole.y } : undefined;
-      lit = hit.hole?.strip ?? null;
+      const to: End | undefined = t ? { ...t.pos, on: hit.terminal } : padAt(hit);
       litTerm = hit.terminal;
       if (w && to && !sameEnd(to, w[endDrag.end === 'a' ? 'b' : 'a']) && !sameEnd(to, w[endDrag.end])) w[endDrag.end] = to;
       return;
     }
-    if (boardDrag) {
-      if (hit.point) (dragPt = { x: hit.point.x, y: hit.point.y }), dragBoard(hit.point);
-      return;
-    }
-    if (drag && hit.point) {
+    if (drag) {
+      // A click is not a drag: only a real move picks the part up.
+      if (!hit.point || (!drag.moved && Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) < 4)) return;
       const inst = circuit.parts.find((p) => p.id === drag!.id);
-      let [x, y] = [Math.round(hit.point.x + drag.dx), Math.round(hit.point.y + drag.dy)];
-      // Instruments dock behind or beside the boards and next to each other (where they fit).
-      if (inst && PART[inst.type].place === 'top') {
-        const at = dockInstrument(circuit, inst, { x, y });
-        if (!collides(circuit, { ...inst, ...at }) || collides(circuit, { ...inst, x, y })) [x, y] = [at.x, at.y];
-      }
-      if (inst && (x !== inst.x || y !== inst.y)) {
-        if (!drag.moved) snapshot(drag.before), pressUp(inst, true, snapshot); // undo only records real moves
-        if (!drag.moved) scene.peek(inst.id); // while dragged (not on a click): see-through, its hidden legs marked
-        drag.moved = true;
-        inst.x = x;
-        inst.y = y;
-        blocked = collides(circuit, inst);
-        if (!blocked) (drag.x = x), (drag.y = y);
-      }
+      if (!drag.moved && inst) pressUp(inst, true, snapshot), scene.peek(inst.id); // see-through, its hidden legs marked
+      drag.moved = true;
+      tool.mouseAt = hit.point;
+      tool.move(hit.point);
       return;
     }
-    lit = hit.hole?.strip ?? null;
+    const pad = padAt(hit);
+    lit = (pad?.on && copperOf(plain).node.get(pad.on)) || null;
     litTerm = hit.terminal;
     const c = !hit.terminal && !drag ? controlOf(hit) : undefined;
     // Near an end of a wire: that end is what a press drags (marked with a ring).
     const near = hit.wire && hit.onWire ? wireEndNear(hit.wire, hit.onWire) : null;
     scene.showEndRing(near);
-    cursor = c ? controlCursor(c.ctl) : near ? 'move' : hit.board !== undefined ? 'grab' : undefined;
-    const text = c ? c.ctl.tip : near ? tr('Drag to move this end of the wire') : hit.board !== undefined ? tr`Breadboard ${hit.board + 1} · drag to move, click and press R to turn` : hit.terminal ? terminalTip(circuit, result, hit.terminal) : hit.part ? partTip(circuit, hit.part) : hit.wire ? wireTip(result, hit.wire) : hit.hole ? holeTip(result, hit.hole) : '';
-    hover = text && !e.buttons ? { text, x: e.clientX, y: e.clientY, part: hit.part, hole: hit.part || hit.wire ? undefined : hit.hole } : null;
+    cursor = c ? controlCursor(c.ctl) : near ? 'move' : pad ? 'crosshair' : undefined;
+    const text = c ? c.ctl.tip : near ? tr('Drag to move this end of the wire') : hit.terminal ? terminalTip(circuit, result, hit.terminal) : hit.part ? partTip(circuit, hit.part) : hit.wire ? wireTip(result, hit.wire) : pad?.on ? `${pad.on} · ${readout(result, `v:${lit}`, result.v[lit ?? ''] ?? 0, 'V')}` : '';
+    hover = text && !e.buttons ? { text, x: e.clientX, y: e.clientY, part: hit.part } : null;
     scene.showGhost(wireStart, hit.point);
   }
 
   /** How close (pitches) to a wire's end a press grabs the end instead of selecting the wire: measured on the wire
-   *  itself, height included, so only its last bit (the leg going into the hole) grabs the end. */
+   *  itself, height included, so only its last bit (the leg going into the pad) grabs the end. */
   const END_GRAB = 0.75;
   /** The end of wire `id` a press at `on` (a point on the wire, `h` above the board) would drag, if any. */
   function wireEndNear(id: string, on: Pt & { h: number }): (Pt & { end: 'a' | 'b' }) | null {
@@ -308,39 +273,13 @@
     return d(w[end]) <= END_GRAB ? { x: w[end].x, y: w[end].y, end } : null;
   }
 
-  /** Shows the dragged board where the mouse is: on the grid, snapped next to the other boards, red where it does not
-   *  fit. Nothing in the circuit changes before it is dropped. */
-  function dragBoard(pt: Pt) {
-    const d = boardDrag!;
-    const at = snapBoard(circuit, d.k, { x: pt.x + d.dx, y: pt.y + d.dy });
-    const shown = scene?.draggedBoard();
-    if (shown && shown.x === at.x && shown.y === at.y) return;
-    blocked = !boardFits(circuit, d.k, at);
-    if (!blocked) d.ok = at;
-    scene?.dragBoardTo(at, blocked);
-  }
-
-  /** Drops the dragged board at its last free spot: one undo step. */
-  function dropBoard() {
-    const d = boardDrag!;
-    boardDrag = null;
-    blocked = false;
-    cursor = undefined;
-    if (d.ok.x !== d.from.x || d.ok.y !== d.from.y) {
-      snapshot();
-      moveBoard(circuit, d.k, d.ok);
-    }
-    scene?.endBoardDrag(boardsOf(circuit));
-  }
-
   function up(e: PointerEvent) {
-    if (e.button === 0) held = false;
     if (grab) {
       const g = grab;
       grab = null;
       scene?.releaseView();
       if (g.moved) return void (cursor = undefined);
-      if (g.hole) endClick(g.hole);
+      if (g.pad) endClick(g.pad);
       else (selected = null), (wireStart = null);
       return;
     }
@@ -352,18 +291,21 @@
       endDrag = null;
       return;
     }
-    if (boardDrag) return dropBoard();
-    const inst = drag && circuit.parts.find((p) => p.id === drag!.id);
-    // Dropped on another part: to the nearest free spot, or back to the last one.
-    if (inst && drag) (pressUp(inst, drag.moved, snapshot), blocked && Object.assign(inst, nearestFree(circuit, inst, 2) ?? { x: drag.x, y: drag.y }));
-    drag = null;
-    blocked = false;
+    if (drag) {
+      const inst = circuit.parts.find((p) => p.id === drag!.id);
+      if (drag.moved) tool.drop();
+      else {
+        tool.drag = null;
+        if (inst) pressUp(inst, false, snapshot);
+      }
+      drag = null;
+    }
     scene?.peek(null);
-    // A right click without dragging (dragging orbits the camera) opens the part window (on a board's edge: the
-    // board's window, its size).
+    // A right click without dragging (dragging orbits the camera) opens the part window (on the board: the board's
+    // window, its size).
     if (e.button === 2 && right && Math.hypot(e.clientX - right.x, e.clientY - right.y) < 5) {
       const hit = scene?.pick(e);
-      const id = hit?.part ?? hit?.wire ?? (hit && !hit.hole && hit.board !== undefined ? `board:${hit.board}` : undefined);
+      const id = hit?.part ?? hit?.wire ?? (hit?.board ? 'board' : undefined);
       if (id) edit(e, id);
     }
     right = null;
@@ -379,19 +321,20 @@
 <div class="wrap">
   <canvas
     bind:this={canvas}
-    aria-label={tr('Breadboard 3D')}
+    aria-label={tr('Board in 3D')}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
     onwheel={wheel}
-    onpointerleave={() => ((hover = null), (lit = null), !boardDrag && (cursor = undefined), scene?.peek(null), scene?.showEndRing(null))}
+    onpointerleave={() => ((hover = null), (lit = null), (cursor = undefined), scene?.peek(null), scene?.showEndRing(null))}
     style:cursor={cursor}
     oncontextmenu={(e) => e.preventDefault()}
   ></canvas>
   {#if hover}
-    <Tip {...hover} notes={notesFor(messages, hover.part, hover.hole)} />
+    <Tip {...hover} notes={notesFor(messages, hover.part)} />
   {/if}
   <div class="light">
+    <button class:on={tool.flipped} aria-pressed={tool.flipped} title={tr('Look at the board from below (Shift+F)')} onclick={() => (tool.flipped = !tool.flipped)}>{tr('From below')}</button>
     <button class:on={lightOpen} aria-expanded={lightOpen} title={tr('Light: where the lamp over the desk shines from')} onclick={() => (lightOpen = !lightOpen)}>{tr('☀ Light')}</button>
     {#if lightOpen}
       <div class="box" role="group" aria-label={tr('Light')}>
