@@ -1,4 +1,4 @@
-// A ZIP file from texts and bytes (stored, not packed: Gerber files are small), and the parts of one read back.
+// A ZIP file from texts and bytes (stored, not packed: Gerber files are small), and the files of one read back.
 const TABLE = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 export function crc32(b: Uint8Array) {
   let c = 0xffffffff;
@@ -35,5 +35,32 @@ export function zip(files: { name: string; data: string | Uint8Array }[], when =
   const all = [...parts, ...list, new Uint8Array(end.buffer)], out = new Uint8Array(at + size + 22);
   let o = 0;
   for (const x of all) out.set(x, o), (o += x.length);
+  return out;
+}
+
+/** The files in a ZIP. Packed ones are unpacked by the browser; `most`: the bytes all of them may have together. */
+export async function unzip(b: Uint8Array, most = 60e6): Promise<{ name: string; data: Uint8Array }[]> {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), out: { name: string; data: Uint8Array }[] = [];
+  let end = b.length - 22;
+  while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('No ZIP file');
+  let at = v.getUint32(end + 16, true), left = most;
+  for (let n = v.getUint16(end + 10, true); n > 0 && at + 46 <= b.length && v.getUint32(at, true) === 0x02014b50; n--) {
+    const how = v.getUint16(at + 10, true), size = v.getUint32(at + 20, true), full = v.getUint32(at + 24, true), l = v.getUint16(at + 28, true);
+    const name = new TextDecoder().decode(b.subarray(at + 46, at + 46 + l)), local = v.getUint32(at + 42, true);
+    at += 46 + l + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+    if (name.endsWith('/') || (how !== 0 && how !== 8)) continue;
+    if ((left -= full) < 0) throw new Error('The ZIP file is too large');
+    const from = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true), raw = b.slice(from, from + size);
+    if (how === 0) { out.push({ name, data: raw }); continue; }
+    // The size in the header may lie: stop as soon as more comes out.
+    const reader = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), parts: Uint8Array[] = [];
+    let got = 0;
+    for (let r = await reader.read(); !r.done; r = await reader.read()) { if ((got += r.value.length) > full) { await reader.cancel(); throw new Error('The ZIP file is damaged'); } parts.push(r.value); }
+    const data = new Uint8Array(got);
+    let o = 0;
+    for (const p of parts) data.set(p, o), (o += p.length);
+    out.push({ name, data });
+  }
   return out;
 }

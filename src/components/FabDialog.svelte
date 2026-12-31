@@ -9,7 +9,7 @@
   import { fabFiles, type FabFile } from '../lib/pcb/fab';
   import { zip } from '../lib/zip';
 
-  let { open = $bindable(), circuit, name, problems }: { open: boolean; circuit: () => Circuit; name: string; problems: () => void } = $props();
+  let { open = $bindable(), circuit, name, problems, view }: { open: boolean; circuit: () => Circuit; name: string; problems: () => void; view: () => void } = $props();
   const files = $derived<FabFile[]>(open ? fabFiles(circuit(), name) : []);
   const found = $derived(open ? drc(circuit()) : []);
   const errors = $derived(found.filter((v) => v.severity === 'error').length);
@@ -31,7 +31,7 @@
       <li><span>{tr(f.what)}</span> <button title={tr('Download this file')} data-fab={f.name} onclick={() => download(f.name, f.data, 'text/plain')}>{f.name}</button></li>
     {/each}
   </ul>
-  <div class="buttons"><button class="primary" data-fab-all onclick={all}>{tr('Download all (ZIP)')}</button></div>
+  <div class="buttons"><button data-fab-view onclick={view}>{tr('Look at them…')}</button> <button class="primary" data-fab-all onclick={all}>{tr('Download all (ZIP)')}</button></div>
 </Dialog>
 
 <style>
@@ -41,6 +41,6 @@
   ul { list-style: none; margin: 0 0 0.8rem; padding: 0; display: grid; gap: 0.1rem; font-size: 0.86rem; }
   li { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.1rem 0; border-bottom: 1px solid var(--line); }
   li button { border: none; background: none; color: var(--accent); font-size: 0.8rem; padding: 0; text-align: right; overflow-wrap: anywhere; }
-  .buttons { display: flex; justify-content: flex-end; }
+  .buttons { display: flex; gap: 0.5rem; justify-content: flex-end; }
   .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 </style>

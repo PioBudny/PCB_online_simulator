@@ -44,6 +44,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Differential pairs, lengths, impedance, EMC | `lib/pcb/pair.ts`, `length.ts`, `impedance.ts`, `emc.ts`, `components/ImpedanceDialog.svelte` | same names, e2e `design` |
 | Maps of temperature and voltage drop, field lines | `lib/pcb/thermal.ts`, `drop.ts`, `field.ts`, `raster.ts`, `maps.svelte.ts`, `components/BoardMaps.svelte` | `pcb/maps`, `pcb/field`, e2e `design` |
 | Gerber, drill, pos, parts list | `lib/pcb/fab.ts`, `lib/zip.ts`, `components/FabDialog.svelte` | `pcb/fab`, e2e `design` |
+| Gerber and drill files read back, the viewer | `lib/pcb/gerber.ts`, `lib/zip.ts`, `components/GerberDialog.svelte` | `pcb/gerber`, e2e `design` |
 | Import of KiCad and Altium boards | `lib/boards/` (`kicad.ts`, `altium.ts` + `cfb.ts` → `raw.ts`, `match.ts`), `components/ImportDialog.svelte` | `boards/boards`, e2e `import` |
 | 2D board / 3D board | `components/Board.svelte`, `BoardTools.svelte` / `components/Board3D.svelte` + `lib/scene3d.ts`, `lib/pcb/paint.ts` (the made board), `lib/wires3d.ts` | e2e `board`, `view3d` |
 | Schematic | `lib/schematic/*`, `components/Schematic.svelte` | `schematic/*`, e2e `schematic` |

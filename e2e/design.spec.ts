@@ -263,3 +263,21 @@ test('teardrops: switched on in their window, they are drawn on the tracks and f
   await page.locator('[data-tear-on="vias"]').uncheck();
   await expect(page.locator('[data-drop]')).toHaveCount(0);
 });
+
+test('the Gerber viewer: the layers of the board, one alone, files from the disk', async ({ page }) => {
+  await board(page, { tracks: [{ id: 't1', layer: 'F', w: 0.2, a: { x: 4, y: 10 }, b: { x: 12, y: 10 } }] });
+  await menu(page, 'File', 'Look at Gerber files…');
+  const win = page.getByRole('dialog', { name: 'Look at Gerber files' }), layers = win.locator('[data-gerber-layer]');
+  await expect(layers).toHaveCount(11);
+  const count = () => win.locator('canvas').evaluate((c: HTMLCanvasElement) => { const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > d[i + 1] + 60 && d[i] > d[i + 2] + 60) n++; return n; });
+  await win.locator('[data-gerber-layer$="F_Cu.gtl"]').click();
+  await expect.poll(count).toBeGreaterThan(200);
+  await page.keyboard.press('ArrowDown');
+  await expect(win.locator('[data-gerber-layer$="B_Cu.gbl"]')).toHaveAttribute('aria-pressed', 'true');
+  await win.locator('[data-gerber-open]').setInputFiles([{ name: 'other.gts', mimeType: 'text/plain', buffer: Buffer.from('%FSLAX33Y33*%%MOMM*%%ADD10C,2*%D10*X0Y0D03*M02*') }]);
+  await expect(layers).toHaveText(/Solder mask, top/);
+  await win.locator('[data-gerber-open]').setInputFiles([{ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('Hello') }]);
+  await expect(win.getByRole('alert')).toBeVisible();
+  await win.locator('[data-gerber-own]').click();
+  await expect(layers).toHaveCount(11);
+});

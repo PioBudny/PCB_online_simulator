@@ -26,6 +26,7 @@
   import SaveDialog from './components/SaveDialog.svelte';
   import BomDialog from './components/BomDialog.svelte';
   import FabDialog from './components/FabDialog.svelte';
+  import GerberDialog from './components/GerberDialog.svelte';
   import SyncDialog from './components/SyncDialog.svelte';
   import ImpedanceDialog from './components/ImpedanceDialog.svelte';
   import StackDialog from './components/StackDialog.svelte';
@@ -76,6 +77,7 @@
   let saveOpen = $state(false);
   let bomOpen = $state(false);
   let fabOpen = $state(false);
+  let gerberOpen = $state(false);
   let syncOpen = $state(false);
   let ohmsOpen = $state(false);
   let stackOpen = $state(false);
@@ -377,6 +379,7 @@
         { label: schematic ? tr('Export schematic as SVG') : viewName === '3d' ? tr('Export 3D view as SVG') : tr('Export board as SVG'), action: () => files.exportImage('svg'), disabled: viewName === '3d' },
         { label: tr('Export SPICE netlist (.cir)'), action: () => files.exportSpice() },
         { label: tr('Files for production (Gerber, drill, pos)…'), action: () => (fabOpen = true), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length },
+        { label: tr('Look at Gerber files…'), action: () => (gerberOpen = true) },
         { label: tr('Bill of materials…'), action: () => (bomOpen = true) },
         { label: files.copied ? tr('Link copied!') : tr('Copy link to this project'), action: () => files.copyLink() },
       ],
@@ -559,7 +562,8 @@
 
 <BomDialog bind:open={bomOpen} circuit={() => plain} name={files.name} tell={files.tell} />
 <HistoryDialog bind:open={historyOpen} circuit={copy} restore={(v) => files.load(openVersion(v), v.name)} />
-<FabDialog bind:open={fabOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => ((settings.view = '2d'), (settings.showRules = true))} />
+<GerberDialog bind:open={gerberOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} />
+<FabDialog bind:open={fabOpen} view={() => ((fabOpen = false), (gerberOpen = true))} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => ((settings.view = '2d'), (settings.showRules = true))} />
 <ImpedanceDialog bind:open={ohmsOpen} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} onstack={() => ((stackTab = 'stack'), (stackOpen = true))} />
 <StackDialog bind:open={stackOpen} bind:tab={stackTab} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} chosen={tool.viaType} onuse={(id) => ((tool.viaType = id), tool.tool !== 'route' && tool.pick('via'), (stackOpen = false))} onohms={() => (ohmsOpen = true)} />
 <SyncDialog bind:open={syncOpen} doc={() => $state.snapshot(doc) as Doc}
