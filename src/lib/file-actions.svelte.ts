@@ -266,6 +266,13 @@ export class FileActions {
       this.tell(tr('The picture could not be made.'), true);
     }
   }
+  /** The board, its rules and the schematic as a KiCad project in one ZIP. */
+  async exportKicad() {
+    const { pcb, sch } = this.page.doc(), name = this.name, [{ kicadPcb, kicadProject }, { kicadSch }, { zip }] = await Promise.all([import('./boards/kicad-out'), import('./boards/kicad-sch'), import('./zip')]);
+    const file = name.replace(/[\\/:*?"<>|]/g, '_');
+    const files = [{ name: `${file}/${file}.kicad_pro`, data: kicadProject(pcb, file) }, { name: `${file}/${file}.kicad_pcb`, data: kicadPcb(pcb, name) }, ...(sch.parts.length ? [{ name: `${file}/${file}.kicad_sch`, data: kicadSch(sch, file, pcb) }] : [])];
+    download(`${file}-kicad.zip`, new Blob([zip(files)], { type: 'application/zip' }), 'application/zip');
+  }
   exportSpice() {
     download(`${this.name}.cir`, spice(this.page.circuit(), this.name), 'text/plain');
   }

@@ -14,7 +14,7 @@ import { bodies } from './place';
 import type { Result } from './simulate';
 import type { Settings } from './settings';
 
-export type OverlayKey = 'showCurrent' | 'showVoltage' | 'showWireCurrent' | 'showHeat' | 'showWarnings' | 'showPinLabels' | 'showPinsOnly' | 'showMissing' | 'showRules' | 'showLoad' | 'showTemp' | 'showDrop' | 'showEmc' | 'showField';
+export type OverlayKey = 'showCurrent' | 'showVoltage' | 'showWireCurrent' | 'showHeat' | 'showWarnings' | 'showPinLabels' | 'showPinsOnly' | 'showMissing' | 'showRules' | 'showLoad' | 'showTemp' | 'showDrop' | 'showDensity' | 'showEmc' | 'showField';
 export type Overlay = { key: OverlayKey; name: string; hint: string; shortcut: string; views: ('2d' | '3d' | 'sch')[] };
 
 /** The overlays in menu order; `shortcut` is the key that switches one on and off. The colors follow Falstad's
@@ -32,6 +32,7 @@ export const OVERLAYS: Overlay[] = [
   { key: 'showLoad', name: 'Track load', hint: 'Tracks colored by their current against what their width carries at 10 °C of heating (IPC-2221)', shortcut: 'Shift+0', views: ['2d', '3d'] },
   { key: 'showTemp', name: 'Board temperature', hint: 'How warm the board gets from the heat of its parts and tracks, in still air', shortcut: 'H', views: ['2d', '3d'] },
   { key: 'showDrop', name: 'Voltage drop', hint: 'The voltage lost along the copper of one net, such as ground or a supply', shortcut: 'J', views: ['2d', '3d'] },
+  { key: 'showDensity', name: 'Current density', hint: 'How closely the current flows in all copper, tracks and areas, with arrows the way it goes: narrow places stand out', shortcut: 'Y', views: ['2d', '3d'] },
   { key: 'showEmc', name: 'Interference hints', hint: 'Marks where a fast signal would radiate or pick up noise: no ground copper under a track, no ground via beside a change of the layer, a chip without a capacitor near', shortcut: 'E', views: ['2d', '3d'] },
   { key: 'showField', name: 'Field lines', hint: 'The magnetic field of the currents in the copper, or the electric field between its voltages, close over the board: lines with their direction, colors for the strength', shortcut: 'Q', views: ['2d', '3d'] },
 ];

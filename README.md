@@ -7,8 +7,8 @@ sister of a breadboard simulator and shares its parts, its engine and its overla
 - **Board**: 1, 2, 4, 6 or 8 copper layers with their thickness and materials, through, blind and buried vias with own presets, teardrops, tracks with 45° bends that push others aside or go around them, vias as you change the
   layer, filled copper areas, an autorouter, automatic placement, missing connections, design rule check with a list to go through, limits for classes of nets, grids of vias.
 - Any outline, holes, slots and cut-outs, own texts, pads changed by hand, net classes, differential pairs, meanders,
-  impedance, maps of the board's temperature and of voltage drops, field lines (magnetic and electric), hints against interference (EMC).
-- **Files**: imports KiCad (`.kicad_pcb`) and Altium (`.PcbDoc`) boards; makes Gerber, drill, position (pos) and parts list files.
+  impedance, maps of the board's temperature, of voltage drops and of the current density, field lines (magnetic and electric), hints against interference (EMC).
+- **Files**: imports KiCad (`.kicad_pcb`) and Altium (`.PcbDoc`) boards; makes Gerber, drill, position (pos) and parts list files; exports the board, rules and schematic as a KiCad 8 project.
 - **Schematic**: a circuit of its own beside the board, with its own simulation; compared with the board and carried over to it.
 - **3D view** of the finished board, both sides.
 - **Overlays**: voltage, current, power, logic levels, nets, load of the tracks and more.

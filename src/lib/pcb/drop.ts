@@ -1,11 +1,12 @@
-// Voltage lost along the copper of one net (ground, a supply): its tracks as wires, its copper areas as a grid of cells,
+// Voltage lost along the copper of one net (ground, a supply), and how closely the current flows in all copper: its tracks as wires, its copper areas as a grid of cells,
 // joined at pads and vias; what flows into the copper at each pad comes from the simulation.
 import type { Circuit, Pt } from '../circuit';
 import type { Result } from '../simulate';
 import { copperOf, covers, type Copper, type Item } from './copper';
 import { at, dist, gap, outline, segSeg, toSeg } from './geom';
 import { cover, gridOf, Network, ringsOf, type Grid } from './raster';
-import { BIT, layersOf, mm, type Layer } from './types';
+import { copperThick } from './stack';
+import { BIT, layersOf, mm, toMm, type Layer } from './types';
 
 /** What flows into the copper at each pad (A). */
 export function padFlows(c: Circuit, r: Result): Record<string, number> {
@@ -164,4 +165,49 @@ export function dropMap(c: Circuit, ref: string, into: Record<string, number>): 
   for (const t of tracks) max = Math.max(max, t.u, t.v);
   const pads = [...m.pads].map(([r, n]) => ({ ref: r, v: v(n), i: into[r] ?? 0 })).sort((p, q) => q.v - p.v);
   return { from, grid: m.grid, areas, tracks, pads, max };
+}
+
+export type DensityMap = {
+  grid: Grid;
+  /** A/mm² of the copper's cross-section: cells of the areas by layer (NaN: no copper), pieces of track with their current (A). */
+  areas: Map<Layer, Float64Array>; tracks: { layer: Layer; w: number; a: Pt; b: Pt; i: number; j: number }[];
+  /** Which way it flows through the areas, one place for each block of cells. */
+  ways: { layer: Layer; x: number; y: number; dx: number; dy: number; j: number }[];
+  /** The top of the scale: a few cells at the edge of a pad may be above it. */
+  max: number;
+};
+/** How closely the current flows in all copper of the board (A/mm²). */
+export function densityMap(c: Circuit, into: Record<string, number>): DensityMap | null {
+  const cu = copperOf(c), nodes = new Map<string, string>(), out: DensityMap = { grid: gridOf(c.pcb!, mm(0.25), 25000), areas: new Map(), tracks: [], ways: [], max: 0 };
+  for (const ref in into) { const n = cu.node.get(ref); if (n && Math.abs(into[ref]) > 1e-6 && !nodes.has(n)) nodes.set(n, ref); }
+  const layers = layersOf(c.pcb!), thick = new Map(layers.map((l) => [l, copperThick(c.pcb!, l)])), cells: number[] = [];
+  for (const ref of nodes.values()) {
+    const s = solved(c, ref, into);
+    if (!s) continue;
+    const { m, v } = s, { nx, ny, s: size } = m.grid;
+    for (const q of m.bits) {
+      const i = ((v(q.u) - v(q.v)) * q.w) / (cu.square(BIT[q.layer]) * dist(q.a, q.b));
+      out.tracks.push({ layer: q.layer, w: q.w, a: i < 0 ? q.b : q.a, b: i < 0 ? q.a : q.b, i: Math.abs(i), j: Math.abs(i) / (toMm(q.w) * thick.get(q.layer)!) });
+    }
+    const by = new Map<Layer, Float64Array>();
+    for (const q of m.cells) (by.get(q.layer) ?? by.set(q.layer, new Float64Array(nx * ny).fill(NaN)).get(q.layer)!)[q.k] = v(q.n);
+    for (const [layer, u] of by) {
+      const j = out.areas.get(layer) ?? out.areas.set(layer, new Float64Array(nx * ny).fill(NaN)).get(layer)!, per = 1 / (cu.square(BIT[layer]) * toMm(size) * thick.get(layer)!), f = Math.max(2, Math.round(mm(2) / size));
+      const slope = (k: number, d: number, less: boolean, more: boolean) => { const a = less ? u[k - d] - u[k] : NaN, b = more ? u[k] - u[k + d] : NaN; return Number.isNaN(a) ? (Number.isNaN(b) ? 0 : b) : Number.isNaN(b) ? a : (a + b) / 2; };
+      const block = new Map<number, [number, number, number]>();
+      for (let k = 0; k < u.length; k++) if (!Number.isNaN(u[k])) {
+        const i = k % nx, r = (k - i) / nx, x = slope(k, 1, i > 0, i + 1 < nx) * per, y = slope(k, nx, r > 0, r + 1 < ny) * per, d = Math.hypot(x, y);
+        j[k] = Number.isNaN(j[k]) ? d : Math.max(j[k], d);
+        cells.push(d);
+        const b = Math.floor(r / f) * nx + Math.floor(i / f), sum = block.get(b) ?? block.set(b, [0, 0, 0]).get(b)!;
+        (sum[0] += x), (sum[1] += y), sum[2]++;
+      }
+      for (const [b, [x, y, n]] of block) if (n > (f * f) / 2) { const d = Math.hypot(x, y); if (d) out.ways.push({ layer, x: ((b % nx) + 0.5) * f * size, y: (Math.floor(b / nx) + 0.5) * f * size, dx: x / d, dy: y / d, j: d / n }); }
+    }
+  }
+  if (!out.tracks.length && !cells.length) return null;
+  cells.sort((a, b) => a - b);
+  out.max = Math.max(cells[Math.floor(cells.length * 0.998)] ?? 0, ...out.tracks.map((t) => t.j));
+  out.tracks.sort((a, b) => b.j - a.j);
+  return out.max > 0 ? out : null;
 }

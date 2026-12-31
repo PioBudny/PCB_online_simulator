@@ -72,15 +72,16 @@
   // Temperature and voltage-drop maps: worked out again now and then while they are shown.
   const maps = new Maps();
   $effect(() => {
-    const { showTemp, showDrop, showField, field, fieldHeight, fieldFast } = settings, below = tool.flipped, ambient = Number.isFinite(settings.ambient) ? settings.ambient : 25;
+    const { showTemp, showDrop, showDensity, showField, field, fieldHeight, fieldFast } = settings, below = tool.flipped, ambient = Number.isFinite(settings.ambient) ? settings.ambient : 25;
     void [maps.net, plain];
     const go = () => untrack(() => {
       if (showTemp) maps.temperature(plain, result, ambient); else maps.heat = null;
       if (showDrop) maps.voltage(plain, result); else maps.drop = null;
+      if (showDensity) maps.crowding(plain, result); else maps.density = null;
       if (showField) maps.lines(plain, result, field, { height: fieldHeight, below, fast: fieldFast }); else maps.field = null;
     });
     go();
-    if (!showTemp && !showDrop && !showField) return;
+    if (!showTemp && !showDrop && !showDensity && !showField) return;
     const id = setInterval(go, 600);
     return () => clearInterval(id);
   });
@@ -600,7 +601,7 @@
       </g>
     {/each}
 
-    {#if (maps.heat || maps.drop || maps.field) && !tool.draft}<BoardMaps show="maps" {maps} circuit={plain} path={boardD} layers={stack} />{/if}
+    {#if (maps.heat || maps.drop || maps.density || maps.field) && !tool.draft}<BoardMaps show="maps" {maps} circuit={plain} path={boardD} layers={stack} />{/if}
 
     <!-- Pads and vias with their holes: through all layers. -->
     {#each plate && real ? [] : holes as x (x.kind + x.ref + x.k)}
@@ -902,7 +903,7 @@
       {/if}
     </g>
 
-    {#if (maps.heat || maps.drop) && !tool.draft}<g class="overlay"><BoardMaps show="values" {maps} circuit={plain} /></g>{/if}
+    {#if (maps.heat || maps.drop || maps.density) && !tool.draft}<g class="overlay"><BoardMaps show="values" {maps} circuit={plain} /></g>{/if}
 
     <!-- Hints against interference. -->
     {#if settings.showEmc && !tool.draft}
@@ -967,7 +968,7 @@
     </g>
   </svg>
 
-  {#if settings.showTemp || settings.showDrop || settings.showField}<MapLegend {maps} circuit={plain} {settings} />{/if}
+  {#if settings.showTemp || settings.showDrop || settings.showDensity || settings.showField}<MapLegend {maps} circuit={plain} {settings} />{/if}
   {#if hover}
     <Tip {...hover} notes={notesFor(messages, hover.part, hover.track)} />
   {/if}

@@ -1,0 +1,66 @@
+import { mkdirSync, writeFileSync } from 'fs';
+import { expect, test } from 'vitest';
+import { copperOf } from '../pcb/copper';
+import { EXAMPLES, example } from '../examples';
+import { boardOf, part } from '../testboard';
+import { emptyPcb, mm, toMm, type Pcb } from '../pcb/types';
+import type { Circuit } from '../circuit';
+import { readBoard } from './index';
+import { kicadPcb, kicadProject } from './kicad-out';
+import { kicadSch, padNumbers } from './kicad-sch';
+import { symbolOf } from '../schematic/symbols';
+import { groups, schNets } from '../schematic/netlist';
+
+/** Four layers with every kind of thing: parts on both sides and turned, blind and buried vias, a slot, a hole, a cut-out, texts, an area. */
+const mixed = (): Circuit => ({
+  parts: [part('R1', 'resistor', 5, 5, {}, 1), { ...part('R2', 'resistor', 12, 5, {}, 3), fp: '0805', side: 'b' }, { ...part('U1', 'ne555', 18, 9, {}, 0) }, { ...part('D1', 'led', 6, 12, {}, 2), fp: '0805' }], wires: [],
+  pcb: {
+    ...emptyPcb(28, 20, 4), round: 1, stack: undefined, tear: undefined,
+    tracks: [{ id: 't1', layer: 'F', w: mm(0.3), a: { x: 2, y: 2 }, b: { x: 8, y: 2 } }, { id: 't2', layer: '1', w: mm(0.2), a: { x: 8, y: 2 }, b: { x: 10, y: 2 } }],
+    vias: [{ id: 'v1', x: 8, y: 2, d: mm(0.5), h: mm(0.2), from: 'F', to: '1' }, { id: 'v2', x: 10, y: 2, d: mm(0.5), h: mm(0.2), from: '1', to: '2' }, { id: 'v3', x: 24, y: 3, d: mm(0.8), h: mm(0.4) }],
+    zones: [{ id: 'z1', layer: 'B', net: 'n1', top: 2, pts: [{ x: 1, y: 14 }, { x: 27, y: 14 }, { x: 27, y: 19 }, { x: 1, y: 19 }] }],
+    nets: [{ id: 'n1', name: 'GND "0"', pins: ['R1.a', 'U1.1'], cls: 'power' }, { id: 'n2', name: 'SIG', pins: ['R1.b', 'R2.a', 'D1.a'] }],
+    cuts: [{ id: 'k1', pts: [{ x: 26, y: 2 }], r: mm(1.6) }, { id: 'k2', pts: [{ x: 20, y: 2 }, { x: 22, y: 3 }], r: mm(0.6) }, { id: 'k3', pts: [{ x: 10, y: 8 }, { x: 12, y: 8 }, { x: 12, y: 10 }], r: 0 }],
+    texts: [{ id: 's1', x: 14, y: 17, text: 'Płytka "4"', size: 1.5, w: 0.2, rot: 90, layer: 'FS' }, { id: 's2', x: 14, y: 12, text: 'BACK', size: 1.5, w: 0.2, rot: 0, layer: 'BS' }],
+  },
+} as Circuit);
+const bytes = (s: string) => new TextEncoder().encode(s);
+
+test('every ready board written for KiCad and read again has the same pads, nets, tracks and shape', () => {
+  for (const e of [...EXAMPLES.map((x) => ({ name: x.name, circuit: () => boardOf(x.name) })), { name: 'four layers', circuit: mixed }]) {
+    const c = e.circuit(), text = kicadPcb(c, e.name), at = `${e.name}:`;
+    // KICAD_OUT=<folder> keeps the files, to open them in KiCad.
+    if (process.env.KICAD_OUT) mkdirSync(process.env.KICAD_OUT, { recursive: true }), writeFileSync(`${process.env.KICAD_OUT}/${e.name.replace(/\W+/g, '_')}.kicad_pcb`, text), writeFileSync(`${process.env.KICAD_OUT}/${e.name.replace(/\W+/g, '_')}.kicad_pro`, kicadProject(c, e.name));
+    const back = readBoard('x.kicad_pcb', bytes(text)).doc.pcb, b = c.pcb!, q = back.pcb!;
+    const size = (x: Pcb) => [toMm(x.w).toFixed(1), toMm(x.h).toFixed(1), x.layers === 1 ? 2 : x.layers];
+    expect([at, size(q)]).toEqual([at, size(b)]);
+    const places = (x: typeof c) => copperOf(x).items.filter((i) => i.kind === 'pad').map((i) => `${toMm(i.c.x).toFixed(2)},${toMm(i.c.y).toFixed(2)},${i.hole ? toMm(i.hole).toFixed(2) : i.mask}`).sort();
+    expect([at, places(back)]).toEqual([at, places(c)]);
+    expect([at, q.vias.length, q.zones.length, q.texts?.length ?? 0]).toEqual([at, b.vias.length, b.zones.length, b.texts?.length ?? 0]);
+    // Pins that belong together there belong together here, by place.
+    const groups = (x: typeof c) => { const cu = copperOf(x); return x.pcb!.nets.map((n) => n.pins.map((p) => cu.items.find((i) => i.kind === 'pad' && i.ref === p)).filter((i) => i).map((i) => `${toMm(i!.c.x).toFixed(1)},${toMm(i!.c.y).toFixed(1)}`).sort().join(' ')).filter((g) => g.includes(' ')).sort(); };
+    for (const g of groups(c)) expect([at, groups(back).some((h) => g.split(' ').every((p) => h.includes(p)))]).toEqual([at, true]);
+  }
+});
+
+test('the project file has the rules and the classes', () => {
+  const c = mixed(), p = JSON.parse(kicadProject(c, 'x'));
+  expect(p.board.design_settings.rules.min_track_width).toBe(c.pcb!.rules.min);
+  expect(p.net_settings.classes[0].name).toBe('Default');
+  expect(p.net_settings.classes.length).toBeGreaterThan(1);
+});
+
+test('every ready schematic written for KiCad has its symbols, wires and labels', async () => {
+  for (const e of EXAMPLES.filter((x) => x.sch)) {
+    const c = await example(e.name, 'sch'), text = kicadSch(c, e.name, boardOf(e.name)), at = `${e.name}:`;
+    if (process.env.KICAD_OUT) {
+      writeFileSync(`${process.env.KICAD_OUT}/${e.name.replace(/\W+/g, '_')}.kicad_sch`, text);
+      // What KiCad should find: pads together, by designator and number.
+      const nets = groups(schNets(c, c.sch!)).map((g) => [...new Set(g.flatMap((r) => { const [id, pin] = r.split('.'), p = c.parts.find((q) => q.id === id)!; return [pin, ...(symbolOf(p.type).merge?.find((m) => m[0] === pin)?.slice(1) ?? [])].flatMap((q) => padNumbers(p).get(q) ?? []).map((n) => `${id}-${n}`); }))].sort()).filter((g) => g.length > 1);
+      writeFileSync(`${process.env.KICAD_OUT}/${e.name.replace(/\W+/g, '_')}.nets.json`, JSON.stringify(nets));
+    }
+    expect([at, text.match(/\n\t\(symbol\n?/g)?.length]).toEqual([at, c.parts.length + c.sch!.power.length]);
+    expect([at, /NaN|undefined|Infinity/.test(text)]).toEqual([at, false]);
+    for (const p of c.parts) expect([at, text.includes(`"Reference" "${p.id}"`)]).toEqual([at, true]);
+  }
+});

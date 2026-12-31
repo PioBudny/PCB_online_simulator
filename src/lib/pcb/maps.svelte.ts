@@ -1,8 +1,8 @@
-// The maps laid over the board, temperature, voltage lost along a net and the field with its lines, as they are shown: worked out again now and
+// The maps laid over the board, temperature, voltage lost along a net, current density and the field with its lines, as they are shown: worked out again now and
 // then from the running simulation, with their pictures.
 import type { Circuit } from '../circuit';
 import type { Result } from '../simulate';
-import { dropMap, padFlows, type DropMap } from './drop';
+import { densityMap, dropMap, padFlows, type DensityMap, type DropMap } from './drop';
 import { electric, fieldLines, magneticOf, piecesOf, planeOf, spacing, type View } from './field';
 import { picture } from './raster';
 import { heatMap, smooth, sourcesOf, type HeatMap, type Sources } from './thermal';
@@ -17,6 +17,7 @@ export type FieldMap = { kind: FieldKind; url: string; w: number; h: number; max
 export class Maps {
   heat = $state.raw<(HeatMap & { url: string; top: number; ambient: number }) | null>(null);
   drop = $state.raw<(DropMap & { net: string; urls: [Layer, string][] }) | null>(null);
+  density = $state.raw<(DensityMap & { urls: [Layer, string][] }) | null>(null);
   field = $state.raw<FieldMap | null>(null);
   private fieldOf = '';
   /** The chosen net; empty: ground, else the first supply. */
@@ -50,6 +51,11 @@ export class Maps {
     this.field = { kind, w: nx * s, h: ny * s, apart, max: some ? f.max * (kind === 'magnetic' ? 1e-6 : 1) : 0, lines: some ? fieldLines(f, apart) : [], url: some ? picture(f.grid, (k) => Math.sqrt(Math.hypot(f.x[k], f.y[k], f.z[k]) / f.max)) : '' };
   }
   private fieldCopper: unknown;
+  crowding(c: Circuit, r: Result) {
+    const m = densityMap(c, padFlows(c, r));
+    // The colors follow the root, so that the weak places are seen too.
+    this.density = m && { ...m, urls: [...m.areas].map(([l, j]) => [l, picture(m.grid, (k) => (Number.isNaN(j[k]) ? -1 : Math.min(1, Math.sqrt(j[k] / m.max))))]) };
+  }
   voltage(c: Circuit, r: Result) {
     const net = this.shown(c), into = padFlows(c, r);
     // The piece of the net that carries the most.

@@ -4,7 +4,7 @@ import type { Circuit } from '../circuit';
 import { clean } from '../share';
 import { simulate } from '../simulate';
 import { SQUARE } from './copper';
-import { dropMap, padFlows } from './drop';
+import { densityMap, dropMap, padFlows } from './drop';
 import { heatMap, sourcesOf } from './thermal';
 import { emptyPcb, mm } from './types';
 
@@ -17,6 +17,22 @@ test('a track loses R·I, two of them half as much', () => {
   expect(one.max / R).toBeCloseTo(1, 2);
   expect(one.pads[0].v).toBeCloseTo(one.max, 6);
   expect(dropMap(bare({ tracks: [...t('t1', 6), ...t('t2', 14)] }), 'J1.1', { 'J1.1': 1, 'J2.1': -1 })!.max / R).toBeCloseTo(0.5, 2);
+});
+
+test('current density: a track by its width and thickness, an area far less, arrows from the source to the drain', () => {
+  const into = { 'J1.1': 1, 'J2.1': -1 }, tracks = [{ id: 't1', layer: 'F', w: mm(0.5), a: { x: 4, y: 10 }, b: { x: 24, y: 10 } }];
+  const one = densityMap(bare({ tracks }), into)!;
+  expect(one.max).toBeCloseTo(1 / (0.5 * 0.035), 1);
+  expect(one.tracks[0].i).toBeCloseTo(1, 3);
+  expect(one.tracks[0].b.x).toBeGreaterThan(one.tracks[0].a.x);
+  expect(densityMap(bare({ tracks }), {})).toBeNull();
+  const sheet = densityMap(bare({ zones: [{ id: 'z1', layer: 'B', net: 'n1', pts: [{ x: 0, y: 0 }, { x: 32, y: 0 }, { x: 32, y: 20 }, { x: 0, y: 20 }] }] }), into)!;
+  const mid = sheet.ways.filter((w) => Math.abs(w.x - 14) < 1.5);
+  // All of the ampere crosses the middle of the board: 32 mm × 0.035 mm of copper across 20 pitches.
+  const j = [...sheet.areas.get('B')!], nx = sheet.grid.nx, col = Math.round(14 / sheet.grid.s), sum = Array.from({ length: sheet.grid.ny }, (_, r) => j[r * nx + col]).filter((x) => !Number.isNaN(x)).reduce((a, x) => a + x, 0) * sheet.grid.s * 2.54 * 0.035;
+  expect(sum).toBeGreaterThan(0.95);
+  expect(sum).toBeLessThan(1.15);
+  expect(mid.every((w) => w.dx > 0.5)).toBe(true);
 });
 
 test('a copper area loses far less than a track, and its spokes are not lost on the grid', () => {

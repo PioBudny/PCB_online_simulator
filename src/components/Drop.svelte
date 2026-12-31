@@ -20,7 +20,7 @@
 <svelte:window onpointerdown={(e) => open && !root.contains(e.target as Node) && (open = false)} onkeydown={(e) => open && e.key === 'Escape' && (open = false)} onresize={() => (open = false)} />
 
 <div class="drop" bind:this={root}>
-  <button class:arrow={!label} class="open" aria-haspopup="menu" aria-expanded={open} aria-label={title} {title} data-drop={id} onclick={toggle}>{@render children?.()}{label ?? ''}<span aria-hidden="true">▾</span></button>
+  <button class:arrow={!label} class="open" aria-haspopup="menu" aria-expanded={open} aria-label={title} {title} data-menu={id} onclick={toggle}>{@render children?.()}{label ?? ''}<span aria-hidden="true">▾</span></button>
   {#if open}
     <div class="list" role="menu" aria-label={title} style:top="{at.y}px" style:left={right ? undefined : `${at.x}px`} style:right={right ? `${at.x}px` : undefined}>
       {#each items as i (i.label)}

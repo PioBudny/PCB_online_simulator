@@ -382,6 +382,7 @@
         { label: tr('Export SPICE netlist (.cir)'), action: () => files.exportSpice() },
         { label: tr('Files for production (Gerber, drill, pos)…'), action: () => (fabOpen = true), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length },
         { label: tr('Look at Gerber files…'), action: () => (gerberOpen = true) },
+        { label: tr('Export a KiCad project (.zip)'), action: () => files.exportKicad(), disabled: !doc.pcb.parts.length && !doc.sch.parts.length && !doc.pcb.pcb!.tracks.length },
         { label: tr('Bill of materials…'), action: () => (bomOpen = true) },
         { label: files.copied ? tr('Link copied!') : tr('Copy link to this project'), action: () => files.copyLink() },
       ],
@@ -448,6 +449,7 @@
     { label: tr('Output') },
     { label: tr('Files for production (Gerber, drill, pos)…'), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length, action: () => (fabOpen = true) },
     { label: tr('Look at Gerber files…'), action: () => (gerberOpen = true) },
+    { label: tr('Export a KiCad project (.zip)'), disabled: !doc.pcb.parts.length && !doc.sch.parts.length && !doc.pcb.pcb!.tracks.length, action: () => files.exportKicad() },
     { label: tr('Bill of materials…'), action: () => (bomOpen = true) },
     { label: tr('Version history…'), action: () => (files.saveNow(), (historyOpen = true)) },
   ]);

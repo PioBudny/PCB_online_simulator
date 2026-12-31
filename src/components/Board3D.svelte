@@ -137,7 +137,7 @@
   const solid = $derived(tool.parts === 'outline' ? 0 : tool.parts === 'faded' || drawing ? 0.3 : 1);
   /** Something of the picture shows, so what stands in front of the board must hide it. */
   const plateOn = $derived(settings.look3d === 'layers' || solid < 1 || tool.tool !== 'select' || !!tool.drag || tool.group.length > 0 || !!selected?.match(/^([tzsc]:|board$)/)
-    || settings.showPinLabels || settings.showPinsOnly || settings.showLoad || settings.showWireCurrent || settings.showTemp || settings.showDrop || settings.showField || settings.showEmc || settings.showVoltage
+    || settings.showPinLabels || settings.showPinsOnly || settings.showLoad || settings.showWireCurrent || settings.showTemp || settings.showDrop || settings.showDensity || settings.showField || settings.showEmc || settings.showVoltage
     || (settings.showMissing && airwires(plain).length > 0) || (settings.showRules && drc(plain).length > 0));
   $effect(() => scene?.showPlate(plateOn, solid));
   // The picture is there a moment after the scene, and its size changes with the board.

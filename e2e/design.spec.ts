@@ -1,4 +1,5 @@
 // Designing a board: texts, outline and openings, changed pads, net classes, files for production, the schematic carried over.
+import { readFileSync } from 'fs';
 import { test, expect, type Page } from '@playwright/test';
 import { at, clickAt, clickPad, inspector, menu, middle, openDoc, part, tracks, vias } from './helpers';
 
@@ -44,6 +45,13 @@ test('files for production are listed and downloaded as one ZIP', async ({ page 
   await expect(page.locator('[data-fab]')).toHaveCount(13);
   const [d] = await Promise.all([page.waitForEvent('download'), page.locator('[data-fab-all]').click()]);
   expect(d.suggestedFilename()).toMatch(/-gerber\.zip$/);
+});
+
+test('the project is downloaded for KiCad as one ZIP', async ({ page }) => {
+  await board(page, { nets: [] });
+  const [d] = await Promise.all([page.waitForEvent('download'), menu(page, 'File', 'Export a KiCad project')]);
+  expect(d.suggestedFilename()).toMatch(/-kicad\.zip$/);
+  expect(readFileSync(await d.path()).toString('latin1')).toContain('.kicad_pcb');
 });
 
 test('the schematic is compared with the board and carried over', async ({ page }) => {
@@ -131,6 +139,11 @@ test('maps of temperature and of the voltage lost along a net', async ({ page })
   await expect(page.locator('[data-drop]')).toHaveText(/µV|mV/);
   await page.locator('[data-drop-net]').selectOption({ label: 'VCC' });
   await expect(page.locator('[data-drop]')).toHaveText(/µV|mV/);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-drop-net]').blur();
+  await page.keyboard.press('y');
+  await expect(page.locator('[data-map="density"] line').first()).toBeAttached();
+  await expect(page.locator('[data-density]')).toHaveText(/^[\d.]+ A\/mm²$/);
 });
 
 test('ground vias along the edge, guard tracks beside a track, hints against interference', async ({ page }) => {

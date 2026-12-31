@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The scales of the temperature map, the voltage-drop map and the field, with what they are set to.
+  // The scales of the temperature map, the voltage-drop map, the current density and the field, with what they are set to.
   import { tr } from '../lib/i18n';
   import type { Circuit } from '../lib/circuit';
   import { si } from '../lib/parts/format';
@@ -32,6 +32,14 @@
         <span>0 V</span><i style:background={MAP_GRADIENT}></i><span data-drop={maps.drop.max}>{si(maps.drop.max, 'V')}</span>
         <span class="more">{tr`measured from ${maps.drop.from}`}</span>
       {:else}<span class="more">{tr('No current flows in its copper.')}</span>{/if}
+    </div>
+  {/if}
+  {#if settings.showDensity}
+    {@const d = maps.density}
+    <div class="legend" role="group" aria-label={tr('Current density')} title={tr('Amperes for each square millimeter of the copper’s cross-section. Tracks on the outside of a board usually carry 40 to 100 A/mm² before they get 10 °C warmer; wide ones less than narrow ones.')}>
+      <b>{tr('Current density')}</b>
+      {#if d}<span>0</span><i style:background={MAP_GRADIENT}></i><span data-density={d.max}>{+d.max.toPrecision(2)} A/mm²</span>
+      {:else}<span class="more">{tr('No current flows in the copper.')}</span>{/if}
     </div>
   {/if}
   {#if settings.showField}

@@ -262,12 +262,12 @@ test('a new empty board while current flows in the old one: no errors', async ({
 test('the tool bar: kinds of a tool, panels, nets that light up, parts lined up', async ({ page }) => {
   await openDoc(page, { parts: [0, 1, 2].map((k) => ({ id: `R${k + 1}`, type: 'resistor', fp: '0805', x: 5 + 5 * k, y: 4 + 2 * k, rot: 0, p: { resistance: 330 } })),
     pcb: { w: 26, h: 15, layers: 2, tracks: [{ id: 'k1', layer: 'F', w: 0.2, a: { x: 5, y: 4 }, b: { x: 5, y: 9 } }], vias: [], zones: [], nets: [{ id: 'n1', name: 'OUT', pins: ['R1.a', 'R2.a'] }], rules: { track: 0.25, power: 0.5, min: 0.15, clear: 0.15, via: 0.6, drill: 0.3, ring: 0.13, edge: 0.3, holes: 0.25, hole: 0.2, silk: 0, parts: 0 } } } as never);
-  await page.locator('[data-drop="shape"]').click();
+  await page.locator('[data-menu="shape"]').click();
   await page.locator('[data-pick="slot"]').click();
   await expect(page.locator('[data-shape]')).toHaveValue('slot');
   await page.keyboard.press('Escape');
   // The panel of nets and parts.
-  await page.locator('[data-drop="panels"]').click();
+  await page.locator('[data-menu="panels"]').click();
   await page.locator('[data-pick="nav"]').click();
   const nav = page.getByRole('complementary', { name: 'Nets and parts' });
   await nav.locator('[data-net="OUT"]').click();
@@ -276,9 +276,9 @@ test('the tool bar: kinds of a tool, panels, nets that light up, parts lined up'
   await nav.locator('[data-nav-part="R2"]').click();
   await expect(page.locator('[data-part="R2"].selected')).toBeAttached();
   // Lined up by the upper edges, then with the same gaps.
-  await page.locator('[data-drop="select"]').click();
+  await page.locator('[data-menu="select"]').click();
   await page.locator('[data-pick="all"]').click();
-  await page.locator('[data-drop="select"]').click();
+  await page.locator('[data-menu="select"]').click();
   await page.locator('[data-pick="top"]').click();
   const ys = () => page.evaluate(() => [...document.querySelectorAll('[data-part^="R"] .court')].map((n) => Math.round(n.getBoundingClientRect().y)));
   await expect.poll(async () => new Set(await ys()).size).toBe(1);

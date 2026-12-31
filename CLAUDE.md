@@ -46,6 +46,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Gerber, drill, pos, parts list | `lib/pcb/fab.ts`, `lib/zip.ts`, `components/FabDialog.svelte` | `pcb/fab`, e2e `design` |
 | Gerber and drill files read back, the viewer | `lib/pcb/gerber.ts`, `lib/zip.ts`, `components/GerberDialog.svelte` | `pcb/gerber`, e2e `design` |
 | Import of KiCad and Altium boards | `lib/boards/` (`kicad.ts`, `altium.ts` + `cfb.ts` → `raw.ts`, `match.ts`), `components/ImportDialog.svelte` | `boards/boards`, e2e `import` |
+| Export to KiCad (board, rules, schematic) | `lib/boards/kicad-out.ts`, `kicad-sch.ts`, `kicad-list.ts`, `lib/schematic/shapes.ts` (`KICAD_OUT=<folder>` keeps the test's files) | `boards/kicad-out`, e2e `design` |
 | 2D board / 3D board (tools and overlays in 3D: the 2D board's SVG laid on the 3D board, `lib/plate.ts`) | `components/Board.svelte`, `BoardTools.svelte` / `components/Board3D.svelte` + `lib/scene3d.ts`, `lib/pcb/paint.ts` (the made board), `lib/wires3d.ts` | e2e `board`, `view3d` |
 | Schematic | `lib/schematic/*`, `components/Schematic.svelte` | `schematic/*`, e2e `schematic` |
 | Ready circuits (Circuits menu) | `lib/examples.ts`; made by `scripts/examples/make.test.ts` from `circuits.json` | `examples` |

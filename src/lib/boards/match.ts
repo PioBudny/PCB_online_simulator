@@ -55,7 +55,7 @@ export function partNumber(value: string): { type: string; model: string }[] {
 
 const MARKS: Record<string, string[]> = { a: ['a', 'pos'], k: ['k', 'neg'], '+': ['pos', 'a'], '-': ['neg', 'k'], c: ['c'], b: ['b'], e: ['e'], g: ['g'], d: ['d'], s: ['s'] };
 /** The number each pad of a case here has on a data sheet (and in other programs' libraries). */
-function numbered(def: PartDef, f: Footprint): string[] {
+export function numbered(def: PartDef, f: Footprint): string[] {
   const pins = [...new Set(f.pads.map((p) => p.pin))];
   if (def.pins.every((p, k) => p.id === String(k + 1))) return f.pads.map((p) => p.pin);
   if (f.id === 'DPAK') return ['1', '3', '2'];
