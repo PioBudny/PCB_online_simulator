@@ -36,6 +36,8 @@ export const TOOLS: { id: ToolName; name: string; key: string; hint: string }[] 
   { id: 'connect', name: 'Connection', key: 'N', hint: 'Say which pins belong together: a thin line shows what is still to be laid' },
   { id: 'measure', name: 'Measure', key: 'M', hint: 'Measure a distance' },
 ];
+/** Ways to put parts in line. */
+export const ALIGN = [['left', 'Left edges'], ['x', 'Middles, across'], ['right', 'Right edges'], ['top', 'Top edges'], ['y', 'Middles, down'], ['bottom', 'Bottom edges'], ['row', 'Same gaps, across'], ['column', 'Same gaps, down']] as const;
 /** What a track being drawn does about copper in its way. */
 export const ROUTE_MODES = [['push', 'Push others aside'], ['around', 'Walk around'], ['mark', 'Mark what is in the way']] as const;
 /** Distances and sizes for grids of vias (mm). */
@@ -94,6 +96,8 @@ export class BoardTool {
   hidden = $state<Partial<Record<Layer, boolean>>>({});
   /** How parts are drawn: as they look, see-through, or only their outlines. */
   parts = $state<'solid' | 'faded' | 'outline'>('solid');
+  /** A net (its piece of copper) that stays lit: picked in the panel of nets. */
+  lit = $state<string | null>(null);
   /** The board seen from below. */
   flipped = $state(false);
   diagonal = $state(true);
@@ -789,6 +793,37 @@ export class BoardTool {
     this.host.circuit().pcb = b;
   }
 
+  /** Puts the selected parts in line with each other by their outlines, or spreads them evenly between the outer two. */
+  align(how: 'left' | 'right' | 'top' | 'bottom' | 'x' | 'y' | 'row' | 'column') {
+    const base = this.host.plain(), sel = base.parts.filter((p) => this.group.includes(p.id) && !offBoard(p.type)).map((p) => ({ p, a: area(p) }));
+    const row = how === 'row', spread = row || how === 'column';
+    if (sel.length < (spread ? 3 : 2)) return this.host.tell(spread ? tr('Select three parts or more: with Shift and a drag, or Shift+click.') : tr('Select two parts or more: with Shift and a drag, or Shift+click.'), true);
+    const min = (k: 'x0' | 'y0') => Math.min(...sel.map((s) => s.a[k])), max = (k: 'x1' | 'y1') => Math.max(...sel.map((s) => s.a[k]));
+    const mid = (s: (typeof sel)[number], across: boolean) => (across ? (s.a.x0 + s.a.x1) / 2 : (s.a.y0 + s.a.y1) / 2);
+    const to = new Map<string, Pt>();
+    if (spread) {
+      sel.sort((s, t) => mid(s, row) - mid(t, row));
+      // The same gap between all the outlines; when they do not fit, the same distance between their middles.
+      const size = (s: (typeof sel)[number]) => (row ? s.a.x1 - s.a.x0 : s.a.y1 - s.a.y0), n = sel.length - 1;
+      const first = sel[0], last = sel[n], gap = ((row ? last.a.x1 - first.a.x0 : last.a.y1 - first.a.y0) - sel.reduce((l, s) => l + size(s), 0)) / n;
+      let at = row ? first.a.x0 : first.a.y0;
+      sel.forEach((s, k) => {
+        const d = gap > 0 ? at - (row ? s.a.x0 : s.a.y0) : mid(first, row) + ((mid(last, row) - mid(first, row)) * k) / n - mid(s, row);
+        at += size(s) + gap;
+        to.set(s.p.id, { x: row ? d : 0, y: row ? 0 : d });
+      });
+    } else for (const s of sel) to.set(s.p.id, {
+      x: how === 'left' ? min('x0') - s.a.x0 : how === 'right' ? max('x1') - s.a.x1 : how === 'x' ? (min('x0') + max('x1')) / 2 - mid(s, true) : 0,
+      y: how === 'top' ? min('y0') - s.a.y0 : how === 'bottom' ? max('y1') - s.a.y1 : how === 'y' ? (min('y0') + max('y1')) / 2 - mid(s, false) : 0,
+    });
+    const parts = base.parts.map((p) => { const d = to.get(p.id); return d ? { ...p, x: snap(p.x + d.x), y: snap(p.y + d.y) } : p; });
+    const after = { ...base, parts };
+    if (parts.some((p) => to.has(p.id) && collides(after, p))) return this.host.tell(tr('They would lie on each other: move them apart first.'), true);
+    const now = this.moved(base, parts, this.tiesFor(base, new Set(to.keys())), true), c = this.host.circuit();
+    this.host.snapshot();
+    for (const inst of c.parts) { const q = parts.find((x) => x.id === inst.id)!; (inst.x = q.x), (inst.y = q.y); }
+    this.keep(now.pcb!);
+  }
   /** Turns, mirrors to the other side or otherwise changes a part; its tracks follow. False when it would not fit. */
   change(id: string, change: Partial<PartInst>, force = false): boolean {
     const base = this.host.plain(), inst = base.parts.find((p) => p.id === id);
@@ -879,6 +914,9 @@ export class BoardTool {
     this.host.select(null);
   }
   /** The whole net of a track gets selected (its tracks and vias). */
+  selectAll() {
+    this.box({ x: -1e3, y: -1e3 }, { x: 1e3, y: 1e3 });
+  }
   selectNet(id: string) {
     const cu = copperOf(this.bare), node = cu.node.get(id);
     if (node) this.group = cu.members.get(node)!.filter((x) => x.kind !== 'pad').map((x) => `t:${x.ref}`);

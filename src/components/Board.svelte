@@ -162,7 +162,7 @@
   /** Nets of the circuit, recomputed only when the circuit changes. */
   const nets = $derived(circuitNets(plain));
   /** The net that is lit: the hovered one, or that of the track being drawn. */
-  const litKey = $derived(tool.routing?.from.node ?? (settings.highlight === 'net' ? hoverKey : null));
+  const litKey = $derived(tool.routing?.from.node ?? (settings.highlight === 'net' ? hoverKey : null) ?? tool.lit);
   const net = $derived(litKey === null || litKey === undefined ? null : netMembers(nets, netOf(nets, litKey)));
   const lit = (node: string | undefined) => !!net && !!node && net.nodes.has(node);
   /** Pads of the declared net of the track being drawn: where it can go. */
@@ -247,7 +247,7 @@
   }
   /** Centers the view on a part, wire, track or a place (problems list), keeping the zoom. */
   export function focus(id: string, at?: Pt) {
-    const inst = plain.parts.find((p) => p.id === id), w = plain.wires.find((w) => w.id === id), it = copperOf(plain).items.find((x) => `t:${x.ref}` === id);
+    const inst = plain.parts.find((p) => p.id === id), w = plain.wires.find((w) => w.id === id), it = copperOf(plain).items.find((x) => `t:${x.ref}` === id || `n:${x.ref}` === id);
     const pts = at ? [at] : inst ? pinPositions(inst) : w ? [w.a, w.b] : it ? it.pts : [];
     if (!pts.length) return;
     const [x, y] = [(Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2, (Math.min(...pts.map((p) => p.y)) + Math.max(...pts.map((p) => p.y))) / 2];
@@ -264,7 +264,7 @@
   export const sheet = () => svg;
   export const openMenu = (e: MouseEvent) => menu(e);
   export const leave = () => ((hover = null), (hoverKey = null));
-  $effect(() => plate?.lit(hoverKey));
+  $effect(() => plate?.lit(hoverKey ?? tool.lit));
 
   function toGrid(e: { clientX: number; clientY: number }): Pt {
     if (plate) { const p = plate.at(e); return p ? { x: p.x, y: p.y } : cursor; }

@@ -33,7 +33,9 @@
   import HistoryDialog from './components/HistoryDialog.svelte';
   import { open as openVersion } from './lib/versions';
   import { MAX_PANES, MAX_TRACES, defaultSpan, exists, newPane } from './lib/scopes';
-  import Overlays from './components/Overlays.svelte';
+  import TopBar from './components/TopBar.svelte';
+  import Navigator from './components/Navigator.svelte';
+  import type { DropItem } from './components/Drop.svelte';
   import { logicLevels, planLogic } from './lib/levels';
   import { PART } from './lib/parts';
   import { Sim, emptyResult, viewOf, type Result } from './lib/simulate';
@@ -427,6 +429,34 @@
     { label: tr('Help'), items: [{ label: tr('How to use…'), key: 'F1', action: () => (helpOpen = true) }] },
   ]);
 
+  /** What can be opened around the board (the Panels button). */
+  const boardWindow = (id: string, w: number) => () => onBoard(() => onedit(id, innerWidth / 2 - w, 110));
+  const panels: DropItem[] = $derived([
+    { label: tr('Beside the board') },
+    { label: tr('Nets and parts'), id: 'nav', on: settings.nav, action: () => (settings.nav = !settings.nav) },
+    { label: tr('Components'), id: 'panel', on: settings.panel, action: () => (settings.panel = !settings.panel) },
+    { label: tr('Layers'), id: 'layerBox', on: settings.layerBox, disabled: schematic, action: () => (settings.layerBox = !settings.layerBox) },
+    { label: tr('Design') },
+    { label: tr('Size, layers and design rules…'), action: boardWindow('board', 120) },
+    { label: tr('Constraints and DRC…'), id: 'rules', action: boardWindow('rules', 180) },
+    { label: tr('Layer stack and vias…'), action: () => ((stackTab = 'stack'), (stackOpen = true)) },
+    { label: tr('Track lengths…'), action: boardWindow('lengths', 120) },
+    { label: tr('Teardrops…'), action: boardWindow('tear', 120) },
+    { label: tr('Track impedance…'), action: () => (ohmsOpen = true) },
+    { label: tr('Interference (EMC)…'), action: () => onBoard(() => ((settings.showEmc = true), onedit('emc', innerWidth / 2 - 120, 110))) },
+    { label: tr('Schematic and board: compare, carry over…'), action: () => (syncOpen = true) },
+    { label: tr('Output') },
+    { label: tr('Files for production (Gerber, drill, pos)…'), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length, action: () => (fabOpen = true) },
+    { label: tr('Look at Gerber files…'), action: () => (gerberOpen = true) },
+    { label: tr('Bill of materials…'), action: () => (bomOpen = true) },
+    { label: tr('Version history…'), action: () => (files.saveNow(), (historyOpen = true)) },
+  ]);
+  /** Brings a part (it becomes the selected one) or a pin's net into view. */
+  function find(id: string) {
+    if (!id.startsWith('n:')) (selected = id), (tool.group = []);
+    tick().then(() => board?.focus?.(id));
+  }
+
   /** Puts a ready circuit in place of what is shown: the board or the schematic. The other one gets the same circuit
    *  only when nothing of the visitor's own is there: it is empty, or a ready circuit that was not changed. */
   async function openExample(name: string) {
@@ -455,7 +485,7 @@
     show: (v) => (settings.view = v),
     boardKey: (e) => tool.key(e),
     nextLook: () => tool.nextLook(),
-    selectAll: () => (schematic ? board?.key?.(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true })) : tool.box({ x: -1e3, y: -1e3 }, { x: 1e3, y: 1e3 })),
+    selectAll: () => (schematic ? board?.key?.(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true })) : tool.selectAll()),
     toggleOverlay: (k) => (settings[k] = !settings[k]),
     schematic: () => schematic,
     schematicKey: (e) => board?.key?.(e),
@@ -510,20 +540,10 @@
     <button class="sim" title={tr('Reset the simulation (time 0, capacitors empty)')} onclick={resetSim}>{tr('↺ Reset')}</button>
     <LangPicker bind:value={settings.lang} />
   </MenuBar>
+  <TopBar bind:settings bind:overlaysOpen {panels} />
   <main>
+    {#if settings.nav}<Navigator circuit={plain} {result} {selected} {schematic} {tool} {find} {onedit} close={() => (settings.nav = false)} />{/if}
     <div class="stage" role="presentation" ondragover={(e) => e.preventDefault()} ondrop={drop}>
-      <div class="views">
-        <div class="group" role="tablist" aria-label={tr('View')}>
-          <button role="tab" aria-selected={!schematic} class:on={!schematic} title={tr('The board (P switches)')} onclick={() => (settings.view = settings.layer)}>{tr('Board')}</button>
-          <button role="tab" aria-selected={schematic} class:on={schematic} title={tr('The schematic (P switches)')} onclick={() => (settings.view = 'sch')}>{tr('Schematic')}</button>
-        </div>
-        <div class="group layers" class:dim={schematic} role="group" aria-label={tr('Board view')}>
-          {#each [['2d', '2D'], ['3d', '3D']] as const as [v, label]}
-            <button aria-pressed={settings.layer === v} class:on={settings.layer === v} title={tr`Board in ${label} (V switches)`} onclick={() => (settings.view = v)}>{label}</button>
-          {/each}
-        </div>
-        <Overlays bind:settings bind:open={overlaysOpen} />
-      </div>
       {#if schematic}
         <Schematic bind:this={board} {circuit} {result} {settings} {levels} bind:selected {snapshot} {onedit} {messages} />
       {:else if settings.view === '3d'}
@@ -575,14 +595,6 @@
   .app { height: 100vh; display: flex; flex-direction: column; }
   main { flex: 1; min-height: 0; display: flex; }
   .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; }
-  .views { position: absolute; z-index: 2; top: 0.5rem; left: 0.6rem; display: flex; gap: 0.4rem; }
-  .group { display: flex; border: 1px solid var(--control-line); border-radius: 6px; overflow: hidden; background: var(--control); }
-  .views button { border: none; border-radius: 0; padding: 0.2rem 0.7rem; font-size: 0.8rem; background: none; }
-  .views button + button { border-left: 1px solid var(--control-line); }
-  .views button.on { background: var(--accent); color: #fff; }
-  .layers button { padding: 0.2rem 0.5rem; }
-  /* In the schematic the layer buttons show which board view V or P goes back to. */
-  .layers.dim button.on { background: var(--hover); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
   .failed { color: var(--error); font-size: 0.8rem; }
   .notice { font-size: 0.8rem; color: var(--muted); max-width: 40vw; min-width: 4rem; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .time { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 5.5rem; text-align: right; }

@@ -155,7 +155,7 @@ test('1, 2 and 3 show the schematic, the board and the board in 3D; Shift with a
   await expect(page.locator('canvas').first()).toBeVisible();
   await page.keyboard.press('2');
   await expect(page.locator('[data-board]')).toBeVisible();
-  const on = page.locator('.views').getByRole('button', { name: /Overlays/ });
+  const on = page.locator('.bar').getByRole('button', { name: /Overlays/ });
   const before = await on.textContent();
   await page.keyboard.press('Shift+Digit3');
   await expect(on).not.toHaveText(before!);

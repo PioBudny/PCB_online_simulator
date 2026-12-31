@@ -92,7 +92,10 @@
   /** The view as a PNG (File → Export). */
   export const exportPng = () => scene?.png();
   /** Turns the camera to a part or a wire (problems list). */
-  export const focus = (id: string, at?: Pt) => scene?.focus(id, at);
+  export const focus = (id: string, at?: Pt) => {
+    const it = id && !at ? copperOf(plain).items.find((x) => `t:${x.ref}` === id || `n:${x.ref}` === id) : undefined;
+    scene?.focus(id, at ?? it?.pts[0]);
+  };
   export const gridAt = (x: number, y: number): Pt | null => scene?.pick({ clientX: x, clientY: y }).point ?? null;
 
   onMount(() => {

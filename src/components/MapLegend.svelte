@@ -50,7 +50,7 @@
 </div>
 
 <style>
-  .legends { position: absolute; z-index: 1; top: 0.45rem; left: 22.5rem; display: grid; gap: 0.3rem; justify-items: start; max-width: calc(100% - 23rem); }
+  .legends { position: absolute; z-index: 1; top: 0.5rem; left: 0.6rem; display: grid; gap: 0.3rem; justify-items: start; max-width: calc(100% - 7.5rem); }
   .legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.2rem 0.5rem; padding: 0.2rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.76rem; font-variant-numeric: tabular-nums; }
   b { font-weight: 600; }
   i { width: 7rem; height: 0.6rem; border-radius: 3px; }
@@ -58,5 +58,4 @@
   input[type='checkbox'] { width: auto; }
   input { width: 3.4rem; font-size: 0.74rem; }
   select { font-size: 0.74rem; max-width: 8rem; }
-  @media (max-width: 900px) { .legends { top: 3rem; left: 3.4rem; max-width: calc(100% - 4rem); } }
 </style>

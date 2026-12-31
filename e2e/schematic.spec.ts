@@ -33,7 +33,7 @@ test('schematic view: draws the example, wires join and part symbols, the board 
   // A part added here is on the schematic only; the link keeps both circuits.
   await addPart(page, 'Resistor');
   await expect(sch.locator('[data-sym="R2"]')).toBeVisible();
-  await page.getByRole('tab', { name: 'Board', exact: true }).click();
+  await page.getByRole('tab', { name: '2D' }).click();
   await expect(page.locator('[data-part="R1"]')).toBeVisible();
   await expect(page.locator('[data-part="R2"]')).toHaveCount(0);
   await page.waitForTimeout(600);

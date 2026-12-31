@@ -250,7 +250,7 @@ test('a burnt LED is marked on the board and in the 3D view; the problems list s
   await expect(page.getByRole('list', { name: 'Problems' })).toContainText('Fix: Put a 470 Ω resistor in series with the LED');
   await page.getByRole('list', { name: 'Problems' }).getByRole('button', { name: /burnt out/ }).click();
   await expect(page.locator('[data-part="D1"]')).toHaveClass(/selected/);
-  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await page.getByRole('tab', { name: '3D' }).click();
   await expect(page.getByLabel('Board in 3D')).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => page.evaluate(() => (window as unknown as { scene3d: { burntBadges(): string[] } }).scene3d.burntBadges())).toEqual(['D1']);
 });
@@ -304,7 +304,7 @@ test('keys: V switches 2D/3D, P the schematic, Space pauses and runs the simulat
   await expect(board2d).toBeVisible();
   await page.keyboard.press('v');
   await expect(page.getByLabel('Board in 3D')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: '3D', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('tab', { name: '3D' })).toHaveAttribute('aria-selected', 'true');
   // From the schematic, V and P go back to the board as it was: 3D.
   await page.keyboard.press('p');
   await expect(sch).toBeVisible();

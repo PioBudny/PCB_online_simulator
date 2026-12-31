@@ -92,6 +92,7 @@
       <summary>{tr('Views: 2D, 3D and schematic')}</summary>
       <ul>
         <li>{@html tr('<b>V</b> or Alt+3 switches the board between 2D and 3D, <b>P</b> between the board and the schematic (or the buttons in the top left corner). Shift+F looks at the board from below.')}</li>
+        <li>{@html tr('<b>Tool bar:</b> the arrow beside a tool opens its kinds and what goes with it: ways past obstacles, grids of vias, shapes, layers of a text, lining parts up. <b>Panels</b> on the right opens the list of nets and parts, the layers, the components and the windows for rules, layer stack and production files. In the list a click finds a part or lights a net, a double click opens its window.')}</li>
         <li>{@html tr('<b>Zoom:</b> mouse wheel. <b>Pan:</b> drag the empty background or the middle mouse button. Shift and a drag select everything in a box.')}</li>
         <li>{@html tr('<b>3D:</b> drag with the right mouse button to orbit; a right click without dragging edits a part. A part turns see-through while you drag it, so the legs under it show.')}</li>
         <li>{@html tr('<b>Drawing in 3D:</b> every tool, layer and overlay of the 2D board works on the board in 3D too: tracks, vias, copper areas, texts, holes. While you draw, the parts are see-through. “By layers” colors the copper, “3D models” (Shift+Z) hides the parts, and turning the view under the board changes to its other side.')}</li>

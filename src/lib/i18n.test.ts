@@ -18,7 +18,7 @@ import { ARDUINO_EXAMPLES, NUCLEO_EXAMPLES, PICO_EXAMPLES } from './parts/mcu';
 import { FIDELITY } from './parts/models';
 import { GROUPS } from './parts/types';
 import { EXAMPLES } from './examples-list';
-import { ROUTE_MODES, SHAPES, TOOLS } from './pcb/tool.svelte';
+import { ALIGN, ROUTE_MODES, SHAPES, TOOLS } from './pcb/tool.svelte';
 import { BUILDS, FINISHES, KIND_NAMES, MASKS, MATERIALS } from './pcb/stack';
 import { TEAR_FIELDS } from './pcb/teardrop';
 import { readyVias } from './pcb/viatypes';
@@ -80,7 +80,7 @@ function tables(): Map<string, string> {
   add('overlays', ...OVERLAYS.flatMap((o) => [o.name, o.hint]));
   add('models', ...Object.values(FIDELITY).flatMap((f) => [f.label, f.tip]));
   add('layers', ...Object.values(LAYER_NAMES), ...PRESETS.map((p) => p.name), ...RULE_FIELDS.map((f) => f[1]), ...Object.values(CHECKS).map((k) => k[1]), ...Object.values(PRINT_NAMES), ...classesOf(emptyPcb(10, 10, 4)).slice(0, 3).map((c) => c.name));
-  add('tools', ...TOOLS.flatMap((t) => [t.name, t.hint]), ...ROUTE_MODES.map((m) => m[1]), ...SHAPES.map((m) => m[1]));
+  add('tools', ...TOOLS.flatMap((t) => [t.name, t.hint]), ...ROUTE_MODES.map((m) => m[1]), ...SHAPES.map((m) => m[1]), ...ALIGN.map((m) => m[1]), 'The schematic', 'The board from above, as it is drawn', 'The board as it will look; everything can be drawn there too');
   add('stack', ...MATERIALS.map((m) => m.name), ...BUILDS.map((b) => b.name), ...Object.values(MASKS).map((m) => m.name), ...Object.values(FINISHES).map((m) => m.name), ...Object.values(KIND_NAMES), ...readyVias(4).map((v) => v.name));
   add('gerber', 'A tool that is not defined is used.', 'A command that is not known is left out.', 'Blocks (AB) are not drawn.', 'Bent slots are drawn straight.');
   add('teardrops', ...TEAR_FIELDS.map((f) => f[1]));

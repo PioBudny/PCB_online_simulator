@@ -1,0 +1,41 @@
+<script lang="ts" module>
+  /** Puts a node of a view (its tools) into the bar above the stage. */
+  export function inBar(node: HTMLElement) {
+    document.getElementById('bar-tools')?.append(node);
+    return { destroy: () => node.remove() };
+  }
+</script>
+
+<script lang="ts">
+  // The tool bar under the menus, as in Altium: the three views, the tools of the view that is shown (put here by the view
+  // itself, see `inBar`), the overlays, and on the right the panels that can be opened.
+  import { tr } from '../lib/i18n';
+  import type { Settings } from '../lib/settings';
+  import Drop, { type DropItem } from './Drop.svelte';
+  import Overlays from './Overlays.svelte';
+
+  let { settings = $bindable(), overlaysOpen = $bindable(), panels }: { settings: Settings; overlaysOpen: boolean; panels: DropItem[] } = $props();
+  const VIEWS = [['sch', 'Schematic', '1'], ['2d', '2D', '2'], ['3d', '3D', '3']] as const;
+  const TIPS = { sch: 'The schematic', '2d': 'The board from above, as it is drawn', '3d': 'The board as it will look; everything can be drawn there too' };
+</script>
+
+<div class="bar">
+  <div class="views" role="tablist" aria-label={tr('View')}>
+    {#each VIEWS as [v, name, key] (v)}
+      <button role="tab" aria-selected={settings.view === v} class:on={settings.view === v} title="{tr(TIPS[v])} ({key})" onclick={() => (settings.view = v)}>{tr(name)}</button>
+    {/each}
+  </div>
+  <div class="tools" id="bar-tools"></div>
+  <Overlays bind:settings bind:open={overlaysOpen} />
+  <Drop id="panels" title={tr('Panels: what is shown around the board, and its windows')} label={tr('Panels')} right items={panels} />
+</div>
+
+<style>
+  .bar { position: relative; z-index: 12; display: flex; align-items: center; gap: 0.5rem; min-height: 2.3rem; padding: 0.15rem 0.5rem; background: var(--bar); border-bottom: 1px solid var(--line); }
+  .views { flex: none; display: flex; border: 1px solid var(--control-line); border-radius: 6px; overflow: hidden; background: var(--control); }
+  .views button { border: none; border-radius: 0; padding: 0.2rem 0.65rem; font-size: 0.8rem; background: none; }
+  .views button + button { border-left: 1px solid var(--control-line); }
+  .views button:hover { background: var(--hover); }
+  .views button.on { background: var(--accent); color: #fff; }
+  .tools { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; }
+</style>

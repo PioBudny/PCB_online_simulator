@@ -1,11 +1,13 @@
 <script lang="ts">
-  // Around the board, in 2D and in 3D: the drawing tools on the left, what the one in the hand is set to below, and the layers in the
+  // Around the board, in 2D and in 3D: the drawing tools (in the bar above), what the one in the hand is set to below, and the layers in the
   // bottom right corner.
   import { tr } from '../lib/i18n';
   import type { Settings } from '../lib/settings';
   import { layerName } from '../lib/pcb/layers';
   import { LAYER_COLORS, TEXT_LAYERS, toMm } from '../lib/pcb/types';
-  import { GRIDS, ROUTE_MODES, SHAPES, STEPS, TOOLS, VIAS, WIDTHS, type BoardTool, type ToolName } from '../lib/pcb/tool.svelte';
+  import { ALIGN, GRIDS, ROUTE_MODES, SHAPES, STEPS, TOOLS, VIAS, WIDTHS, type BoardTool, type ToolName } from '../lib/pcb/tool.svelte';
+  import Drop, { type DropItem } from './Drop.svelte';
+  import { inBar } from './TopBar.svelte';
   import { airwires } from '../lib/pcb/ratsnest';
   import type { Circuit } from '../lib/circuit';
 
@@ -29,6 +31,33 @@
     connect: '<path d="M5 15L15 5" stroke-dasharray="2.4 2"/><circle cx="4" cy="16" r="1.8"/><circle cx="16" cy="4" r="1.8"/>',
     measure: '<path d="M2.5 13.5l11-11 4 4-11 11z"/><path d="M6 10l1.6 1.6M8.6 7.4l1.6 1.6M11.2 4.8l1.6 1.6" />',
   };
+  /** What the arrow beside a tool offers: its kinds, and what else is done with such things. */
+  const more: Partial<Record<ToolName, DropItem[]>> = $derived({
+    select: [
+      { label: tr('Select everything'), key: 'Ctrl+A', id: 'all', action: () => (tool.pick('select'), tool.selectAll()) },
+      { label: tr('Line up the selected parts') },
+      ...ALIGN.map(([how, name]) => ({ label: tr(name), id: how, disabled: tool.group.length < 2, action: () => tool.align(how) })),
+    ],
+    route: [
+      { label: tr('Obstacles'), key: 'Shift+R' },
+      ...ROUTE_MODES.map(([v, name]) => ({ label: tr(name), id: v, on: settings.routeMode === v, action: () => ((settings.routeMode = v), tool.tool !== 'route' && tool.pick('route')) })),
+      { label: tr('All tracks') },
+      { label: tr('Lay all tracks (autorouter)'), id: 'auto', disabled: !!tool.auto, action: () => tool.autorun() },
+      { label: tr('Take all tracks off'), id: 'unroute', disabled: !pcb.tracks.length, action: () => tool.unroute() },
+    ],
+    tune: [{ label: tr('Track lengths…'), action: () => tool.openWindow('lengths') }, { label: tr('Teardrops…'), action: () => tool.openWindow('tear') }],
+    via: [
+      { label: tr('One via'), id: 'one', on: tool.tool === 'via' && tool.viaMode === 'one', action: () => (tool.pick('via'), (tool.viaMode = 'one')) },
+      { label: tr('Grid of vias'), id: 'grid', on: tool.tool === 'via' && tool.viaMode === 'grid', action: () => (tool.pick('via'), (tool.viaMode = 'grid')) },
+      { label: tr('Kind') },
+      { label: tr('as the net'), on: !tool.viaType, action: () => (tool.viaType = '') },
+      ...(pcb.viaTypes ?? []).map((t) => ({ label: t.name, on: tool.viaType === t.id, action: () => (tool.viaType = t.id) })),
+      { label: tr('Kinds of vias…'), action: () => tool.openWindow('vias') },
+    ],
+    zone: [{ label: tr('Draw its corners'), action: () => tool.pick('zone') }, { label: tr('Fill the whole board'), id: 'whole', action: () => tool.addZone() }],
+    text: TEXT_LAYERS(pcb).map((l) => ({ label: layerName(pcb, l), on: tool.tool === 'text' && tool.textLayer === l, action: () => (tool.pick('text'), (tool.textLayer = l)) })),
+    shape: SHAPES.map(([v, name]) => ({ label: tr(name), id: v, on: tool.tool === 'shape' && tool.shape === v, action: () => (tool.pick('shape'), (tool.shape = v), (tool.corners = [])) })),
+  });
 </script>
 
 {#snippet viaKinds()}
@@ -40,13 +69,15 @@
     </select></label>
 {/snippet}
 
-<div class="tools" role="toolbar" aria-orientation="vertical" aria-label={tr('Drawing tools')}>
+<div class="tools" role="toolbar" aria-label={tr('Drawing tools')} use:inBar>
   {#each TOOLS as t (t.id)}
-    <button class:on={tool.tool === t.id} aria-pressed={tool.tool === t.id} aria-label={tr(t.name)} title="{tr(t.name)} ({t.key}) · {tr(t.hint)}" data-tool={t.id} onclick={() => tool.pick(t.id)}>
-      <svg viewBox="0 0 20 20" aria-hidden="true">{@html ICONS[t.id]}</svg>
-    </button>
+    <div class="tool" class:on={tool.tool === t.id}>
+      <button class:on={tool.tool === t.id} aria-pressed={tool.tool === t.id} aria-label={tr(t.name)} title="{tr(t.name)} ({t.key}) · {tr(t.hint)}" data-tool={t.id} onclick={() => tool.pick(t.id)}>
+        <svg viewBox="0 0 20 20" aria-hidden="true">{@html ICONS[t.id]}</svg>
+      </button>
+      {#if more[t.id]}<Drop id={t.id} title={tr`More: ${tr(t.name)}`} items={more[t.id]!} />{/if}
+    </div>
   {/each}
-  <hr />
   <button aria-label={tr('Lay all tracks')} title={tr('Lays all connections that are missing by itself (autorouter)')} data-tool="auto" class:on={!!tool.auto} onclick={() => (tool.auto ? tool.cancel() : tool.autorun())}>
     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16h4l3-5h3" /><path d="M14 3l1 2.6 2.6 1-2.6 1L14 10.2 13 7.6l-2.6-1 2.6-1z" fill="currentColor" stroke="none" /></svg>
   </button>
@@ -145,11 +176,12 @@
 
 <div class="layers" role="group" aria-label={tr('Layers')}>
   <div class="head">
-    <b>{tr('Layers')}</b>
+    <button class="fold" aria-expanded={settings.layerBox} title={settings.layerBox ? tr('Fold away') : tr('Unfold')} onclick={() => (settings.layerBox = !settings.layerBox)}>{settings.layerBox ? '▾' : '▸'} {tr('Layers')}</button>
     <select aria-label={tr('Look')} title={tr('Copper in the colors of its layers, or as the finished board looks')} value={flat ? settings.look : settings.look3d} onchange={(e) => { const v = e.currentTarget.value as Settings['look']; if (flat) settings.look = v; else settings.look3d = v; }}>
       <option value="layers">{tr('By layers')}</option><option value="real">{tr('Finished board')}</option>
     </select>
   </div>
+  {#if settings.layerBox}
   {#each tool.layers as l (l)}
     <div class="row" class:active={tool.active === l}>
       <button class="eye" class:off={tool.hidden[l]} aria-pressed={!tool.hidden[l]} aria-label={tr`Show ${layerName(pcb, l)}`} title={tool.hidden[l] ? tr('Show') : tr('Hide')} onclick={() => (tool.hidden[l] = !tool.hidden[l])}>{tool.hidden[l] ? '○' : '●'}</button>
@@ -167,15 +199,17 @@
     <button aria-pressed={tool.flipped} class:on={tool.flipped} title={tr('Look at the board from below (Shift+F)')} onclick={() => tool.turnOver()}>{tr('From below')}</button>
     <button title={tr('Size, number of layers and design rules')} onclick={(e) => onedit('board', e.clientX - 260, e.clientY - 420)}>{tr('Board…')}</button>
   </div>
+  {/if}
 </div>
 
 <style>
-  .tools { position: absolute; z-index: 2; left: 0.6rem; top: 3rem; display: grid; gap: 1px; padding: 2px; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); }
-  .tools button { width: 2rem; height: 2rem; padding: 0.25rem; border: none; border-radius: 5px; background: none; }
-  .tools button:hover { background: var(--hover); }
-  .tools button.on { background: var(--accent); color: #fff; }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; }
+  .tool { display: flex; border-radius: 5px; }
+  .tool.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .tools button[data-tool] { width: 1.85rem; height: 1.85rem; padding: 0.22rem; border: none; border-radius: 5px; background: none; }
+  .tools button[data-tool]:hover { background: var(--hover); }
+  .tools button[data-tool].on { background: var(--accent); color: #fff; }
   .tools svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  hr { width: 80%; margin: 1px auto; border: none; border-top: 1px solid var(--control-line); }
   .status { position: absolute; z-index: 2; left: 0.6rem; bottom: 0.5rem; max-width: calc(100% - 15.5rem); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.25rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
   .status label { display: flex; align-items: center; gap: 0.3rem; color: var(--muted); }
   select { font-size: 0.76rem; padding: 0.05rem 0.2rem; }
@@ -186,6 +220,7 @@
   progress { width: 7rem; }
   .layers { position: absolute; z-index: 2; right: 0.6rem; bottom: 0.5rem; width: 12rem; display: grid; gap: 0.15rem; padding: 0.4rem 0.5rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; margin-bottom: 0.15rem; }
+  .fold { border: none; background: none; padding: 0; font-size: 0.8rem; font-weight: 700; }
   .row { display: flex; align-items: center; border-radius: 4px; }
   .row.active { background: color-mix(in srgb, var(--accent) 20%, transparent); }
   .row button { border: none; background: none; font-size: 0.78rem; padding: 0.12rem 0.25rem; }

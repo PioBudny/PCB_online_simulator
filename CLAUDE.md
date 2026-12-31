@@ -69,7 +69,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Moving, snapping and tabs of pop-up windows; the flag picker | `lib/windows.ts`, `components/LangPicker.svelte` | e2e `windows`, `language` |
 | Files, version history, link, settings, BOM, search | `lib/files.ts`, `lib/versions.ts`, `lib/share.ts`, `lib/settings.ts`, `lib/bom.ts`, `lib/catalog.ts` | same names, e2e `bom`, `catalog`, `import`, `history` |
 | Language (6 of them) | `lib/i18n.ts` (`tr`), `lib/lang/*.ts` (texts: search, don't read), `lib/parts/names.ts` | `i18n`, e2e `language` |
-| Menus and app wiring | `App.svelte`, `components/MenuBar.svelte` | e2e `app.spec.ts` |
+| Menus, tool bar with drop-downs, panel of nets and parts, app wiring | `App.svelte`, `components/MenuBar.svelte`, `TopBar.svelte`, `Drop.svelte`, `Navigator.svelte` | e2e `app.spec.ts`, `board` |
 
 Unit tests sit next to the code: `src/lib/<name>.test.ts`. End-to-end helpers: `e2e/helpers.ts`.
 

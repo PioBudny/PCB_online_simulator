@@ -14,6 +14,7 @@
   import { schNets } from '../lib/schematic/netlist';
   import type { Place, Schematic } from '../lib/schematic/types';
   import Tip from './Tip.svelte';
+  import { inBar } from './TopBar.svelte';
   import { picture } from '../lib/image';
   import type { Settings } from '../lib/settings';
   import { LEVEL_NAMES, type Levels } from '../lib/levels';
@@ -574,7 +575,7 @@
     {/if}
   </svg>
 
-  <div class="tools" role="toolbar" aria-label={tr('Schematic tools')}>
+  <div class="tools" role="toolbar" aria-label={tr('Schematic tools')} use:inBar>
     <button onclick={() => addSymbol('gnd')} title={tr('Add a ground symbol (all grounds are one net)')}>{tr('⏚ Ground')}</button>
     <button onclick={() => addSymbol('vcc')} title={tr('Add a supply label (labels with the same name are one net; right-click to rename)')}>{tr('↑ Label')}</button>
     <button onclick={tidy} title={tr('Place the symbols again so that the drawing is easy to read')}>{tr('Tidy up')}</button>
@@ -646,7 +647,7 @@
   .pin:hover, .pin.start { stroke: #3c3; fill: #3c33; r: 0.32; }
   .center { font-size: 0.75px; font-weight: 600; text-anchor: middle; fill: var(--ink); pointer-events: none; }
   .caption { font-size: 0.7px; fill: var(--muted); pointer-events: none; }
-  .tools { position: absolute; top: 0.5rem; right: 0.6rem; display: flex; gap: 0.35rem; }
+  .tools { display: flex; gap: 0.35rem; }
   .tools button { font-size: 0.8rem; padding: 0.2rem 0.55rem; }
   .hint { position: absolute; left: 0.7rem; bottom: 0.4rem; margin: 0; font-size: 0.78rem; color: var(--muted); pointer-events: none; }
   .error { color: var(--error); }
