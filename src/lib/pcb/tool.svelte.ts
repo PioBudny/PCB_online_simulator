@@ -127,6 +127,11 @@ export class BoardTool {
     if (this.hidden[l]) this.hidden[l] = false;
     this.replan();
   }
+  /** Looks at the board from the other side; the copper there becomes the active layer. */
+  turnOver() {
+    this.flipped = !this.flipped;
+    if (!this.routing) this.layer = this.flipped ? 'B' : 'F';
+  }
   /** The next layer down (1) or up (−1). While a track is drawn: through a via. */
   step(by: number) {
     const l = this.layers, i = l.indexOf(this.active);
@@ -549,7 +554,7 @@ export class BoardTool {
     else if (this.routing && k === 'enter') this.finishRoute(this.mouse.item);
     else if (k === 'w') this.nextWidth(e.shiftKey ? -1 : 1);
     else if (k === 'r' && e.shiftKey) { const s = this.host.settings(), all = ['push', 'around', 'mark'] as const; s.routeMode = all[(all.indexOf(s.routeMode) + 1) % 3]; this.replan(); }
-    else if (k === 'f' && e.shiftKey) this.flipped = !this.flipped;
+    else if (k === 'f' && e.shiftKey) this.turnOver();
     else if (k === 'f' && sel) this.flip(sel);
     else if (k === 'g') { const s = this.host.settings(), n = GRIDS.length; s.grid = GRIDS[(GRIDS.indexOf(s.grid) + (e.shiftKey ? n - 1 : 1)) % n]; }
     else if (!e.shiftKey && TOOL_KEYS[k]) this.pick(TOOL_KEYS[k]);

@@ -381,7 +381,7 @@
         { label: tr('Lay all tracks (autorouter)'), action: () => onBoard(() => tool.autorun()), disabled: !!tool.auto },
         { label: tr('Take all tracks off'), action: () => onBoard(() => tool.unroute()), disabled: !doc.pcb.pcb!.tracks.length },
         { label: tr('Copper area over the whole board'), action: () => onBoard(() => tool.addZone()) },
-        { label: tool.flipped ? tr('Look from above') : tr('Look from below'), key: 'Shift+F', action: () => onBoard(() => (tool.flipped = !tool.flipped)) },
+        { label: tool.flipped ? tr('Look from above') : tr('Look from below'), key: 'Shift+F', action: () => onBoard(() => tool.turnOver()) },
         { label: tr('Size, layers and design rules…'), action: () => onBoard(() => onedit('board', innerWidth / 2 - 120, 90)) },
       ],
     },

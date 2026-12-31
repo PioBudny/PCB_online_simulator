@@ -25,6 +25,8 @@ export function* autoplace(c: Circuit, o: { seed?: number; steps?: number; edge?
   }));
   const nets = c.pcb!.nets.map((net) => ({ k: net.cls === 'power' ? 0.45 : 1, pins: net.pins.flatMap((ref) => { const i = all.findIndex((p) => ref.startsWith(`${p.id}.`)); return i < 0 ? [] : [{ i, ref }]; }) })).filter((t) => t.pins.length > 1);
   const of = all.map((_, i) => nets.map((t, k) => (t.pins.some((q) => q.i === i) ? k : -1)).filter((k) => k >= 0));
+  /** Upside down is harder to read, the more so on something big. */
+  const upright = shapes.map(([{ box: b }]) => 0.4 + Math.min(8, (b.x1 - b.x0) * (b.y1 - b.y0) * 0.05));
   const total = shapes.reduce((m, [{ box: b }]) => m + (b.x1 - b.x0) * (b.y1 - b.y0), 0);
   const W = o.keepSize ? c.pcb!.w : Math.max(...shapes.map(([{ box: b }]) => Math.min(b.x1 - b.x0, b.y1 - b.y0)), Math.sqrt(total * 1.9 * 1.35)), H = o.keepSize ? c.pcb!.h : Math.max(4, (total * 1.9) / W);
   const at = all.map(() => ({ x: Math.round(rnd() * W), y: Math.round(rnd() * H), rot: Math.floor(rnd() * 4) }));
@@ -42,7 +44,7 @@ export function* autoplace(c: Circuit, o: { seed?: number; steps?: number; edge?
     let sum = 0;
     for (let j = 0; j < n; j++) if (j !== i) sum += over(b, boxes[j]);
     const out = Math.max(0, -b.x0) + Math.max(0, -b.y0) + Math.max(0, b.x1 - W) + Math.max(0, b.y1 - H);
-    return hard * (sum + out * 3) + (edge(all[i]) ? Math.max(0, b.y0) * 2.5 : 0) + (at[i].rot > 1 ? 0.3 : 0);
+    return hard * (sum + out * 3) + (edge(all[i]) ? Math.max(0, b.y0) * 2.5 : 0) + (at[i].rot > 1 ? upright[i] : 0);
   };
   const steps = o.steps ?? 6000 + n * 2500;
   for (let k = 0; k < steps; k++) {

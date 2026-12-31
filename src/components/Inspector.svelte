@@ -308,7 +308,7 @@
       {/if}
     {/if}
     {#if tool && feet.length}
-      <div class="params">
+      <div class="params" style:grid-template-columns="1.45fr 1fr">
         <label class="field">{tr('Mounting')}
           <select value={footprintOf(inst).id} data-footprint onchange={(e) => { const fp = e.currentTarget.value || undefined; if (!tool!.change(inst!.id, { fp })) tool!.change(inst!.id, { fp, ...nearestFree(circuit, { ...inst!, fp }, 6), id: inst!.id }, true); }}>
             {#each feet as f}<option value={f.id}>{f.smd ? f.name : tr('Through hole')}</option>{/each}

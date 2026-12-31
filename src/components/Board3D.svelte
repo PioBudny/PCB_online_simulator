@@ -334,7 +334,7 @@
     <Tip {...hover} notes={notesFor(messages, hover.part)} />
   {/if}
   <div class="light">
-    <button class:on={tool.flipped} aria-pressed={tool.flipped} title={tr('Look at the board from below (Shift+F)')} onclick={() => (tool.flipped = !tool.flipped)}>{tr('From below')}</button>
+    <button class:on={tool.flipped} aria-pressed={tool.flipped} title={tr('Look at the board from below (Shift+F)')} onclick={() => tool.turnOver()}>{tr('From below')}</button>
     <button class:on={lightOpen} aria-expanded={lightOpen} title={tr('Light: where the lamp over the desk shines from')} onclick={() => (lightOpen = !lightOpen)}>{tr('☀ Light')}</button>
     {#if lightOpen}
       <div class="box" role="group" aria-label={tr('Light')}>

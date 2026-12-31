@@ -17,7 +17,7 @@ import { PAINT } from './parts/pcb';
 import { viewOf, type Result, type Segment } from './simulate';
 import { Flow, MIN_FLOW, dotGap, dotGaps, flowKeys } from './editor';
 import { THICK as BOARD, area, badgeSpot, bodies, type Body, type Rect } from './place';
-import { copperKey } from './pcb/copper';
+import { copperKey, itemsOf } from './pcb/copper';
 import { footprintOf, offBoard, solidsOf } from './pcb/footprints';
 import { MASK, paintBoard } from './pcb/paint';
 import { emptyPcb } from './pcb/types';
@@ -897,7 +897,26 @@ export class Scene3D {
       this.placeSun();
     }
     this.paint(c);
+    const holes = JSON.stringify(c.parts.map((p) => [p.id, p.type, p.x, p.y, p.rot, p.side, p.fp]));
+    if (anew || holes !== this.solderKey) (this.solderKey = holes), this.solderJoints(c);
     return anew;
+  }
+  private solderKey = '';
+  private solder?: THREE.InstancedMesh;
+  /** The tin round the legs, on the side they come out at. */
+  private solderJoints(c: Circuit) {
+    this.solder?.removeFromParent();
+    this.solder?.dispose();
+    const list = itemsOf({ parts: c.parts, wires: [], pcb: { ...c.pcb!, tracks: [], vias: [], zones: [] } }).filter((x) => x.hole);
+    this.solder ??= new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3, 1, 1, 14).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#c3c8cc', metalness: 0.9, roughness: 0.3 }), 1);
+    this.solder = new THREE.InstancedMesh(this.solder.geometry, this.solder.material, list.length);
+    const m = new THREE.Matrix4(), over = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI);
+    list.forEach((x, k) => {
+      const back = c.parts.find((p) => x.ref.startsWith(`${p.id}.`))?.side === 'b', r = x.hole! * 0.85;
+      this.solder!.setMatrixAt(k, m.compose(new THREE.Vector3(x.c.x, back ? 0 : -BOARD, x.c.y), back ? new THREE.Quaternion() : over, new THREE.Vector3(r, 0.42, r)));
+    });
+    this.solder.raycast = () => {};
+    this.scene.add(this.solder);
   }
   private colors?: Map<string, string>;
   private paintLater?: ReturnType<typeof setTimeout>;
@@ -954,7 +973,7 @@ export class Scene3D {
     this.below = below;
     const rs = [{ x0: 0, y0: 0, x1: this.size.w, y1: this.size.h }, ...(below ? [] : this.flat)];
     const [x0, x1, y0, y1] = [Math.min(...rs.map((r) => r.x0)), Math.max(...rs.map((r) => r.x1)), Math.min(...rs.map((r) => r.y0)), Math.max(...rs.map((r) => r.y1))];
-    const k = Math.max(0.45, (x1 - x0) / 38 / Math.min(1.6, this.camera.aspect || 1.6) * 1.5, (y1 - y0) / 25), tx = (x0 + x1) / 2, ty = (y0 + y1) / 2;
+    const k = Math.max(0.45, (x1 - x0) / 38 / Math.min(1.6, this.camera.aspect || 1.6) * 1.5, (y1 - y0) / 22), tx = (x0 + x1) / 2, ty = (y0 + y1) / 2;
     this.controls.target.set(tx, 0, ty);
     this.camera.position.set(tx, (below ? -34 : 31) * k, ty + (below ? 16 : 27) * k);
     this.controls.update();

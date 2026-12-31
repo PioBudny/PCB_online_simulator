@@ -95,7 +95,7 @@
   </label>
   <label class="check"><input type="checkbox" bind:checked={settings.zoneFill} /> {tr('Copper areas filled')}</label>
   <div class="foot">
-    <button aria-pressed={tool.flipped} class:on={tool.flipped} title={tr('Look at the board from below (Shift+F)')} onclick={() => (tool.flipped = !tool.flipped)}>{tr('From below')}</button>
+    <button aria-pressed={tool.flipped} class:on={tool.flipped} title={tr('Look at the board from below (Shift+F)')} onclick={() => tool.turnOver()}>{tr('From below')}</button>
     <button title={tr('Size, number of layers and design rules')} onclick={(e) => onedit('board', e.clientX - 260, e.clientY - 420)}>{tr('Board…')}</button>
   </div>
 </div>
@@ -107,7 +107,7 @@
   .tools button.on { background: var(--accent); color: #fff; }
   .tools svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   hr { width: 80%; margin: 1px auto; border: none; border-top: 1px solid var(--control-line); }
-  .status { position: absolute; z-index: 2; left: 0.6rem; bottom: 0.5rem; max-width: calc(100% - 14rem); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.25rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
+  .status { position: absolute; z-index: 2; left: 0.6rem; bottom: 0.5rem; max-width: calc(100% - 15.5rem); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.25rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
   .status label { display: flex; align-items: center; gap: 0.3rem; color: var(--muted); }
   select { font-size: 0.76rem; padding: 0.05rem 0.2rem; }
   .status button { font-size: 0.76rem; padding: 0.1rem 0.5rem; }

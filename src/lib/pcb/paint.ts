@@ -7,8 +7,8 @@ import { offBoard } from './footprints';
 import { outline } from './geom';
 import { BIT, layersOf } from './types';
 
-export const MASK = '#17633d';
-const COVERED = '#23804f', POUR = '#1d7046', GOLD = '#d9b45c', HOLE = '#141a18';
+export const MASK = '#155a39';
+const COVERED = '#33a06a', POUR = '#1d7347', GOLD = '#d9b45c', HOLE = '#141a18';
 
 /** Paints one side ('F': seen from above; 'B': the bottom, in the same coordinates, its texts mirrored). */
 export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 'B', px: number, colors?: Map<string, string>) {

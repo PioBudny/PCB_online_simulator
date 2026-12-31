@@ -1,6 +1,7 @@
 <script lang="ts">
   // The board from above (or from below): copper by layers, pads, parts, wires and instruments, the overlays, and the
   // drawing tools' previews. What the tools do is in lib/pcb/tool.svelte.ts.
+  import { onMount } from 'svelte';
   import { tr } from '../lib/i18n';
   import { nameOf, pinText } from '../lib/parts/names';
   import { pinPositions, syncEnds, transformOf, wireBows, wireMid, wirePath, type Circuit, type End, type PartInst, type Pt, type Wire } from '../lib/circuit';
@@ -103,14 +104,18 @@
   /** How a part is drawn: 1 = as it looks. */
   const solid = (inst: PartInst) => (!near(inst) ? 0.1 : tool.parts === 'outline' ? 0 : tool.parts === 'faded' ? 0.35 : drawing ? 0.22 : 1);
 
-  /** The board and the instruments behind it. */
+  /** The view of the board and the instruments behind it. */
   function home() {
     const rs = tool.flipped ? [{ x0: 0, y0: 0, x1: circuit.pcb!.w, y1: circuit.pcb!.h }] : deskRects($state.snapshot(circuit) as Circuit);
-    const [x0, y0] = [Math.min(...rs.map((r) => r.x0)) - 4.5, Math.min(...rs.map((r) => r.y0)) - 2.8];
-    return { x: x0, y: y0, w: Math.max(...rs.map((r) => r.x1)) + 1.6 - x0, h: Math.max(...rs.map((r) => r.y1)) + 2 - y0 };
+    const [x0, y0, x1, y1] = [Math.min(...rs.map((r) => r.x0)), Math.min(...rs.map((r) => r.y0)), Math.max(...rs.map((r) => r.x1)), Math.max(...rs.map((r) => r.y1))];
+    // Clear of what lies over the view (pixels): the tools on the left, the layers on the right, the bars above and below.
+    const box = svg?.getBoundingClientRect(), [w, h] = [box?.width || innerWidth - 240, box?.height || innerHeight - 40], wide = w > 700;
+    const [l, r, t, b] = wide ? [62, 218, 50, 52] : [20, 20, 50, 52];
+    const s = Math.max(1, Math.min((w - l - r) / (x1 - x0), (h - t - b) / (y1 - y0)));
+    return { x: (x0 + x1) / 2 - (l + (w - l - r) / 2) / s, y: (y0 + y1) / 2 - (t + (h - t - b) / 2) / s, w: w / s, h: h / s };
   }
+  let svg = undefined as unknown as SVGSVGElement;
   let vb = $state(home());
-  let svg: SVGSVGElement;
   /** Everything on the board is in this group (turned over when the board is seen from below). */
   let world: SVGGElement;
   let hover = $state<{ text: string; x: number; y: number; part?: string; track?: string } | null>(null);
@@ -194,6 +199,7 @@
     w[d.end] = d.to;
   }
 
+  onMount(() => void (vb = home()));
   export function resetView() {
     vb = home();
   }
