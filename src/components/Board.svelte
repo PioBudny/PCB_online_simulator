@@ -1,7 +1,7 @@
 <script lang="ts">
   // The board from above (or from below): copper by layers, pads, parts, wires and instruments, the overlays, and the
   // drawing tools' previews. What the tools do is in lib/pcb/tool.svelte.ts.
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { tr } from '../lib/i18n';
   import { nameOf, pinText } from '../lib/parts/names';
   import { pinPositions, syncEnds, transformOf, wireBows, wireMid, wirePath, type Circuit, type End, type PartInst, type Pt, type Wire } from '../lib/circuit';
@@ -28,6 +28,9 @@
   import { BIT, LAYER_COLORS, LAYER_NAMES, toMm, type Layer } from '../lib/pcb/types';
   import { airwires } from '../lib/pcb/ratsnest';
   import { drc } from '../lib/pcb/drc';
+  import { Maps } from '../lib/pcb/maps.svelte';
+  import BoardMaps from './BoardMaps.svelte';
+  import MapLegend from './MapLegend.svelte';
   import { violationText } from '../lib/pcb/drc-text';
   import { pathLength } from '../lib/pcb/geom';
   import { cornersAt, endAt, type BoardTool } from '../lib/pcb/tool.svelte';
@@ -59,6 +62,20 @@
 
   // Overlays (see overlays.ts): voltage colors and logic levels, current values, heat, warnings, pin labels.
   const logic = $derived(settings.showVoltage ? levels : null);
+  // Temperature and voltage-drop maps: worked out again now and then while they are shown.
+  const maps = new Maps();
+  $effect(() => {
+    const { showTemp, showDrop } = settings, ambient = Number.isFinite(settings.ambient) ? settings.ambient : 25;
+    void [maps.net, plain];
+    const go = () => untrack(() => {
+      if (showTemp) maps.temperature(plain, result, ambient); else maps.heat = null;
+      if (showDrop) maps.voltage(plain, result); else maps.drop = null;
+    });
+    go();
+    if (!showTemp && !showDrop) return;
+    const id = setInterval(go, 600);
+    return () => clearInterval(id);
+  });
   const heat = $derived(settings.showHeat ? heatOf(circuit, result) : []);
   const warnings = $derived(settings.showWarnings && levels ? pinWarnings(circuit, levels) : []);
   const range = $derived(voltRange(result));
@@ -547,6 +564,8 @@
       </g>
     {/each}
 
+    {#if (maps.heat || maps.drop) && !tool.draft}<BoardMaps show="maps" {maps} circuit={plain} path={boardD} layers={stack} />{/if}
+
     <!-- Pads and vias with their holes: through all layers. -->
     {#each holes as x (x.kind + x.ref + x.k)}
       {@const node = copper.node.get(x.ref)}
@@ -842,6 +861,8 @@
       {/if}
     </g>
 
+    {#if (maps.heat || maps.drop) && !tool.draft}<g class="overlay"><BoardMaps show="values" {maps} circuit={plain} /></g>{/if}
+
     <!-- Broken design rules. -->
     {#if settings.showRules && !tool.draft}
       {#each drc(plain).filter((v) => v.rule !== 'missing' || !settings.showMissing) as v}
@@ -894,6 +915,7 @@
     </g>
   </svg>
 
+  {#if settings.showTemp || settings.showDrop}<MapLegend {maps} circuit={plain} {settings} />{/if}
   {#if hover}
     <Tip {...hover} notes={notesFor(messages, hover.part, hover.track)} />
   {/if}

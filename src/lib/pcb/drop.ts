@@ -1,0 +1,133 @@
+// Voltage lost along the copper of one net (ground, a supply): its tracks as wires, its copper areas as a grid of cells,
+// joined at pads and vias; what flows into the copper at each pad comes from the simulation.
+import type { Circuit, Pt } from '../circuit';
+import type { Result } from '../simulate';
+import { copperOf, covers, SQUARE, type Copper, type Item } from './copper';
+import { at, dist, gap, outline, segSeg, toSeg } from './geom';
+import { cover, gridOf, Network, ringsOf, type Grid } from './raster';
+import { BIT, layersOf, mm, type Layer } from './types';
+
+/** What flows into the copper at each pad (A). */
+export function padFlows(c: Circuit, r: Result): Record<string, number> {
+  const into: Record<string, number> = {};
+  for (const k in r.pinI) into[k] = -r.pinI[k];
+  for (const w of c.wires) for (const [e, s] of [[w.a, -1], [w.b, 1]] as const) if (e.on) into[e.on] = (into[e.on] ?? 0) + s * (r.wireI[w.id] ?? 0);
+  return into;
+}
+
+type Model = {
+  grid: Grid; net: Network; last: Float64Array;
+  pads: Map<string, number>; cells: { layer: Layer; k: number; n: number }[];
+  bits: { layer: Layer; w: number; a: Pt; b: Pt; u: number; v: number }[];
+};
+export type DropMap = {
+  /** The pad the voltages are measured from: where the most current enters or leaves. */
+  from: string; grid: Grid;
+  /** Volts lost to there: cells of the areas by layer (NaN: no copper), pieces of track, pads. */
+  areas: Map<Layer, Float64Array>; tracks: { layer: Layer; w: number; a: Pt; b: Pt; u: number; v: number }[]; pads: { ref: string; v: number; i: number }[]; max: number;
+};
+const kept = new WeakMap<Copper, Map<string, Model>>();
+
+function build(c: Circuit, cu: Copper, node: string): Model {
+  const mine = kept.get(cu) ?? kept.set(cu, new Map()).get(cu)!, known = mine.get(node);
+  if (known) return known;
+  const list = cu.members.get(node) ?? [], fills = cu.areas.filter((a) => a.node === node), b = c.pcb!;
+  const grid = gridOf(b, mm(0.25), 25000), { s, nx } = grid, up: number[] = [];
+  const add = () => up.push(up.length) - 1, find = (x: number): number => { while (up[x] !== x) x = up[x] = up[up[x]]; return x; }, join = (p: number, q: number) => { up[find(p)] = find(q); };
+  // Cells of the areas.
+  const at2 = new Map<Layer, Int32Array>(), cells: Model['cells'] = [], links: [number, number, number][] = [];
+  for (const l of layersOf(b)) {
+    const f = fills.filter((a) => a.layer === BIT[l]);
+    if (!f.length) continue;
+    const m = new Int32Array(grid.nx * grid.ny).fill(-1);
+    for (const a of f) cover(grid, ringsOf(a.fill), (k) => { if (m[k] < 0) cells.push({ layer: l, k, n: (m[k] = add()) }); });
+    for (let k = 0; k < m.length; k++) if (m[k] >= 0) {
+      if ((k + 1) % nx && m[k + 1] >= 0) links.push([m[k], m[k + 1], 1 / SQUARE]);
+      if (k + nx < m.length && m[k + nx] >= 0) links.push([m[k], m[k + nx], 1 / SQUARE]);
+    }
+    at2.set(l, m);
+  }
+  const cellAt = (m: Int32Array, p: Pt) => { const i = Math.floor(p.x / s), j = Math.floor(p.y / s); return i < 0 || j < 0 || i >= nx || j >= grid.ny ? -1 : m[j * nx + i]; };
+  // Pads and vias are one place through all layers; the pads of one pin too.
+  const spots = list.filter((x) => x.kind === 'pad' || x.kind === 'via'), pads = new Map<string, number>(), spot = new Map<Item, number>();
+  for (const x of spots) {
+    const known = x.kind === 'pad' ? pads.get(x.ref) : undefined, n = known ?? add();
+    spot.set(x, n);
+    if (x.kind === 'pad') pads.set(x.ref, n);
+    for (const [l, m] of at2) if (x.mask & BIT[l]) cover(grid, [outline(x, 0, 16)], (k) => m[k] >= 0 && join(m[k], n));
+  }
+  // Tracks: cut where other copper of the net touches them, and at every cell inside an area.
+  const tracks = list.filter((x) => x.kind === 'track'), on = new Map<Item, { t: number; n: number }[]>(tracks.map((t) => [t, []]));
+  const place = (t: Item, k: number) => {
+    const l = on.get(t)!, len = dist(t.pts[0], t.pts[1]) || 1e-9, old = l.find((q) => Math.abs(q.t - k) * len < 2e-3);
+    if (old) return old.n;
+    const n = add();
+    l.push({ t: k, n });
+    return n;
+  };
+  for (const x of list) for (const y of cu.index.near(x)) {
+    if (y.k >= x.k || !(y.mask & x.mask) || cu.node.get(y.ref) !== node || x.kind === 'text' || y.kind === 'text' || gap(x, y) >= 1e-4) continue;
+    if (x.kind === 'track' && y.kind === 'track') { const q = segSeg(x.pts[0], x.pts[1], y.pts[0], y.pts[1]); join(place(x, q.s), place(y, q.t)); }
+    else if (x.kind === 'track' || y.kind === 'track') { const [t, o] = x.kind === 'track' ? [x, y] : [y, x]; join(spot.get(o)!, place(t, toSeg(o.c, t.pts[0], t.pts[1]).t)); }
+    else join(spot.get(x)!, spot.get(y)!);
+  }
+  const bits: Model['bits'] = [];
+  for (const t of tracks) {
+    const l = layersOf(b).find((q) => BIT[q] === t.mask)!, m = at2.get(l), len = dist(t.pts[0], t.pts[1]);
+    for (const k of [0, 1]) place(t, k);
+    if (m) for (let k = 0, n = Math.ceil(len / s); k <= n; k++) { const p = at(t.pts[0], t.pts[1], k / n), q = cellAt(m, p); if (q >= 0) join(place(t, k / n), q); }
+    const line = on.get(t)!.sort((p, q) => p.t - q.t);
+    for (let k = 1; k < line.length; k++) {
+      const [p, q] = [at(t.pts[0], t.pts[1], line[k - 1].t), at(t.pts[0], t.pts[1], line[k].t)], d = dist(p, q);
+      if (d < 1e-6) continue;
+      links.push([line[k - 1].n, line[k].n, (2 * t.r) / (SQUARE * d)]);
+      bits.push({ layer: l, w: 2 * t.r, a: p, b: q, u: line[k - 1].n, v: line[k].n });
+    }
+  }
+  // Thermal spokes thinner than the cells: a pad inside an area that no cell reaches gets its four spokes as wires.
+  const parts = Array.from({ length: up.length }, (_, k) => k), root = (x: number): number => { while (parts[x] !== x) x = parts[x] = parts[parts[x]]; return x; };
+  for (const [p, q] of links) parts[root(find(p))] = root(find(q));
+  for (const x of spots) for (const [l, m] of at2) {
+    if (!(x.mask & BIT[l])) continue;
+    const spokes: [number, number][] = [];
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) for (let d = 0; d < x.r + 3; d += s / 2) {
+      const p = { x: x.c.x + dx * d, y: x.c.y + dy * d }, q = cellAt(m, p);
+      if (q < 0) continue;
+      const n = spot.get(x)!, away = Math.max(s, gap({ pts: [p], r: 0 }, x));
+      if (root(find(q)) !== root(find(n)) && fills.some((a) => a.layer === BIT[l] && covers(a.fill, p))) { links.push([n, q, mm(0.5) / (SQUARE * away)]); spokes.push([n, q]); }
+      break;
+    }
+    for (const [p, q] of spokes) parts[root(find(p))] = root(find(q));
+  }
+  // Joined places numbered 0…n−1.
+  const num = new Map<number, number>(), id = (x: number) => { const r = find(x); return num.get(r) ?? num.set(r, num.size).get(r)!; };
+  const done = { pads: new Map([...pads].map(([r, n]) => [r, id(n)])), cells: cells.map((q) => ({ ...q, n: id(q.n) })), bits: bits.map((q) => ({ ...q, u: id(q.u), v: id(q.v) })) };
+  const wires = links.map(([p, q, g]) => [id(p), id(q), g] as const), net = new Network(num.size);
+  for (const [p, q, g] of wires) net.join(p, q, g);
+  const model = { grid, net, last: new Float64Array(num.size), ...done };
+  mine.set(node, model);
+  return model;
+}
+
+/** The voltage lost along a net's copper, or null when it has no copper that carries anything. `ref`: one of its pads. */
+export function dropMap(c: Circuit, ref: string, into: Record<string, number>): DropMap | null {
+  const cu = copperOf(c), node = cu.node.get(ref);
+  if (!node) return null;
+  const m = build(c, cu, node), flow = new Float64Array(m.net.n);
+  let from = '', most = 0;
+  for (const [r, n] of m.pads) { const i = into[r] ?? 0; flow[n] += i; if (Math.abs(i) > most) (most = Math.abs(i)), (from = r); }
+  if (!from || most < 1e-9) return null;
+  // What leaves elsewhere (rounding) leaves at the pad the voltages are measured from, which is held.
+  const zero = m.pads.get(from)!;
+  m.net.leak.fill(0);
+  m.net.leak[zero] = 1e3;
+  flow[zero] -= flow.reduce((a, x) => a + x, 0);
+  const x = m.net.solve(flow, m.last, 1e-7), v = (n: number) => Math.abs(x[n] - x[zero]);
+  const areas = new Map<Layer, Float64Array>();
+  let max = 0;
+  for (const q of m.cells) { const a = areas.get(q.layer) ?? areas.set(q.layer, new Float64Array(m.grid.nx * m.grid.ny).fill(NaN)).get(q.layer)!; a[q.k] = v(q.n); max = Math.max(max, a[q.k]); }
+  const tracks = m.bits.map((q) => ({ ...q, u: v(q.u), v: v(q.v) }));
+  for (const t of tracks) max = Math.max(max, t.u, t.v);
+  const pads = [...m.pads].map(([r, n]) => ({ ref: r, v: v(n), i: into[r] ?? 0 })).sort((p, q) => q.v - p.v);
+  return { from, grid: m.grid, areas, tracks, pads, max };
+}

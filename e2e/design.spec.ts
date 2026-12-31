@@ -115,3 +115,20 @@ test('the impedance window finds a width and gives it to the board', async ({ pa
   await page.locator('[data-z-find]').click();
   await expect(page.locator('[data-z]')).toHaveAttribute('data-z', /^(99\.[89]|100\.[012])$/);
 });
+
+test('maps of temperature and of the voltage lost along a net', async ({ page }) => {
+  await page.goto('/');
+  await menu(page, 'Circuits', 'Seconds counted from a watch crystal');
+  await expect(part(page, 'U1')).toBeVisible();
+  await page.keyboard.press('h');
+  await expect(page.locator('[data-map="heat"] image')).toHaveCount(1);
+  await page.locator('[data-ambient]').fill('60');
+  await expect(page.locator('[data-hottest]')).toHaveText(/(6[2-9]|[78]\d) °C/);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-ambient]').blur();
+  await page.keyboard.press('j');
+  await expect(page.locator('[data-map="drop"] image').first()).toBeAttached();
+  await expect(page.locator('[data-drop]')).toHaveText(/µV|mV/);
+  await page.locator('[data-drop-net]').selectOption({ label: 'VCC' });
+  await expect(page.locator('[data-drop]')).toHaveText(/µV|mV/);
+});

@@ -14,7 +14,7 @@ import { bodies } from './place';
 import type { Result } from './simulate';
 import type { Settings } from './settings';
 
-export type OverlayKey = 'showCurrent' | 'showVoltage' | 'showWireCurrent' | 'showHeat' | 'showWarnings' | 'showPinLabels' | 'showPinsOnly' | 'showMissing' | 'showRules' | 'showLoad';
+export type OverlayKey = 'showCurrent' | 'showVoltage' | 'showWireCurrent' | 'showHeat' | 'showWarnings' | 'showPinLabels' | 'showPinsOnly' | 'showMissing' | 'showRules' | 'showLoad' | 'showTemp' | 'showDrop';
 export type Overlay = { key: OverlayKey; name: string; hint: string; shortcut: string; views: ('2d' | '3d' | 'sch')[] };
 
 /** The overlays in menu order; `shortcut` is the key that switches one on and off. The colors follow Falstad's
@@ -30,6 +30,8 @@ export const OVERLAYS: Overlay[] = [
   { key: 'showMissing', name: 'Missing connections', hint: 'Thin lines between pads that belong together and are not joined by copper yet', shortcut: '8', views: ['2d'] },
   { key: 'showRules', name: 'Rule errors', hint: 'Marks where the board breaks the design rules: copper too near, shorts, thin tracks, unconnected pins, parts on top of each other', shortcut: '9', views: ['2d'] },
   { key: 'showLoad', name: 'Track load', hint: 'Tracks colored by their current against what their width carries at 10 °C of heating (IPC-2221)', shortcut: '0', views: ['2d'] },
+  { key: 'showTemp', name: 'Board temperature', hint: 'How warm the board gets from the heat of its parts and tracks, in still air', shortcut: 'H', views: ['2d'] },
+  { key: 'showDrop', name: 'Voltage drop', hint: 'The voltage lost along the copper of one net, such as ground or a supply', shortcut: 'J', views: ['2d'] },
 ];
 /** Keys of the overlays; L also switches the voltage and logic levels overlay. */
 export const OVERLAY_KEYS: Record<string, OverlayKey> = { ...Object.fromEntries(OVERLAYS.map((o) => [o.shortcut.toLowerCase(), o.key])), l: 'showVoltage' };
