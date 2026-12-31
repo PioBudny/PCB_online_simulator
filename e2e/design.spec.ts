@@ -87,7 +87,6 @@ test('a differential pair is drawn at once and its shorter track made as long as
   const off = (n: string) => page.locator(`[data-length-of="${n}"] td`).last().innerText();
   const short = (await off('D+')).startsWith('−') ? 'D+' : 'D-';
   await page.keyboard.press('Escape');
-  if (!(await page.locator('[data-lengths]').isVisible())) await page.keyboard.press('u');
   const mid = await page.locator('[data-track]').evaluateAll((l, name) => {
     const best = l.map((e) => e as unknown as SVGLineElement).filter((e) => (e.getAttribute('data-net') ?? '') === name).sort((a, b) => b.getTotalLength() - a.getTotalLength())[0];
     const p = best.getPointAtLength(best.getTotalLength() / 2), q = new DOMPoint(p.x, p.y).matrixTransform(best.getScreenCTM()!);
@@ -98,4 +97,21 @@ test('a differential pair is drawn at once and its shorter track made as long as
   await page.mouse.click(...mid);
   await page.locator('[data-lengths]').click();
   await expect.poll(async () => Math.abs(parseFloat((await off('D+')).replace('−', '-')))).toBeLessThan(0.03);
+});
+
+test('the impedance window finds a width and gives it to the board', async ({ page }) => {
+  await board(page, { layers: 4 });
+  await menu(page, 'Board', 'Track impedance');
+  await page.locator('[data-z-find]').click();
+  await expect(page.locator('[data-z]')).toHaveAttribute('data-z', /^(49\.9|50\.0|50\.1)$/);
+  const w = await page.locator('[data-z-width]').inputValue();
+  expect(+w).toBeGreaterThan(0.3);
+  await page.locator('[data-z-use]').click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('x');
+  await expect(page.locator('.status select').first()).toHaveValue(w);
+  await menu(page, 'Board', 'Track impedance');
+  await page.locator('[data-z-kind]').selectOption('pair');
+  await page.locator('[data-z-find]').click();
+  await expect(page.locator('[data-z]')).toHaveAttribute('data-z', /^(99\.[89]|100\.[012])$/);
 });

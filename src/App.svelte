@@ -27,6 +27,7 @@
   import BomDialog from './components/BomDialog.svelte';
   import FabDialog from './components/FabDialog.svelte';
   import SyncDialog from './components/SyncDialog.svelte';
+  import ImpedanceDialog from './components/ImpedanceDialog.svelte';
   import HistoryDialog from './components/HistoryDialog.svelte';
   import { open as openVersion } from './lib/versions';
   import { MAX_PANES, MAX_TRACES, defaultSpan, exists, newPane } from './lib/scopes';
@@ -74,6 +75,7 @@
   let bomOpen = $state(false);
   let fabOpen = $state(false);
   let syncOpen = $state(false);
+  let ohmsOpen = $state(false);
   let historyOpen = $state(false);
   /** The view on the stage (2D, 3D board or schematic); the schematic view also has its own keys and actions. */
   let board = $state<{ resetView(): void; cancel(): boolean | void; gridAt(x: number, y: number): Pt | null; spot?(type: string, at?: Pt | null): Place | undefined; key?(e: KeyboardEvent): boolean; focus?(id: string, at?: Pt): void; rotate?(): void; remove?(): void; exportPicture?(): Picture; exportPng?(): string | undefined }>();
@@ -389,6 +391,8 @@
         { label: tr('Take all tracks off'), action: () => onBoard(() => tool.unroute()), disabled: !doc.pcb.pcb!.tracks.length },
         { label: tr('Copper area over the whole board'), action: () => onBoard(() => tool.addZone()) },
         { label: tool.flipped ? tr('Look from above') : tr('Look from below'), key: 'Shift+F', action: () => onBoard(() => tool.turnOver()) },
+        { label: tr('Track lengths…'), action: () => onBoard(() => onedit('lengths', innerWidth / 2 - 120, 90)) },
+        { label: tr('Track impedance…'), action: () => (ohmsOpen = true) },
         { label: tr('Size, layers and design rules…'), action: () => onBoard(() => onedit('board', innerWidth / 2 - 120, 90)) },
       ],
     },
@@ -453,6 +457,7 @@
     edit: () => selected && (editing = { id: selected, x: innerWidth / 2, y: innerHeight / 3 }),
     // Esc ends one thing at a time: the track being drawn, the tool, then the selection.
     cancel: () => {
+      if (editing && !schematic && tool.tool !== 'select') return void (editing = null); // its window first, the tool stays
       editing = null;
       if (board?.cancel() !== true) selected = null;
     },
@@ -541,6 +546,7 @@
 <BomDialog bind:open={bomOpen} circuit={() => plain} name={files.name} tell={files.tell} />
 <HistoryDialog bind:open={historyOpen} circuit={copy} restore={(v) => files.load(openVersion(v), v.name)} />
 <FabDialog bind:open={fabOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => ((settings.view = '2d'), (settings.showRules = true))} />
+<ImpedanceDialog bind:open={ohmsOpen} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} />
 <SyncDialog bind:open={syncOpen} doc={() => $state.snapshot(doc) as Doc}
   show={(part, where) => (where === 'sch' ? (settings.view = 'sch') : (settings.view = settings.layer), tick().then(() => (selected = part)))}
   put={(c, route, text) => onBoard(() => (snapshot(), (doc.pcb = c), route ? tool.autorun() : files.tell(text)))} />
