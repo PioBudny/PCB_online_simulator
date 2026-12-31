@@ -47,8 +47,20 @@ export function pinPositions(inst: PartInst) {
   });
 }
 
+/** The letters a part's name on the board starts with (R1, C3, U2), as KiCad and IEEE 315 have them. */
+const LETTERS: Record<string, string> = Object.fromEntries(Object.entries({
+  BT: 'battery cells solar', PS: 'psu', G: 'generator clock', P: 'multimeter scope logicprobe probe', R: 'resistor ldr inrush', RT: 'thermistor', RV: 'potentiometer varistor', RN: 'rnet',
+  C: 'capacitor electrolytic supercap film', L: 'inductor', T: 'transformer', F: 'fuse ptc', Y: 'crystal', SW: 'button button2 switch reed dipswitch keypad keypad12 joystick encoder', K: 'relay',
+  D: 'led irled diode diode3a zener zener1w zener5w schottky rgbled diac bridge tvs varactor photodiode neopixel',
+  Q: 'transistor npn_ebc npn_ecb npn_126 npn_220 pnp pnp_ebc pnp_ecb pnp_126 pnp_220 mosfet pmos mosfet220 mosfet_sgd pmos_sgd pmos220 jfet jfet_dgs jfet_gsd pjfet scr scr220 triac triac220 igbt fs8205 phototransistor',
+  DS: 'seg7 lcd oled lcd_i2c oled32 oled_ws oled_gray oled_rgb tft matrix lamp', LS: 'speaker', BZ: 'buzzer', M: 'motor gearmotor servo stepper28 stepper17', MK: 'microphone',
+  J: 'header2 header3 header4 header6 header8 screw2 screw3 microsd', JP: 'jumper', TP: 'testpoint', H: 'hole', NET: 'label',
+  A: 'nano pico pico2 nucleo tinyfpga tp4056 lm2596',
+}).flatMap(([k, v]) => v.split(' ').map((t) => [t, k])));
+export const designator = (type: string) => LETTERS[type] ?? 'U';
+
 export function newPart(c: Circuit, type: string, x: number, y: number, params: Params = {}): PartInst {
-  const ref = PART[type].ref ?? type;
+  const ref = designator(type);
   let n = 1;
   while (c.parts.some((p) => p.id === `${ref}${n}`)) n++;
   return { id: `${ref}${n}`, type, x, y, rot: 0, p: { ...PART[type].defaults, ...params } };

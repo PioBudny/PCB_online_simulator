@@ -2,8 +2,10 @@
   import { tr } from '../lib/i18n';
   import { nameOf, pinText } from '../lib/parts/names';
   import type { Circuit } from '../lib/circuit';
-  import { BOARD_SIZES, boardsOf, holeAt, holeName, sizeOf } from '../lib/board';
-  import { resizeTrouble } from '../lib/arrange';
+  import { footprintOf, footprintsOf, offBoard } from '../lib/pcb/footprints';
+  import type { BoardTool } from '../lib/pcb/tool.svelte';
+  import BoardProps from './BoardProps.svelte';
+  import { schNets } from '../lib/schematic/netlist';
   import { labelOf, partTarget } from '../lib/scopes';
   import { si } from '../lib/parts/format';
   import { PART, PARTS, VARIANTS } from '../lib/parts';
@@ -30,7 +32,7 @@
     advanced: boolean;
     snapshot: () => void;
     close: () => void;
-    /** Number of scope panes, and showing a part (`p:id`), wire (`w:id`) or net (`n:part.pin`, `h:x,y`) in one. */
+    /** Number of scope panes, and showing a part (`p:id`), wire (`w:id`), track (`t:id`) or net (`n:part.pin`) in one. */
     scopes?: number;
     viewInScope?: (target: string, pane?: number) => void;
     /** A pinned window stays open (clicks elsewhere do not close it); `pin` pins this one where it is. */
@@ -38,16 +40,14 @@
     pin?: (x: number, y: number) => void;
     /** Opens the Program window of a microcontroller board. */
     openProgram?: (id: string) => void;
-    /** Makes breadboard `k` (window of `board:k`) a board of `size` points. */
-    resize?: (k: number, size: number) => void;
+    /** The drawing tools of the board; none on the schematic. */
+    tool?: BoardTool;
   };
-  let { circuit, result, id, x, y, series, advanced = $bindable(), snapshot, close, scopes = 0, viewInScope, pinned = false, pin, openProgram, resize }: Props = $props();
+  let { circuit, result, id, x, y, series, advanced = $bindable(), snapshot, close, scopes = 0, viewInScope, pinned = false, pin, openProgram, tool }: Props = $props();
 
   const inst = $derived(circuit.parts.find((p) => p.id === id));
-  /** A breadboard (`board:k`): its number and place, and for each size why it cannot be that size here. */
-  const boardK = $derived(/^board:\d+$/.test(id) ? +id.slice(6) : -1);
-  const brd = $derived(boardK >= 0 ? boardsOf(circuit)[boardK] : undefined);
-  const sizes = $derived(brd ? BOARD_SIZES.map((s) => ({ ...s, trouble: resizeTrouble(circuit, boardK, s.size) })) : []);
+  /** The window of the board, a track, a via or a copper area (BoardProps). */
+  const own = $derived(!!tool && !!circuit.pcb && (id === 'board' || /^[tz]:/.test(id)));
   const wire = $derived(circuit.wires.find((w) => w.id === id));
   const def = $derived(inst && PART[inst.type]);
   /** The real part (or the generic one) this part is, and the settings it has: a generic part's own settings are
@@ -65,18 +65,22 @@
   const choiceValue = (c: Choice) => (c.type === inst?.type ? c.model : `${c.type}|${c.model}`);
   const others = $derived(def && !family ? [...PARTS, ...VARIANTS].filter((d) => d !== def && d.models && d.symbol === def.symbol).flatMap((d) => d.models!.filter((m) => m.id !== 'generic').map((m) => m.name)) : []);
   /** Picks a model of the list: of this type, or another chip of the family (the part becomes that chip where it is;
-   *  wires stay in their holes). */
+   *  cables stay on their pins). */
   function choose(value: string) {
     if (!inst) return;
     const [type, m] = value.includes('|') ? value.split('|') : [inst.type, value];
     if (type === inst.type) return setModel(m);
     const to = PART[type];
     if (!to) return;
+    const p = { ...to.defaults, ...(m && { model: m }) };
+    if (tool) {
+      // A larger chip (more pins) may not fit where the smaller one was: the nearest free spot.
+      const next = { ...inst, type, p, fp: footprintsOf(type).some((f) => f.id === inst.fp) ? inst.fp : undefined };
+      return void tool.change(inst.id, collides(circuit, next) ? (nearestFree(circuit, next, 6) ?? next) : next, true);
+    }
     snapshot();
     inst.type = type;
-    inst.p = { ...to.defaults, ...(m && { model: m }) };
-    // A larger chip (more pins) may not fit where the smaller one was: the nearest free spot.
-    if (collides(circuit, inst)) Object.assign(inst, nearestFree(circuit, inst, 6) ?? {});
+    inst.p = p;
   }
   function setModel(id: string) {
     if (!inst || inst.p.model === id) return;
@@ -125,21 +129,18 @@
     delete invalid[k];
   }
 
-  /** A net: right-clicked hole (`h:x,y`) or schematic wire (`n:part.pin`), with its voltage. */
+  /** A net (`n:part.pin`), with its voltage. */
   const net = $derived.by(() => {
-    if (id.startsWith('h:')) {
-      const [hx, hy] = id.slice(2).split(',').map(Number);
-      const hole = holeAt(hx, hy);
-      const v = hole && result.v[hole.strip];
-      return hole && { name: tr`Hole ${labelOf(circuit, id)}`, v: v === undefined ? si(0, 'V') : readout(result, `v:${hole.strip}`, v, 'V') };
-    }
-    if (id.startsWith('n:')) return { name: labelOf(circuit, id), v: si(result.pinV[id.slice(2)] ?? 0, 'V') };
-    return null;
+    if (!id.startsWith('n:')) return null;
+    const ref = id.slice(2), v = result.pinV[ref];
+    const node = circuit.sch ? schNets($state.snapshot(circuit) as Circuit, $state.snapshot(circuit.sch)).get(ref) : undefined;
+    return { name: labelOf(circuit, id), v: v === undefined ? si(0, 'V') : node ? readout(result, `v:${node}`, v, 'V') : si(v, 'V') };
   });
+  const feet = $derived(inst && !offBoard(inst.type) ? footprintsOf(inst.type) : []);
   /** A part's pins that a scope trace can follow on their own (legs and terminals): chips, transistors… */
   const pinPick = $derived(def && !def.scope ? def.pins : []);
   /** What View in scope shows for this window. */
-  const target = $derived(inst ? partTarget(circuit, inst.id) : wire ? `w:${wire.id}` : net ? id : null);
+  const target = $derived(inst ? partTarget(circuit, inst.id) : wire ? `w:${wire.id}` : net || id.startsWith('t:') ? id : null);
 
   const across = (a: string, b: string) => {
     const k = `d:${inst!.id}`;
@@ -306,6 +307,20 @@
         </div>
       {/if}
     {/if}
+    {#if tool && feet.length}
+      <div class="params">
+        <label class="field">{tr('Mounting')}
+          <select value={footprintOf(inst).id} data-footprint onchange={(e) => { const fp = e.currentTarget.value || undefined; if (!tool!.change(inst!.id, { fp })) tool!.change(inst!.id, { fp, ...nearestFree(circuit, { ...inst!, fp }, 6), id: inst!.id }, true); }}>
+            {#each feet as f}<option value={f.id}>{f.smd ? f.name : tr('Through hole')}</option>{/each}
+          </select>
+        </label>
+        <label class="field">{tr('Side')}
+          <select value={inst.side ?? 'f'} onchange={(e) => { if ((inst!.side ?? 'f') !== e.currentTarget.value) tool!.flip(inst!.id); e.currentTarget.value = inst!.side ?? 'f'; }}>
+            <option value="f">{tr('Top')}</option><option value="b">{tr('Bottom')}</option>
+          </select>
+        </label>
+      </div>
+    {/if}
     <p class="readout">
       {#if def.pins.length === 2}
         <span>{tr('Voltage across')}</span><b>{across(def.pins[0].id, def.pins[1].id)}</b>
@@ -320,7 +335,7 @@
     {@render scope()}
   {:else if wire}
     {@render title(tr('Wire'))}
-    <p>{holeName(wire.a)} → {holeName(wire.b)}</p>
+    <p>{wire.a.on} → {wire.b.on}</p>
     <p class="readout"><span>{tr('Current')}</span><b>{readout(result, `i:w:${wire.id}`, Math.abs(result.wireI[wire.id] ?? 0), 'A')}</b></p>
     <div class="colors" role="radiogroup" aria-label={tr('Wire color')}>
       {#each WIRE_COLORS as c}
@@ -329,21 +344,13 @@
       {/each}
     </div>
     {@render scope()}
-  {:else if brd}
-    {@render title(boardsOf(circuit).length > 1 ? tr`Breadboard ${boardK + 1}` : tr('Breadboard'), tr`${sizeOf(brd).size} points`)}
-    <div class="sizes" role="radiogroup" aria-label={tr('Breadboard size')}>
-      {#each sizes as s}
-        <label title={s.trouble ?? (s.rails ? tr`${s.cols} columns, power rails on both sides` : tr`${s.cols} columns, no power rails`)}>
-          <input type="radio" name="board-size-{boardK}" checked={sizeOf(brd).size === s.size} disabled={!!s.trouble}
-            onchange={() => resize?.(boardK, s.size)} />
-          {tr(s.name)}
-        </label>
-      {/each}
-    </div>
-    <p class="detail">{tr('Standard sizes. The board keeps its first column where it is and grows or shrinks to the right; R turns it.')}</p>
+  {:else if own}
+    <BoardProps {circuit} {result} {id} tool={tool!} {snapshot} {title} {close} />
+    {#if id.startsWith('t:')}{@render scope()}{/if}
   {:else if net}
     {@render title(net.name)}
     <p class="readout"><span>{tr('Voltage')}</span><b>{net.v}</b></p>
+    {#if tool}<BoardProps {circuit} {result} {id} {tool} {snapshot} {title} {close} />{/if}
     {@render scope()}
   {/if}
 </section>
@@ -400,9 +407,6 @@
   .scope .wide-select { flex: 1; }
   .program { width: 100%; margin: 0 0 0.4rem; padding: 0.25rem 0.5rem; font-weight: 600; }
   .colors { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.4rem 0 0.2rem; }
-  .sizes { display: flex; flex-direction: column; gap: 0.2rem; margin: 0.2rem 0 0.4rem; }
-  .sizes label { display: flex; align-items: center; gap: 0.4rem; }
-  .sizes label:has(input:disabled) { color: var(--muted); }
   .colors button { width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid #0004; border-radius: 50%; }
   .colors button[aria-checked='true'] { outline: 2px solid #1e64c8; outline-offset: 2px; }
 </style>

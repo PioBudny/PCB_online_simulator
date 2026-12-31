@@ -17,6 +17,11 @@ export type Shortcuts = {
   toggleRunning(): void;
   toggleSchematic(): void;
   toggleLayer(): void;
+  /** A key of the board's drawing tools; true when it took it. */
+  boardKey(e: KeyboardEvent): boolean;
+  /** Ctrl+H: how the other copper layers are drawn. */
+  nextLook(): void;
+  selectAll(): void;
   toggleOverlay(key: OverlayKey): void;
   /** The schematic view is shown. */
   schematic(): boolean;
@@ -28,7 +33,8 @@ export type Shortcuts = {
   viewOf(p: PartInst): View;
   /** Keeps the circuit as it is for undo. */
   snapshot(): void;
-  shift(change: { x: number; y: number }): void;
+  /** Moves what is selected by grid steps. */
+  nudge(dx: number, dy: number): void;
   rotate(): void;
   recolor(): void;
   remove(): void;
@@ -71,18 +77,21 @@ export function shortcut(e: KeyboardEvent, a: Shortcuts) {
   if (isField(e.target)) return;
   if (ctrl && (key === 'y' || (e.shiftKey && key === 'z'))) return e.preventDefault(), a.redo();
   if (ctrl && key === 'z') return e.preventDefault(), a.undo();
+  if (ctrl && key === 'h') return e.preventDefault(), a.nextLook();
+  if (ctrl && key === 'a') return e.preventDefault(), a.selectAll();
+  if (e.altKey && key === '3') return e.preventDefault(), a.toggleLayer();
   if (ctrl || e.altKey) return; // leave browser shortcuts (Ctrl+R etc.) alone
   if (keypad(e, a)) return;
   if (key === ' ') return e.preventDefault(), a.toggleRunning(); // also when a button has the focus
   if (key === 'p') return a.toggleSchematic();
-  if (key === 'v') return a.toggleLayer();
   if (OVERLAY_KEYS[key]) return a.toggleOverlay(OVERLAY_KEYS[key]);
   if (a.schematic() && a.schematicKey(e)) return;
+  if (!a.schematic() && a.boardKey(e)) return;
+  if (key === 'v') return a.toggleLayer();
   const arrow = ARROWS[e.key];
-  const part = a.part();
-  if (arrow && part) {
+  if (arrow) {
     e.preventDefault();
-    a.shift({ x: part.x + arrow[0], y: part.y + arrow[1] });
+    a.nudge(...arrow);
   } else if (key === 'r') a.rotate();
   else if (key === 'c') a.recolor();
   else if (e.key === 'Delete' || e.key === 'Backspace') a.remove();

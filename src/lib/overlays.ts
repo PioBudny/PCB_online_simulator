@@ -1,4 +1,4 @@
-// Overlays: extra information drawn over the board views (the Overlays button next to the view switcher). Each one is
+// Overlays: extra information drawn over the board and schematic views (the Overlays button next to the view switcher). Each one is
 // a setting (kept with the other settings), has a key, and works in the views listed here. The logic levels are
 // worked out in levels.ts; voltage colors, the power (heat) of each part, part currents and pin warnings here.
 import { tr } from './i18n';
@@ -13,7 +13,7 @@ import { bodies } from './place';
 import type { Result } from './simulate';
 import type { Settings } from './settings';
 
-export type OverlayKey = 'showCurrent' | 'showVoltage' | 'showWireCurrent' | 'showHeat' | 'showWarnings' | 'showPinLabels' | 'showPinsOnly';
+export type OverlayKey = 'showCurrent' | 'showVoltage' | 'showWireCurrent' | 'showHeat' | 'showWarnings' | 'showPinLabels' | 'showPinsOnly' | 'showMissing' | 'showRules' | 'showLoad';
 export type Overlay = { key: OverlayKey; name: string; hint: string; shortcut: string; views: ('2d' | '3d' | 'sch')[] };
 
 /** The overlays in menu order; `shortcut` is the key that switches one on and off. The colors follow Falstad's
@@ -21,11 +21,14 @@ export type Overlay = { key: OverlayKey; name: string; hint: string; shortcut: s
 export const OVERLAYS: Overlay[] = [
   { key: 'showCurrent', name: 'Current flow', hint: 'Yellow dots move the way the current flows (+ to −); the larger the current, the faster they go', shortcut: '1', views: ['2d', '3d', 'sch'] },
   { key: 'showVoltage', name: 'Voltage and logic levels', hint: 'Nets colored by voltage as in Falstad: green positive, gray 0 V, red negative, brighter the higher. Logic chips: H / L on their pins, floating nets dashed', shortcut: '2', views: ['2d', '3d', 'sch'] },
-  { key: 'showWireCurrent', name: 'Current values', hint: 'The current of every wire and two-pin part, with an arrow the way it flows; wires as thick as their current', shortcut: '3', views: ['2d', 'sch'] },
+  { key: 'showWireCurrent', name: 'Current values', hint: 'The current of every track, wire and two-pin part, with an arrow the way it flows', shortcut: '3', views: ['2d', 'sch'] },
   { key: 'showHeat', name: 'Heat', hint: 'Parts colored by the power they turn into heat: the more, the darker (pale yellow, orange, red, dark red at the rating)', shortcut: '4', views: ['2d', '3d', 'sch'] },
   { key: 'showWarnings', name: 'Warnings', hint: 'Pins connected to nothing, and CMOS inputs left floating (they pick up noise and switch at random)', shortcut: '5', views: ['2d', '3d', 'sch'] },
   { key: 'showPinLabels', name: 'Pin labels', hint: 'The name of every pin of every part', shortcut: '6', views: ['2d', 'sch'] },
-  { key: 'showPinsOnly', name: 'Pins only', hint: 'The parts on the boards are hidden: only their pins (with their names) and the wires are shown, to check what goes where', shortcut: '7', views: ['2d', '3d'] },
+  { key: 'showPinsOnly', name: 'Pins only', hint: 'The parts on the board are hidden: only their pads (with their names) and the copper are shown', shortcut: '7', views: ['2d', '3d'] },
+  { key: 'showMissing', name: 'Missing connections', hint: 'Thin lines between pads that belong together and are not joined by copper yet', shortcut: '8', views: ['2d'] },
+  { key: 'showRules', name: 'Rule errors', hint: 'Marks where the board breaks the design rules: copper too near, shorts, thin tracks, unconnected pins, parts on top of each other', shortcut: '9', views: ['2d'] },
+  { key: 'showLoad', name: 'Track load', hint: 'Tracks colored by their current against what their width carries at 10 °C of heating (IPC-2221)', shortcut: '0', views: ['2d'] },
 ];
 /** Keys of the overlays; L also switches the voltage and logic levels overlay. */
 export const OVERLAY_KEYS: Record<string, OverlayKey> = { ...Object.fromEntries(OVERLAYS.map((o) => [o.shortcut.toLowerCase(), o.key])), l: 'showVoltage' };
@@ -94,6 +97,13 @@ export function heatColor(load: number) {
 }
 /** How strongly a load shows (0–1): faint at a few percent, full at the rating. */
 export const heatAlpha = (load: number) => Math.min(0.9, 0.35 + 0.55 * Math.sqrt(Math.min(1, load)));
+
+/** The current (A) a track `w` mm wide of 35 µm copper carries while it gets `rise` °C warmer (IPC-2221); a track inside the
+ *  board gives its heat off worse and carries half. */
+export function trackLimit(w: number, inner = false, rise = 10) {
+  const area = (w / 0.0254) * (35 / 25.4); // square mils
+  return (inner ? 0.024 : 0.048) * rise ** 0.44 * area ** 0.725;
+}
 
 /** Where a hot part glows in 3D: the middle of its body, its top and its size. */
 export function heatSpot(inst: PartInst) {

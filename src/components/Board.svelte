@@ -1,48 +1,67 @@
 <script lang="ts">
+  // The board from above (or from below): copper by layers, pads, parts, wires and instruments, the overlays, and the
+  // drawing tools' previews. What the tools do is in lib/pcb/tool.svelte.ts.
   import { tr } from '../lib/i18n';
   import { nameOf, pinText } from '../lib/parts/names';
-  import { ROW_LABELS, boardRect, colsOf, railXs, holeAt, holeName, boardsOf, turnsOf, useBoards } from '../lib/board';
-  import { pinPositions, syncEnds, wireBows, wireMid, wirePath, type Circuit, type End, type PartInst, type Pt, type Wire } from '../lib/circuit';
+  import { pinPositions, syncEnds, transformOf, wireBows, wireMid, wirePath, type Circuit, type End, type PartInst, type Pt, type Wire } from '../lib/circuit';
   import { PART } from '../lib/parts';
   import { viewOf, type Result } from '../lib/simulate';
   import type { Settings } from '../lib/settings';
-  import { addWire, wireTip, readout, steadyCurrent, pressDown, pressUp, holeTip, partTip, notesFor, Flow, flowKeys, dotGaps, MIN_FLOW, sameEnd, terminalTip } from '../lib/editor';
-  import { badgeSpot, badgeSvg, collides, deskRects, nearestFree } from '../lib/place';
-  import { boardFits, dockInstrument, moveBoard, snapBoard } from '../lib/arrange';
+  import { addWire, wireTip, readout, steadyCurrent, pressDown, pressUp, partTip, notesFor, Flow, flowKeys, dotGaps, MIN_FLOW, sameEnd, terminalTip } from '../lib/editor';
+  import { area, badgeSpot, badgeSvg, deskRects } from '../lib/place';
   import { burnReason, burnt, type Msg } from '../lib/messages';
   import Tip from './Tip.svelte';
   import { picture } from '../lib/image';
   import { circuitNets, netMembers, netOf } from '../lib/nets';
   import { hiddenPins, pinLabels, pinsOnlyHides } from '../lib/pins';
   import { LEVEL_NAMES, type Levels } from '../lib/levels';
-  import { heatAlpha, heatColor, heatOf, partCurrent, pinWarnings, voltColor, voltRange, wireWidth } from '../lib/overlays';
+  import { heatAlpha, heatColor, heatOf, partCurrent, pinWarnings, trackLimit, voltColor, voltRange, wireWidth } from '../lib/overlays';
   import { si } from '../lib/parts/format';
   import { useGlow } from '../lib/parts/light';
   import { PanelInput, controlTip, controlAt, controlCursor, localPoint } from '../lib/controls';
+  import { copperOf, nodeName, type Copper, type Item } from '../lib/pcb/copper';
+  import { art2d, bodyBox, offBoard } from '../lib/pcb/footprints';
+  import { fillPath } from '../lib/pcb/zones';
+  import { BIT, LAYER_COLORS, LAYER_NAMES, toMm, type Layer } from '../lib/pcb/types';
+  import { airwires } from '../lib/pcb/ratsnest';
+  import { drc } from '../lib/pcb/drc';
+  import { violationText } from '../lib/pcb/drc-text';
+  import { pathLength } from '../lib/pcb/geom';
+  import { endAt, type BoardTool } from '../lib/pcb/tool.svelte';
 
   type Props = {
     circuit: Circuit;
     result: Result;
     settings: Settings;
+    tool: BoardTool;
     selected: string | null;
     /** Saves an undo step before a change (optionally the given earlier JSON state). */
     snapshot: (json?: string) => void;
-    /** Opens the part/wire window next to the mouse. */
+    /** Opens the window of a part, wire, track… next to the mouse. */
     onedit: (id: string, x: number, y: number) => void;
     /** Diagnostics, shown in the hover tips. */
     messages: Msg[];
     /** Logic levels of the nets (logic overlay), when worked out. */
     levels?: Levels | null;
   };
-  let { circuit, result, settings, selected = $bindable(), snapshot, onedit, messages, levels = null }: Props = $props();
+  let { circuit, result, settings, tool, selected = $bindable(), snapshot, onedit, messages, levels = null }: Props = $props();
+  /** The circuit as plain data, and as it is shown: with what is being dragged. */
+  const plain = $derived($state.snapshot(circuit) as Circuit);
+  const shown = $derived(tool.draft ?? plain);
+  const pcb = $derived(shown.pcb!);
+  const real = $derived(settings.look === 'real');
+  /** Copper of the board; of a draft without its areas (they fill again when it is dropped). */
+  const copper: Copper = $derived(tool.draft ? copperOf({ ...shown, pcb: { ...pcb, zones: [] } }) : copperOf(plain));
+  const areas = $derived(copperOf(plain).areas);
+
   // Overlays (see overlays.ts): voltage colors and logic levels, current values, heat, warnings, pin labels.
   const logic = $derived(settings.showVoltage ? levels : null);
   const heat = $derived(settings.showHeat ? heatOf(circuit, result) : []);
   const warnings = $derived(settings.showWarnings && levels ? pinWarnings(circuit, levels) : []);
   const range = $derived(voltRange(result));
-  /** Voltage color of a strip, wire (`w:<id>`) or pin's net with the voltage overlay on (none: floating, or off). */
-  const vc = (key: string, v?: number) => {
-    if (!logic) return undefined;
+  /** Voltage color of a node, wire (`w:<id>`) or pin's net with the voltage overlay on (none: floating, or off). */
+  const vc = (key: string | undefined, v?: number) => {
+    if (!logic || !key) return undefined;
     const n = logic.of(key);
     if (n?.level === 'Z') return undefined;
     const x = n?.v ?? v;
@@ -55,51 +74,71 @@
     const p = (a: number, b: number) => `${(at.x + ux * a - uy * b).toFixed(3)},${(at.y + uy * a + ux * b).toFixed(3)}`;
     return `${p(s, 0)} ${p(-s * 0.6, s * 0.6)} ${p(-s * 0.6, -s * 0.6)}`;
   };
-  const boxOf = (inst: PartInst) => {
-    const b = PART[inst.type].box;
-    return typeof b === 'function' ? b(inst.p) : b;
-  };
-  /** Logic level of a strip, wire (`w:<id>`) or pin, with the overlay on. */
-  const lv = (key: string) => logic?.level(key);
+  const nv = (node: string | undefined) => (node === undefined ? undefined : result.v[node]);
+  /** Logic level of a node, wire (`w:<id>`) or pin, with the overlay on. */
+  const lv = (key: string | undefined) => (key ? logic?.level(key) : undefined);
 
-  const boards = $derived(boardsOf(circuit));
-  const holes = $derived([...useBoards(boards)]);
-  /** The boards and the instruments behind them. */
+  // ---- layers ----
+  const active = $derived(tool.active);
+  /** Layers in the order they are drawn: the far side first, the active one on top. */
+  const stack = $derived.by(() => {
+    const l = [...tool.layers].filter((x) => tool.shown(x));
+    if (!tool.flipped) l.reverse();
+    if (real) return l.filter((x) => x === (tool.flipped ? 'B' : tool.layers[0] === 'B' ? 'B' : 'F'));
+    return [...l.filter((x) => x !== active), ...l.filter((x) => x === active)];
+  });
+  const colorOf = (l: Layer) => (real ? '#2f8f5b' : LAYER_COLORS[l]);
+  const dimmed = (l: Layer) => !real && settings.otherLayers === 'dim' && l !== active;
+  const holes = $derived(copper.items.filter((x) => x.hole));
+  const smd = (l: Layer) => copper.items.filter((x) => x.kind === 'pad' && !x.hole && x.mask & BIT[l]);
+  /** SVG outline of a pad. */
+  const outlineOf = (x: Item) => (x.pts.length === 1 ? `M${x.pts[0].x} ${x.pts[0].y}h0` : `M${x.pts.map((p) => `${p.x} ${p.y}`).join('L')}${x.pts.length > 2 ? 'Z' : ''}`);
+
+  // ---- parts ----
+  const drawing = $derived(tool.tool !== 'select' && tool.tool !== 'cable' && tool.tool !== 'measure');
+  const own = (inst: PartInst) => !offBoard(inst.type);
+  /** On the side that is looked at. */
+  const near = (inst: PartInst) => (inst.side === 'b') === tool.flipped;
+  const bench = $derived(tool.flipped ? [] : shown.parts.filter((p) => !own(p)));
+  /** How a part is drawn: 1 = as it looks. */
+  const solid = (inst: PartInst) => (!near(inst) ? 0.1 : tool.parts === 'outline' ? 0 : tool.parts === 'faded' ? 0.35 : drawing ? 0.22 : 1);
+
+  /** The board and the instruments behind it. */
   function home() {
-    const rs = deskRects(circuit);
-    const [x0, y0] = [Math.min(...rs.map((r) => r.x0)) - 5.4, Math.min(...boards.map((b) => boardRect(b).y0 - 13.5), ...rs.map((r) => r.y0 - 2))];
-    return { x: x0, y: y0, w: Math.max(...rs.map((r) => r.x1)) + 1.4 - x0, h: Math.max(...rs.map((r) => r.y1)) + 0.5 - y0 };
+    const rs = tool.flipped ? [{ x0: 0, y0: 0, x1: circuit.pcb!.w, y1: circuit.pcb!.h }] : deskRects($state.snapshot(circuit) as Circuit);
+    const [x0, y0] = [Math.min(...rs.map((r) => r.x0)) - 4.5, Math.min(...rs.map((r) => r.y0)) - 2.8];
+    return { x: x0, y: y0, w: Math.max(...rs.map((r) => r.x1)) + 1.6 - x0, h: Math.max(...rs.map((r) => r.y1)) + 2 - y0 };
   }
   let vb = $state(home());
   let svg: SVGSVGElement;
-  let hover = $state<{ text: string; x: number; y: number; part?: string; hole?: Pt } | null>(null);
-  let hoverStrip = $state<string | null>(null);
-  /** The hovered strip, wire (`w:<id>`) or terminal (`part.pin`): its whole net is highlighted. */
+  /** Everything on the board is in this group (turned over when the board is seen from below). */
+  let world: SVGGElement;
+  let hover = $state<{ text: string; x: number; y: number; part?: string; track?: string } | null>(null);
+  /** The hovered node, wire (`w:<id>`) or pin (`part.pin`): its whole net is highlighted. */
   let hoverKey = $state<string | null>(null);
   /** Nets of the circuit, recomputed only when the circuit changes. */
-  const nets = $derived(circuitNets(circuit));
-  /** Strips, wires and pins of the hovered net. */
-  const net = $derived(hoverKey === null || settings.highlight !== 'net' ? null : netMembers(nets, netOf(nets, hoverKey)));
+  const nets = $derived(circuitNets(plain));
+  /** The net that is lit: the hovered one, or that of the track being drawn. */
+  const litKey = $derived(tool.routing?.from.node ?? (settings.highlight === 'net' ? hoverKey : null));
+  const net = $derived(litKey === null || litKey === undefined ? null : netMembers(nets, netOf(nets, litKey)));
+  const lit = (node: string | undefined) => !!net && !!node && net.nodes.has(node);
+  /** Pads of the declared net of the track being drawn: where it can go. */
+  const wanted = $derived(new Set(tool.routing?.net ? pcb.nets.find((n) => n.id === tool.routing!.net)?.pins : tool.from?.ref ? tool.net(tool.from.ref)?.pins : []));
   /** Net voltage at a wire, for its tip. */
-  function wireVolts(w: Circuit['wires'][number]) {
-    const node = w.a.on ?? holeAt(w.a.x, w.a.y)?.strip ?? (w.b.on || holeAt(w.b.x, w.b.y)?.strip);
-    const v = node && result.v[node];
-    return typeof v === 'number' ? ` · ${readout(result, `v:${node}`, v, 'V')}` : '';
+  function wireVolts(w: Wire) {
+    const v = w.a.on ? result.pinV[w.a.on] : undefined;
+    return typeof v === 'number' ? ` · ${si(v, 'V')}` : '';
   }
   let wireStart = $state<End | null>(null);
   let cursor = $state<Pt>({ x: 0, y: 0 });
-  let drag: { id: string; dx: number; dy: number; moved: boolean; before: string; x: number; y: number } | null = null;
-  /** The dragged part overlaps another one: it is outlined red and goes back to its last free spot when dropped. */
-  let blocked = $state(false);
+  /** A part pressed: a click on it acts (push buttons), a drag moves it. */
+  let pressed: { id: string; at: Pt; cx: number; cy: number } | null = null;
   let pan: { cx: number; cy: number; x: number; y: number; scale: number; moved: boolean } | null = null;
-  /** A hole pressed: a click there starts or ends a wire, dragging from it moves the view (as the empty background). */
-  let pressedHole: End | null = null;
-  /** A board dragged by its handle or edge; `blockedBoard`: it would overlap something where the mouse is. */
-  let boardDrag = $state<{ k: number; dx: number; dy: number; before: string; moved: boolean } | null>(null);
-  let blockedBoard = $state(false);
-  /** A wire end being dragged to another hole or terminal; `from`: where it was (it goes back there if dropped
-   *  where it cannot plug in). */
-  let endDrag = $state<{ id: string; end: 'a' | 'b'; from: End; before: string; moved: boolean; ok: boolean } | null>(null);
+  /** A box drawn with Shift to select several things. */
+  let box = $state<{ a: Pt; b: Pt } | null>(null);
+  /** A wire end being dragged to another pad or terminal: `to` where the mouse is (it goes back if dropped where it
+   *  cannot go). */
+  let endDrag = $state<{ id: string; end: 'a' | 'b'; to: End; ok: boolean } | null>(null);
   /** How close (pitches) to a wire's end a press grabs the end instead of the whole wire. */
   const END_GRAB = 0.55;
   const ENDS = ['a', 'b'] as const;
@@ -109,11 +148,12 @@
     e.stopPropagation();
     selected = w.id;
     wireStart = null;
-    endDrag = { id: w.id, end, from: { ...w[end] }, before: JSON.stringify(circuit), moved: false, ok: true };
+    endDrag = { id: w.id, end, to: { ...w[end] }, ok: false };
     svg.setPointerCapture(e.pointerId);
   }
   /** Straight wires on top of each other are bent apart, so each one shows (see wireBows). */
-  const bows = $derived(wireBows(circuit.wires));
+  const bows = $derived(wireBows(shown.wires));
+  const wires = $derived(tool.flipped ? [] : shown.wires.map((w) => (endDrag?.id === w.id ? { ...w, [endDrag.end]: endDrag.to } : w)));
   /** The wire under the mouse (its ends get handles) and the end the mouse is close enough to grab. */
   let hoverWire = $state<string | null>(null);
   let nearEnd = $state<{ id: string; end: 'a' | 'b' } | null>(null);
@@ -132,85 +172,52 @@
     return d(w[end]) <= END_GRAB ? { id: w.id, end } : null;
   }
   function wireDown(e: PointerEvent, w: Wire) {
+    if (e.button !== 0 || wireStart || tool.tool !== 'select') return;
     e.stopPropagation();
-    wireStart = null;
-    const g = toGrid(e);
-    const d = (q: Pt) => Math.hypot(q.x - g.x, q.y - g.y);
-    const end = d(w.a) <= d(w.b) ? 'a' : 'b';
-    if (d(w[end]) <= END_GRAB) return endDown(e, w, end);
+    const near = endNear(e, w);
+    if (near) return endDown(e, circuit.wires.find((x) => x.id === w.id)!, near.end);
     selected = w.id;
-  }
-  /** The hole or instrument terminal under the cursor, if a wire end can go there. */
-  function endTarget(at: Pt): End | null {
-    let near = 0.7, term: End | null = null;
-    for (const inst of circuit.parts)
-      for (const q of pinPositions(inst)) {
-        const d = q.terminal ? Math.hypot(q.x - at.x, q.y - at.y) : 1;
-        if (d < near) (near = d), (term = { x: q.x, y: q.y, on: `${inst.id}.${q.id}` });
-      }
-    if (term) return term;
-    const h = holeAt(Math.round(at.x), Math.round(at.y));
-    return h ? { x: h.x, y: h.y } : null;
+    tool.group = [];
   }
   function dragEnd() {
-    const d = endDrag!;
-    const w = circuit.wires.find((x) => x.id === d.id);
+    const d = endDrag!, w = plain.wires.find((x) => x.id === d.id);
     if (!w) return void (endDrag = null);
-    const other = w[d.end === 'a' ? 'b' : 'a'];
-    const to = endTarget(cursor);
-    d.ok = !!to && !sameEnd(to, other);
-    const next: End = to ?? { x: cursor.x, y: cursor.y };
-    if (sameEnd(next, w[d.end]) && next.x === w[d.end].x && next.y === w[d.end].y) return;
-    d.moved = true;
-    w[d.end] = next;
+    const to = endAt(plain, cursor);
+    endDrag = { ...d, to: to ?? { x: cursor.x, y: cursor.y }, ok: !!to && !sameEnd(to, w[d.end === 'a' ? 'b' : 'a']) };
   }
   function dropEnd() {
-    const d = endDrag!;
-    const w = circuit.wires.find((x) => x.id === d.id);
-    // Undo records only a real move: the end plugged in somewhere else.
-    if (w && d.moved && (!d.ok || sameEnd(w[d.end], d.from))) w[d.end] = d.from;
-    else if (w && d.moved) snapshot(d.before);
+    const d = endDrag!, w = circuit.wires.find((x) => x.id === d.id);
     endDrag = null;
+    // Undo records only a real move: the end soldered or plugged in somewhere else.
+    if (!w || !d.ok || sameEnd(w[d.end], d.to)) return;
+    snapshot();
+    w[d.end] = d.to;
   }
 
   export function resetView() {
     vb = home();
   }
-  export function cancel() {
-    wireStart = null;
+  export function cancel(): boolean {
+    if (wireStart) return (wireStart = null), true;
+    return tool.cancel();
   }
-  /** Centers the view on a part or a wire (problems list), keeping the zoom. */
-  export function focus(id: string) {
-    const inst = circuit.parts.find((p) => p.id === id);
-    const w = circuit.wires.find((w) => w.id === id);
-    const pts = inst ? pinPositions(inst) : w ? [w.a, w.b] : [];
+  /** Centers the view on a part, wire, track or a place (problems list), keeping the zoom. */
+  export function focus(id: string, at?: Pt) {
+    const inst = plain.parts.find((p) => p.id === id), w = plain.wires.find((w) => w.id === id), it = copperOf(plain).items.find((x) => `t:${x.ref}` === id);
+    const pts = at ? [at] : inst ? pinPositions(inst) : w ? [w.a, w.b] : it ? it.pts : [];
     if (!pts.length) return;
-    const [x, y] = [(Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2, (Math.min(...pts.map((p) => p.y)) + Math.max(...pts.map((p) => p.y))) / 2 - (inst ? 1 : 0)];
-    vb = { ...vb, x: x - vb.w / 2, y: y - vb.h / 2 };
+    const [x, y] = [(Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2, (Math.min(...pts.map((p) => p.y)) + Math.max(...pts.map((p) => p.y))) / 2];
+    vb = { ...vb, x: (tool.flipped ? pcb.w - x : x) - vb.w / 2, y: y - vb.h / 2 };
   }
   /** Parts drawn burnt (darkened, with a badge). */
   const scorched = $derived(burnt(circuit, result));
-  /** Where their badges go: the top right corner of the drawing (measured once drawn), else of the body. */
-  let badges = $state<Record<string, Pt>>({});
-  $effect(() => {
-    const at: Record<string, Pt> = {};
-    for (const inst of circuit.parts.filter((p) => scorched.has(p.id))) {
-      const g = svg.querySelector<SVGGraphicsElement>(`[data-part="${inst.id}"] > g`);
-      const b = g?.getBBox();
-      if (!b?.width) continue;
-      const k = inst.rot * 90 * (Math.PI / 180);
-      const corners = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => ({ x: inst.x + x * Math.cos(k) - y * Math.sin(k), y: inst.y + x * Math.sin(k) + y * Math.cos(k) }));
-      at[inst.id] = { x: Math.max(...corners.map((c) => c.x)), y: Math.min(...corners.map((c) => c.y)) };
-    }
-    if (JSON.stringify(at) !== JSON.stringify(badges)) badges = at;
-  });
-  /** A picture of all boards and instruments (File → Export), without the moving current dots. */
-  export const exportPicture = () => picture(svg, { background: getComputedStyle(svg.parentElement!).backgroundColor, drop: '.flow, .ghost' });
+  /** A picture of the board and instruments (File → Export), without the moving current dots. */
+  export const exportPicture = () => picture(svg, { background: getComputedStyle(svg.parentElement!).backgroundColor, drop: '.flow, .ghost, .dotgrid' });
   /** Board point under a screen position (dropping a part from the components panel). */
   export const gridAt = (x: number, y: number): Pt => toGrid({ clientX: x, clientY: y });
 
   function toGrid(e: { clientX: number; clientY: number }): Pt {
-    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM()!.inverse());
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(world.getScreenCTM()!.inverse());
     return { x: p.x, y: p.y };
   }
 
@@ -219,148 +226,174 @@
   /** The control under the mouse: its part and cursor. */
   let overControl = $state<{ part: string; cursor: string } | null>(null);
   const controlUnder = (inst: PartInst, e: { clientX: number; clientY: number }) => controlAt(inst, localPoint(inst, toGrid(e)));
+  const partOf = (id: string) => circuit.parts.find((p) => p.id === id);
 
   /** Mouse wheel zooms around the cursor; over a knob of an instrument it turns the knob. */
   function wheel(e: WheelEvent) {
     e.preventDefault();
     const id = (e.target as Element).closest?.('[data-part]')?.getAttribute('data-part');
-    const inst = id ? circuit.parts.find((p) => p.id === id) : undefined;
+    const inst = id ? partOf(id) : undefined;
     const ctl = inst && controlUnder(inst, e);
     if (inst && ctl?.knob) {
       panel.wheel(inst, ctl, e.deltaY);
       if (hover) hover = { ...hover, text: controlTip(inst, ctl.id) };
       return;
     }
-    const p = toGrid(e);
-    const w = Math.min(120, Math.max(6, vb.w * Math.exp(e.deltaY * 0.0015)));
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM()!.inverse());
+    const w = Math.min(260, Math.max(2, vb.w * Math.exp(e.deltaY * 0.0015)));
     const k = w / vb.w;
     vb = { x: p.x - (p.x - vb.x) * k, y: p.y - (p.y - vb.y) * k, w, h: vb.h * k };
   }
 
-  /** Dragging the empty background pans the view; a plain click clears the selection. */
-  function down(e: PointerEvent) {
-    if (e.button !== 0 && e.button !== 1) return;
+  function startPan(e: PointerEvent) {
     pan = { cx: e.clientX, cy: e.clientY, x: vb.x, y: vb.y, scale: svg.getScreenCTM()!.a, moved: false };
     svg.setPointerCapture(e.pointerId);
   }
+  /** A press on the background: a drawing tool acts there; with Select it takes a track, or moves the view. */
+  function down(e: PointerEvent) {
+    if (e.button === 1) return startPan(e);
+    if (e.button !== 0) return;
+    cursor = toGrid(e);
+    if (wireStart || tool.tool === 'cable') return wireClick(e);
+    if (tool.tool !== 'select' || tool.picking) {
+      // The view moves by dragging with a tool in the hand too: it acts when the button is released without a move.
+      tool.move(cursor, { join: e.shiftKey });
+      return startPan(e);
+    }
+    if (e.shiftKey) {
+      box = { a: cursor, b: cursor };
+      svg.setPointerCapture(e.pointerId);
+      return;
+    }
+    const id = tool.under(cursor);
+    if (id && !real) {
+      if (e.ctrlKey || e.metaKey) return tool.selectNet(id.slice(2)), (selected = null);
+      if (!tool.group.includes(id)) selected = id;
+      if (id.startsWith('t:') || tool.group.includes(id)) tool.grab(id, cursor), svg.setPointerCapture(e.pointerId);
+      else startPan(e);
+      return;
+    }
+    startPan(e);
+  }
 
   function partDown(e: PointerEvent, id: string) {
-    if (e.button !== 0) return; // the middle button pans the view
+    if (e.button !== 0 || wireStart || tool.picking || (tool.tool !== 'select' && !(offBoard(partOf(id)!.type) && tool.tool !== 'cable'))) return; // the tool or the pan takes it
+    if (e.shiftKey) return; // a box
     e.stopPropagation();
-    const inst = circuit.parts.find((p) => p.id === id)!;
-    const g = toGrid(e);
-    selected = id;
-    wireStart = null;
-    // A button acts on a click; a knob turns only with the wheel (a press on it is a press on the part).
+    const inst = partOf(id)!, g = toGrid(e);
     const ctl = controlAt(inst, localPoint(inst, g));
+    if (!tool.group.includes(id)) selected = id;
+    // A button acts on a click; a knob turns only with the wheel (a press on it is a press on the part).
     if (ctl && !ctl.knob) {
       panel.press(inst, ctl);
       if (hover) hover = { ...hover, text: controlTip(inst, ctl.id) };
       svg.setPointerCapture(e.pointerId);
       return;
     }
-    drag = { id, dx: inst.x - g.x, dy: inst.y - g.y, moved: false, before: JSON.stringify(circuit), x: inst.x, y: inst.y };
+    pressed = { id, at: g, cx: e.clientX, cy: e.clientY };
     pressDown(inst);
     svg.setPointerCapture(e.pointerId);
-  }
-
-  function boardDown(e: PointerEvent, k: number) {
-    if (e.button !== 0) return;
-    e.stopPropagation();
-    const g = toGrid(e);
-    selected = `board:${k}`;
-    wireStart = null;
-    boardDrag = { k, dx: boards[k].x - g.x, dy: boards[k].y - g.y, before: JSON.stringify(circuit), moved: false };
-    svg.setPointerCapture(e.pointerId);
-  }
-
-  /** A right click on a board's edge or handle: the board is selected and its window (size) opens. */
-  function boardMenu(e: MouseEvent, k: number) {
-    e.preventDefault();
-    e.stopPropagation();
-    selected = `board:${k}`;
-    hover = null;
-    onedit(`board:${k}`, e.clientX, e.clientY);
-  }
-
-  /** Moves the dragged board where the mouse is, if it fits there (it stays at its last free spot if not). */
-  function dragBoard() {
-    const d = boardDrag!;
-    const at = snapBoard(circuit, d.k, { x: cursor.x + d.dx, y: cursor.y + d.dy });
-    const now = boards[d.k];
-    if (at.x === now.x && at.y === now.y) return void (blockedBoard = false);
-    blockedBoard = !boardFits(circuit, d.k, at);
-    if (blockedBoard) return;
-    if (!d.moved) snapshot(d.before);
-    d.moved = true;
-    moveBoard(circuit, d.k, at);
   }
 
   function move(e: PointerEvent) {
     cursor = toGrid(e);
     if (endDrag) return dragEnd();
-    if (boardDrag) return dragBoard();
+    if (box) return void (box = { ...box, b: cursor });
     if (pan) {
-      const dx = (e.clientX - pan.cx) / pan.scale;
-      const dy = (e.clientY - pan.cy) / pan.scale;
-      // A few pixels of wobble is still a click (on a hole: a wire).
+      // A few pixels of wobble is still a click.
       if (Math.hypot(e.clientX - pan.cx, e.clientY - pan.cy) > 4) pan.moved = true;
       if (!pan.moved) return;
-      vb.x = pan.x - dx;
-      vb.y = pan.y - dy;
+      vb.x = pan.x - (e.clientX - pan.cx) / pan.scale;
+      vb.y = pan.y - (e.clientY - pan.cy) / pan.scale;
       return;
     }
-    if (!drag) return;
-    const inst = circuit.parts.find((p) => p.id === drag!.id);
-    if (!inst) return;
-    let [x, y] = [Math.round(cursor.x + drag.dx), Math.round(cursor.y + drag.dy)];
-    // Instruments dock behind or beside the boards and next to each other (where they fit).
-    if (PART[inst.type].place === 'top') {
-      const at = dockInstrument(circuit, inst, { x, y });
-      if (!collides(circuit, { ...inst, ...at }) || collides(circuit, { ...inst, x, y })) [x, y] = [at.x, at.y];
+    if (pressed && Math.hypot(e.clientX - pressed.cx, e.clientY - pressed.cy) > 4) {
+      const inst = partOf(pressed.id);
+      if (inst) pressUp(inst, true, snapshot), tool.grab(pressed.id, pressed.at);
+      pressed = null;
     }
-    if (x !== inst.x || y !== inst.y) {
-      if (!drag.moved) snapshot(drag.before), pressUp(inst, true, snapshot); // undo only records real moves
-      drag.moved = true;
-      inst.x = x;
-      inst.y = y;
-      blocked = collides(circuit, inst);
-      if (!blocked) (drag.x = x), (drag.y = y);
-    }
+    tool.mouseAt = cursor;
+    if (tool.drag || tool.tool !== 'select' || tool.picking) tool.move(cursor, { join: e.shiftKey });
+    if (tool.drag) return void (hover = null);
+    if (tool.tool !== 'select') return toolTip(e);
+    // Copper under the mouse (parts, wires and terminals have their own handlers).
+    if ((e.target as Element).closest('[data-part], [data-wire], [data-term]')) return;
+    copperTip(e);
   }
 
-  function up() {
+  /** The tip next to a track being drawn or a measurement: length, width, layer. */
+  function toolTip(e: PointerEvent) {
+    const r = tool.routing, plan = tool.plan;
+    if (r && plan) {
+      const length = plan.add.reduce((n, l) => n + pathLength([l.a, l.b]), 0);
+      const text = [`${toMm(length).toFixed(2)} mm`, tr`${+toMm(r.from.w).toFixed(2)} mm wide`, tr(LAYER_NAMES[active]), r.net && pcb.nets.find((n) => n.id === r.net)?.name].filter(Boolean).join(' · ');
+      return tip(e, text);
+    }
+    if (tool.tool === 'measure' && tool.from) {
+      const [a, b] = [tool.from.p, tool.mouse.p];
+      return tip(e, `${toMm(Math.hypot(a.x - b.x, a.y - b.y)).toFixed(2)} mm (x ${toMm(Math.abs(a.x - b.x)).toFixed(2)}, y ${toMm(Math.abs(a.y - b.y)).toFixed(2)})`);
+    }
+    copperTip(e);
+  }
+  /** What the copper under the mouse is: pad, track, via or area, its net and voltage. */
+  function copperTip(e: PointerEvent) {
+    const cu = copperOf(plain);
+    let best: Item | undefined;
+    for (const x of cu.index.near({ x0: cursor.x, y0: cursor.y, x1: cursor.x, y1: cursor.y }, 0.05)) if (x.kind === 'pad' && x.pts.length && Math.hypot(x.c.x - cursor.x, x.c.y - cursor.y) < Math.max(x.x1 - x.x0, x.y1 - x.y0) / 2 && (!best || x.mask & BIT[active])) best = x;
+    const id = best ? null : tool.under(cursor), ref = best?.ref ?? id?.slice(2);
+    if (!ref) return void ((hover = null), (hoverKey = null));
+    const area = id?.startsWith('z:') ? cu.areas.find((a) => a.id === ref) : undefined, zone = id?.startsWith('z:') ? pcb.zones.find((z) => z.id === ref) : undefined;
+    const node = area?.node ?? cu.node.get(ref), v = node ? result.v[node] : undefined;
+    const track = plain.pcb!.tracks.find((t) => t.id === ref), i = track && result.trackI[ref];
+    const name = best ? `${ref}${pinName(ref)}` : track ? tr`Track ${+toMm(track.w).toFixed(2)} mm` : zone ? tr('Copper area') : tr('Via');
+    hoverKey = node ?? null;
+    tip(e, [name, node && (tool.net(best?.ref)?.name ?? nodeName(plain, cu, node)), v !== undefined && readout(result, `v:${node}`, v, 'V'), i !== undefined && si(Math.abs(i), 'A')].filter(Boolean).join(' · '), { track: track ? ref : undefined });
+  }
+  function pinName(ref: string) {
+    const [id, pin] = ref.split('.'), inst = plain.parts.find((p) => p.id === id), def = inst && PART[inst.type], p = def?.pins.find((q) => q.id === pin);
+    return p ? ` ${pinText(def!, p.name)}` : '';
+  }
+
+  function up(e: PointerEvent) {
     if (endDrag) return dropEnd();
+    if (box) {
+      tool.box(box.a, box.b);
+      box = null;
+      return;
+    }
     if (pan && !pan.moved) {
-      if (pressedHole) holeClick(pressedHole);
-      else (selected = null), (wireStart = null);
+      if (tool.tool !== 'select' || tool.picking) tool.click({ finish: e.ctrlKey || e.metaKey, join: e.shiftKey });
+      else {
+        const id = tool.under(cursor);
+        selected = id && !real ? id : null;
+        tool.group = [];
+      }
     }
     pan = null;
-    pressedHole = null;
-    const inst = drag && circuit.parts.find((p) => p.id === drag!.id);
-    if (inst && drag) {
-      pressUp(inst, drag.moved, snapshot);
-      // Dropped on another part: to the nearest free spot, or back to the last one.
-      if (blocked) Object.assign(inst, nearestFree(circuit, inst, 2) ?? { x: drag.x, y: drag.y });
+    if (pressed) {
+      const inst = partOf(pressed.id);
+      if (inst) pressUp(inst, false, snapshot);
+      pressed = null;
+      tool.group = [];
     }
-    drag = null;
-    blocked = false;
-    boardDrag = null;
-    blockedBoard = false;
+    if (tool.drag) tool.drop();
   }
 
-  /** Wire: the first click on a hole or an instrument terminal starts it, the second one finishes it. */
-  function holeClick(h: End) {
+  /** Wires: the first click on a pad or an instrument terminal starts one, the second one finishes it. */
+  function wireClick(e: PointerEvent) {
+    e.stopPropagation();
+    const at = endAt(plain, cursor);
+    if (!at) return void (wireStart = null);
     selected = null;
-    if (!wireStart) return (wireStart = { x: h.x, y: h.y, ...(h.on && { on: h.on }) });
-    if (!sameEnd(wireStart, h)) {
+    if (!wireStart) return void (wireStart = at);
+    if (!sameEnd(wireStart, at)) {
       snapshot();
-      addWire(circuit, wireStart, h);
+      addWire(circuit, wireStart, at);
     }
     wireStart = null;
   }
 
-  // Wire ends on instrument terminals follow the instrument (moved, rotated, deleted).
+  // Cable ends follow their part (moved, rotated, deleted).
   $effect(() => syncEnds(circuit));
 
   function edit(e: MouseEvent, id: string) {
@@ -370,14 +403,23 @@
     hover = null;
     onedit(id, e.clientX, e.clientY);
   }
+  /** A right click on the background: what lies there, or the board. While drawing it stops the track. */
+  function menu(e: MouseEvent) {
+    e.preventDefault();
+    if (wireStart || tool.tool !== 'select' || tool.picking) return void cancel();
+    const p = toGrid(e), id = tool.under(p);
+    if (id) return edit(e, id);
+    if (p.x >= 0 && p.y >= 0 && p.x <= pcb.w && p.y <= pcb.h) edit(e, 'board');
+  }
 
-  const tip = (e: PointerEvent, text: string, at: { part?: string; hole?: Pt } = {}) => (hover = { text, x: e.clientX, y: e.clientY, ...at });
+  const tip = (e: PointerEvent, text: string, at: { part?: string; track?: string } = {}) => (hover = { text, x: e.clientX, y: e.clientY, ...at });
 
   // Current dots: round dots along each current path, moved every frame (see Flow).
+  const layerOfTrack = $derived(new Map(plain.pcb!.tracks.map((t) => [t.id, t.layer])));
   const flows = $derived.by(() => {
-    if (!settings.showCurrent || !settings.running) return [];
+    if (!settings.showCurrent || !settings.running || tool.draft) return [];
     const keys = flowKeys(result.segments);
-    return result.segments.map((s, k) => ({ ...s, key: keys[k] })).filter((s) => Math.abs(s.i) > MIN_FLOW);
+    return result.segments.map((s, k) => ({ ...s, key: keys[k] })).filter((s) => Math.abs(s.i) > MIN_FLOW && (s.track ? stack.includes(layerOfTrack.get(s.track)!) : s.part ? near(plain.parts.find((p) => p.id === s.part) ?? plain.parts[0]) && !tool.flipped : !tool.flipped));
   });
   const flow = new Flow();
   /** The dots are drawn in a layer of their own over the board, so moving them does not repaint the board. */
@@ -397,7 +439,7 @@
         const path = el.firstElementChild as SVGPathElement;
         const id = el.dataset.key! + path.getAttribute('d');
         if (!lengths.has(id)) lengths.set(id, path.getTotalLength());
-        return { key: el.dataset.key!, i: +el.dataset.i!, length: lengths.get(id)!, strip: el.classList.contains('strip'), gap: 0, el };
+        return { key: el.dataset.key!, i: +el.dataset.i!, length: lengths.get(id)!, gap: 0, el };
       });
       dotGaps(paths).forEach((gap, k) => (paths[k].gap = gap));
       const phase = flow.step(paths, dt, settings.currentSpeed);
@@ -424,23 +466,28 @@
     bind:this={svg}
     viewBox="{vb.x} {vb.y} {vb.w} {vb.h}"
     role="application"
-    aria-label={tr('Breadboard')}
+    aria-label={tr('Board')}
+    class:drawing={tool.tool !== 'select' || !!wireStart || !!tool.picking}
     onwheel={wheel}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
     onpointercancel={up}
-    onlostpointercapture={up}
-    oncontextmenu={(e) => e.preventDefault()}
+    onpointerleave={() => ((hover = null), (hoverKey = null))}
+    ondblclick={() => tool.tool !== 'select' && tool.click({ end: true })}
+    oncontextmenu={menu}
   >
     <defs>
       <filter id="blur" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="0.35" /></filter>
       <pattern id="lg-hatch" width="0.3" height="0.3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
         <rect width="0.3" height="0.3" fill="#c9ced4" /><rect width="0.12" height="0.3" fill="#5f6670" />
       </pattern>
+      <pattern id="dotgrid" width={tool.grid} height={tool.grid} patternUnits="userSpaceOnUse">
+        <circle cx="0" cy="0" r={Math.min(0.035, tool.grid * 0.06)} /><circle cx={tool.grid} cy="0" r={Math.min(0.035, tool.grid * 0.06)} /><circle cx="0" cy={tool.grid} r={Math.min(0.035, tool.grid * 0.06)} /><circle cx={tool.grid} cy={tool.grid} r={Math.min(0.035, tool.grid * 0.06)} />
+      </pattern>
       <!-- Selection: a clear outline around the part (the grown shape minus the shape itself). -->
       <filter id="sel" x="-0.3" y="-0.3" width="1.6" height="1.6" primitiveUnits="userSpaceOnUse">
-        <feMorphology in="SourceAlpha" operator="dilate" radius="0.26" result="d" />
+        <feMorphology in="SourceAlpha" operator="dilate" radius="0.2" result="d" />
         <feComposite in="d" in2="SourceAlpha" operator="out" result="ring" />
         <feFlood flood-color="var(--accent)" />
         <feComposite in2="ring" operator="in" />
@@ -455,103 +502,116 @@
       </filter>
     </defs>
 
-    {#each boards as b, k}
-      {@const w = boards.length > 1 ? 6.4 : 1.6}
-      {@const cols = colsOf(b)}
-      {@const rails = railXs(b)}
-      {@const y0 = rails.length ? -0.9 : 2.1}
-      {@const h = rails.length ? 19.8 : 13.8}
-      <g transform="translate({b.x} {b.y}) rotate({turnsOf(b) * 90})">
-        <rect class="board" class:blocked={blockedBoard && boardDrag?.k === k} class:chosen={selected === `board:${k}`} x="-0.9" y={y0} width={cols + 0.8} height={h} rx="0.4" />
-        <rect class="channel" x="-0.9" y="8.2" width={cols + 0.8} height="0.6" />
-        {#if rails.length}
-          {#each [0, 16] as y}
-            <line class="rail plus" x1={rails[0] - 0.5} x2={rails.at(-1)! + 0.5} y1={y - 0.6} y2={y - 0.6} />
-            <line class="rail minus" x1={rails[0] - 0.5} x2={rails.at(-1)! + 0.5} y1={y + 1.6} y2={y + 1.6} />
-            <text class="sign" x="-0.4" y={y + 0.3}>+</text>
-            <text class="sign" x="-0.4" y={y + 1.3}>−</text>
+    <g bind:this={world} class:flip={tool.flipped} transform={tool.flipped ? `translate(${pcb.w} 0) scale(-1 1)` : undefined}>
+    <rect class="board" class:real class:chosen={selected === 'board'} width={pcb.w} height={pcb.h} rx="0.35" data-board />
+    {#if !real && vb.w / tool.grid < 170}<rect class="dotgrid" width={pcb.w} height={pcb.h} fill="url(#dotgrid)" />{/if}
+
+    <!-- Copper, one group for each layer. -->
+    {#each stack as l (l)}
+      <g class="layer" data-layer={l} class:dimmed={dimmed(l)} style:--c={colorOf(l)}>
+        {#if settings.zoneFill || real}
+          {#each areas.filter((a) => a.layer === BIT[l]) as a}
+            <path class="area" class:lit={lit(a.node)} class:stale={!!tool.draft} d={fillPath(a.fill)} style:fill={vc(a.node, result.v[a.node])} />
           {/each}
         {/if}
-        {#each ROW_LABELS as { r, y }}
-          <text class="label" x="-0.5" y={y + 0.25}>{r}</text>
+        {#each pcb.tracks.filter((t) => t.layer === l) as t (t.id)}
+          {@const node = copper.node.get(t.id)}
+          {@const load = settings.showLoad ? Math.abs(result.trackI[t.id] ?? 0) / trackLimit(toMm(t.w), l === '1' || l === '2') : 0}
+          <line class="track" class:lit={lit(node)} class:gone={tool.plan?.remove.includes(t.id)} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} stroke-width={t.w}
+            style:stroke={settings.showLoad ? (load > 0.01 ? heatColor(load) : '#7a828c') : vc(node, nv(node))} data-track={t.id} data-logic={lv(node)} />
         {/each}
-        {#each { length: cols } as _, x}
-          {#if x % 5 === 0 || x === cols - 1}<text class="label" {x} y="8.72">{x + 1}</text>{/if}
+        {#each smd(l) as x}
+          {@const node = copper.node.get(x.ref)}
+          <path class="smd" class:lit={lit(node)} class:want={wanted.has(x.ref)} d={outlineOf(x)} stroke-width={2 * x.r} style:fill={vc(node, nv(node))} style:stroke={vc(node, nv(node))} data-pad={x.ref} />
         {/each}
-        <!-- Drag the board by its edge or by the handle above its top right corner (instrument leads mostly come
-             down on the left); a right click on either opens the board's window (its size). -->
-        <!-- svelte-ignore a11y_no_static_element_interactions (the handle is the labeled control) -->
-        <rect class="edge" x="-0.9" y={y0} width={cols + 0.8} height={h} rx="0.4" onpointerdown={(e) => boardDown(e, k)} oncontextmenu={(e) => boardMenu(e, k)} />
-        <g class="handle" role="button" tabindex="-1" aria-label={tr`Move breadboard ${k + 1}`} data-board={k} transform="translate({cols - 0.1 - w} {y0 - 1.3})" onpointerdown={(e) => boardDown(e, k)} oncontextmenu={(e) => boardMenu(e, k)}>
-          <title>{tr('Drag to move the breadboard · click it and press R to turn it · right-click for its size')}</title>
-          <rect width={w} height="1.1" rx="0.3" />
-          {#each [0, 1, 2] as i}{#each [0, 1] as j}<circle class="grip" cx={0.5 + j * 0.5} cy={0.25 + i * 0.3} r="0.08" />{/each}{/each}
-          {#if boards.length > 1}<text class="label" x="1.4" y="0.75">{tr`Breadboard ${k + 1}`}</text>{/if}
-        </g>
       </g>
     {/each}
 
-    {#each holes as h (h.x + ',' + h.y)}
-      <!-- Only with voltage colors on do the holes follow the simulation (thousands of them, 30 updates a second). -->
-      <rect
-        class="hole"
-        class:lit={hoverStrip === h.strip && settings.highlight !== 'off'}
-        class:net={net?.strips.has(h.strip)}
-        x={h.x - 0.28} y={h.y - 0.28} width="0.56" height="0.56" rx="0.1"
-        data-logic={lv(h.strip)}
-        style:fill={vc(h.strip, result.v[h.strip])}
-        role="button"
-        tabindex="-1"
-        aria-label={holeName(h)}
-        data-hole="{h.x},{h.y}"
-        onpointerenter={(e) => ((hoverStrip = hoverKey = h.strip), tip(e, holeTip(result, h), { hole: h }))}
-        onpointerleave={() => ((hoverStrip = hoverKey = null), (hover = null))}
-        onpointerdown={(e) => e.button === 0 && (pressedHole = h)}
-        oncontextmenu={(e) => (e.preventDefault(), e.stopPropagation(), (hover = null), onedit(`h:${h.x},${h.y}`, e.clientX, e.clientY))}
-      />
+    <!-- Pads and vias with their holes: through all layers. -->
+    {#each holes as x (x.kind + x.ref + x.k)}
+      {@const node = copper.node.get(x.ref)}
+      <g class={x.kind} class:lit={lit(node)} class:want={wanted.has(x.ref)} class:gone={x.kind === 'via' && tool.plan?.remove.includes(x.ref)} data-pad={x.kind === 'pad' ? x.ref : undefined} data-via={x.kind === 'via' ? x.ref : undefined} data-logic={lv(node)}>
+        <path class="ring" d={outlineOf(x)} stroke-width={2 * x.r} style:stroke={vc(node, nv(node))} style:fill={x.pts.length > 2 ? vc(node, nv(node)) : undefined} />
+        <circle class="hole" cx={x.c.x} cy={x.c.y} r={x.hole! / 2} />
+      </g>
     {/each}
 
-    {#each circuit.parts as inst (inst.id)}
+    <!-- Outlines of the copper areas, the chosen one with its corners. -->
+    {#each pcb.zones.filter((z) => tool.shown(z.layer) && !real) as z (z.id)}
+      <path class="zone" class:chosen={selected === `z:${z.id}` || tool.group.includes(`z:${z.id}`)} style:stroke={LAYER_COLORS[z.layer]} d="M{z.pts.map((p) => `${p.x} ${p.y}`).join('L')}Z" data-zone={z.id} />
+      {#if selected === `z:${z.id}` && tool.tool === 'select'}
+        {#each z.pts as p, k}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <rect class="corner" x={p.x - 0.22} y={p.y - 0.22} width="0.44" height="0.44" data-corner="{z.id}.{k}" onpointerdown={(e) => e.button === 0 && (e.stopPropagation(), tool.grabCorner(z.id, k), svg.setPointerCapture(e.pointerId))} />
+        {/each}
+      {/if}
+    {/each}
+
+    <!-- What is selected: outlined over the copper. -->
+    {#each pcb.tracks.filter((t) => selected === `t:${t.id}` || tool.group.includes(`t:${t.id}`)) as t (t.id)}
+      <line class="chosen-track" x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} stroke-width={t.w + 0.14} />
+    {/each}
+    {#each pcb.vias.filter((v) => selected === `t:${v.id}` || tool.group.includes(`t:${v.id}`)) as v (v.id)}
+      <circle class="chosen-via" cx={v.x} cy={v.y} r={v.d / 2 + 0.07} />
+    {/each}
+
+    <!-- Edges to drag: the size of the board. -->
+    {#if tool.tool === 'select'}
+      {#each [['e', pcb.w, 0, pcb.w, pcb.h], ['s', 0, pcb.h, pcb.w, pcb.h], ['se', pcb.w - 0.3, pcb.h, pcb.w, pcb.h]] as const as [side, x1, y1, x2, y2]}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <line class="side {side}" {x1} {y1} {x2} {y2} data-side={side} onpointerdown={(e) => e.button === 0 && (e.stopPropagation(), tool.grabSide(side, toGrid(e)), svg.setPointerCapture(e.pointerId))}><title>{tr('Drag to change the size of the board')}</title></line>
+      {/each}
+    {/if}
+
+    {#each [...shown.parts].sort((p, q) => +near(p) - +near(q)) as inst (inst.id)}
       {@const def = PART[inst.type]}
+      {@const onb = own(inst)}
+      {#if onb || !tool.flipped}
+      {@const alpha = onb ? solid(inst) : 1}
+      {@const b = bodyBox(inst)}
       <g
         class="part"
-        class:selected={selected === inst.id}
-        class:blocked={blocked && selected === inst.id}
+        class:selected={selected === inst.id || tool.group.includes(inst.id)}
+        class:blocked={tool.drag?.kind === 'parts' && tool.drag.blocked && tool.drag.ids.has(inst.id)}
         class:instrument={def.place === 'top'}
+        class:far={onb && !near(inst)}
         class:pins-only={settings.showPinsOnly && pinsOnlyHides(def)}
-        transform="translate({inst.x} {inst.y}) rotate({inst.rot * 90})"
+        class:idle={onb && (drawing || !!wireStart || tool.tool === 'cable')}
+        transform={transformOf(inst)}
         role="button"
         tabindex="0"
         aria-label="{nameOf(def)} {tr(def.label(inst.p))}"
         data-part={inst.id}
+        data-side={inst.side ?? 'f'}
         onpointerdown={(e) => partDown(e, inst.id)}
         onpointermove={(e) => {
-          if (drag) return;
+          if (tool.drag || pan || box) return;
           const ctl = controlUnder(inst, e);
           overControl = ctl ? { part: inst.id, cursor: controlCursor(ctl) } : null;
           tip(e, ctl ? ctl.tip : partTip(circuit, inst.id), { part: inst.id });
         }}
         onpointerleave={() => ((hover = null), (overControl = null))}
         style:cursor={overControl?.part === inst.id ? overControl.cursor : undefined}
-        oncontextmenu={(e) => edit(e, inst.id)}
-        onfocus={() => (selected = inst.id)}
+        oncontextmenu={(e) => { if (tool.tool === 'select' && !wireStart) edit(e, inst.id); }}
+        onfocus={() => tool.tool === 'select' && !tool.group.length && (selected = inst.id)}
       >
-        <g class:burnt={scorched.has(inst.id)}>{@html def.art['2d'](inst.p, { ...viewOf(result, inst), printed: settings.resistorMarking === 'printed', ...useGlow(settings.ledGlow ?? 1) })}</g>
+        {#if onb}<rect class="court" class:thin={alpha === 1} x={b[0]} y={b[1]} width={b[2] - b[0]} height={b[3] - b[1]} />{/if}
+        <g class="body" class:burnt={scorched.has(inst.id)} style:opacity={alpha < 1 ? alpha : undefined}>{@html art2d(inst, { ...viewOf(result, inst), printed: settings.resistorMarking === 'printed', ...useGlow(settings.ledGlow ?? 1) })}</g>
       </g>
-      {@const under = hiddenPins(inst)}
-      {#each pinPositions(inst).filter((p) => !p.terminal) as p}
-        {@const hid = under.some((q) => q.id === p.id)}
-        <circle class="pin" class:under={hid} class:loose={!holeAt(p.x, p.y)} class:net={net?.pins.has(`${inst.id}.${p.id}`)} data-logic={lv(`${inst.id}.${p.id}`)} style:fill={hid ? undefined : vc(`${inst.id}.${p.id}`)} cx={p.x} cy={p.y} r={hid ? 0.2 : 0.16} />
-      {/each}
+      {/if}
       <!-- Legs under the body: their labels while the part is hovered or selected. -->
-      {#if (hover?.part === inst.id || selected === inst.id) && !settings.showPinLabels}
-        {#each under as q}
+      {#if (hover?.part === inst.id || selected === inst.id) && !settings.showPinLabels && near(inst)}
+        {#each hiddenPins(inst) as q}
           <text class="pin-tag" x={q.x} y={q.y - 0.38}>{q.tag}</text>
         {/each}
       {/if}
+      {#if onb && near(inst)}
+        {@const a = area(inst)}
+        <text class="ref" class:real x={(a.x0 + a.x1) / 2} y={a.y0 - 0.18}>{inst.id}</text>
+      {/if}
     {/each}
 
-    {#each circuit.wires as w (w.id)}
+    {#each wires as w (w.id)}
       {@const wl = lv(`w:${w.id}`)}
       {@const ww = settings.showWireCurrent ? wireWidth(steadyCurrent(result, `i:w:${w.id}`, result.wireI[w.id] ?? 0).size) : undefined}
       <path class="casing" class:net={net?.wires.has(w.id)} class:selected={selected === w.id} d={wirePath(w, bows.get(w.id))} style:stroke-width={ww && ww + 0.1} />
@@ -564,23 +624,24 @@
         style:stroke-width={ww}
         role="button"
         tabindex="0"
-        aria-label={tr`Wire ${holeName(w.a)} – ${holeName(w.b)}`}
+        aria-label={tr`Wire ${w.a.on ?? ''} – ${w.b.on ?? ''}`}
         data-wire={w.id}
         onpointerdown={(e) => wireDown(e, w)}
         style:cursor={nearEnd?.id === w.id ? 'move' : undefined}
         onpointermove={(e) => {
+          if (tool.drag || pan || endDrag) return;
           hoverKey = `w:${w.id}`;
           hoverEnd(w.id, endNear(e, w));
-          tip(e, nearEnd ? 'Drag to move this end of the wire' : `${wireTip(result, w.id)}${wireVolts(w)}`);
+          tip(e, nearEnd ? tr('Drag to move this end of the wire') : `${wireTip(result, w.id)}${wireVolts(w)}`);
         }}
         onpointerleave={() => ((hoverKey = null), (hover = null), hoverEnd(null, null))}
         oncontextmenu={(e) => edit(e, w.id)}
-        onfocus={() => (selected = w.id)}
+        onfocus={() => tool.tool === 'select' && (selected = w.id)}
       />
     {/each}
 
     <!-- Instrument terminals: above the wires, so more wires can start at a terminal that has one. -->
-    {#each circuit.parts as inst (inst.id)}
+    {#each bench as inst (inst.id)}
       {#each pinPositions(inst).filter((p) => p.terminal) as p}
         {@const on = `${inst.id}.${p.id}`}
         <circle
@@ -594,27 +655,79 @@
           data-term={on}
           onpointerenter={(e) => ((hoverKey = on), tip(e, terminalTip(circuit, result, on)))}
           onpointerleave={() => ((hoverKey = null), (hover = null))}
-          onpointerdown={(e) => e.button === 0 && (e.stopPropagation(), holeClick({ x: p.x, y: p.y, on }))}
+          onpointerdown={(e) => e.button === 0 && ((cursor = { x: p.x, y: p.y }), wireClick(e))}
         />
       {/each}
     {/each}
+
+    <!-- Connections still to be laid. -->
+    {#if settings.showMissing}
+      <g class="missing" aria-hidden="true">
+        {#each airwires(tool.draft ? { ...shown, pcb: { ...pcb, zones: [] } } : plain) as a}
+          <line x1={a.a.x} y1={a.a.y} x2={a.b.x} y2={a.b.y} class:mine={tool.routing?.net === a.net.id} data-missing={a.net.name} />
+        {/each}
+      </g>
+    {/if}
+
+    <!-- What the drawing tools would put on the board. -->
+    <g class="ghost" aria-hidden="true">
+      {#if tool.plan}
+        {#each tool.plan.moved as l}<line class="track" style:--c={colorOf(l.layer)} x1={l.a.x} y1={l.a.y} x2={l.b.x} y2={l.b.y} stroke-width={l.w} />{/each}
+        {#each tool.plan.add as l}
+          <line class="halo" class:bad={!tool.plan.ok} x1={l.a.x} y1={l.a.y} x2={l.b.x} y2={l.b.y} stroke-width={l.w + (2 * pcb.rules.clear) / 2.54} />
+          <line class="track new" class:bad={!tool.plan.ok} style:--c={LAYER_COLORS[l.layer]} x1={l.a.x} y1={l.a.y} x2={l.b.x} y2={l.b.y} stroke-width={l.w} />
+        {/each}
+        {#each tool.plan.vias as v}<circle class="new-via" class:bad={!tool.plan.ok} cx={v.x} cy={v.y} r={(v.d + v.h) / 4} stroke-width={(v.d - v.h) / 2} />{/each}
+        {#each tool.plan.hits as x}<path class="clash" d={outlineOf(x)} stroke-width={2 * x.r + 0.12} />{/each}
+      {/if}
+      {#if tool.drag && 'plan' in tool.drag && tool.drag.plan}
+        {#each tool.drag.plan.hits as x}<path class="clash" d={outlineOf(x)} stroke-width={2 * x.r + 0.12} />{/each}
+      {/if}
+      {#if tool.tool === 'route'}
+        <circle class="spot" class:on={!!tool.mouse.item} cx={tool.mouse.p.x} cy={tool.mouse.p.y} r={tool.widthFor() / 2 + 0.05} />
+      {/if}
+      {#if tool.tool === 'zone' && tool.corners.length}
+        <path class="outline" style:stroke={LAYER_COLORS[active]} d="M{[...tool.corners, tool.mouse.p].map((p) => `${p.x} ${p.y}`).join('L')}" />
+        <circle class="first" cx={tool.corners[0].x} cy={tool.corners[0].y} r="0.25" />
+      {/if}
+      {#if tool.tool === 'connect' && tool.from}<line class="rubber" x1={tool.from.p.x} y1={tool.from.p.y} x2={cursor.x} y2={cursor.y} />{/if}
+      {#if tool.tool === 'measure' && (tool.from || tool.measured)}
+        {@const [a, b] = tool.measured ?? [tool.from!.p, tool.mouse.p]}
+        <line class="ruler" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
+        <circle class="ruler-end" cx={a.x} cy={a.y} r="0.12" /><circle class="ruler-end" cx={b.x} cy={b.y} r="0.12" />
+        {#if tool.measured}<text class="tag" x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 0.4}>{toMm(Math.hypot(a.x - b.x, a.y - b.y)).toFixed(2)} mm</text>{/if}
+      {/if}
+      {#if wireStart}<line class="rubber" x1={wireStart.x} y1={wireStart.y} x2={cursor.x} y2={cursor.y} />{/if}
+      {#if box}<rect class="lasso" x={Math.min(box.a.x, box.b.x)} y={Math.min(box.a.y, box.b.y)} width={Math.abs(box.a.x - box.b.x)} height={Math.abs(box.a.y - box.b.y)} />{/if}
+    </g>
 
     <!-- Overlays drawn over parts and wires (they do not take the mouse). -->
     <g class="overlay" aria-hidden="true">
       {#each heat as hp (hp.id)}
         {@const inst = circuit.parts.find((p) => p.id === hp.id)}
-        {#if inst}
-          {@const [x0, y0, x1, y1] = boxOf(inst)}
-          <g transform="translate({inst.x} {inst.y}) rotate({inst.rot * 90})">
-            <rect class="heat" x={x0 - 0.15} y={y0 - 0.15} width={x1 - x0 + 0.3} height={y1 - y0 + 0.3} rx="0.4" fill={heatColor(hp.load)} fill-opacity={heatAlpha(hp.load) * 0.6} stroke={heatColor(hp.load)} data-heat={inst.id} />
-          </g>
-          {@const pins = pinPositions(inst)}
-          <text class="tag heat-tag" class:over={hp.load >= 1} x={Math.min(...pins.map((p) => p.x))} y={Math.min(...pins.map((p) => p.y)) - 0.55}>{si(hp.w, 'W')}{hp.load >= 1 ? ' !' : ''}</text>
+        {#if inst && (offBoard(inst.type) ? !tool.flipped : near(inst))}
+          {@const a = area(inst)}
+          <rect class="heat" x={a.x0 - 0.15} y={a.y0 - 0.15} width={a.x1 - a.x0 + 0.3} height={a.y1 - a.y0 + 0.3} rx="0.4" fill={heatColor(hp.load)} fill-opacity={heatAlpha(hp.load) * 0.6} stroke={heatColor(hp.load)} data-heat={inst.id} />
+          <text class="tag heat-tag" class:over={hp.load >= 1} x={a.x0} y={a.y1 + 0.5}>{si(hp.w, 'W')}{hp.load >= 1 ? ' !' : ''}</text>
         {/if}
       {/each}
+      {#if settings.showLoad}
+        {#each pcb.tracks.filter((t) => stack.includes(t.layer)) as t (t.id)}
+          {@const load = Math.abs(result.trackI[t.id] ?? 0) / trackLimit(toMm(t.w), t.layer === '1' || t.layer === '2')}
+          {#if load > 0.05 && Math.hypot(t.a.x - t.b.x, t.a.y - t.b.y) > 1.2}<text class="tag" class:over={load > 1} x={(t.a.x + t.b.x) / 2} y={(t.a.y + t.b.y) / 2 + 0.15} data-load={t.id}>{Math.round(load * 100)}%</text>{/if}
+        {/each}
+      {/if}
       {#if settings.showWireCurrent}
-        <!-- The current of each wire and two-pin part, with an arrow the way it flows (positive: first end to second). -->
-        {#each circuit.wires as w (w.id)}
+        <!-- The current of each track, wire and two-pin part, with an arrow the way it flows (positive: first end to second). -->
+        {#each pcb.tracks.filter((t) => stack.includes(t.layer) && Math.hypot(t.a.x - t.b.x, t.a.y - t.b.y) > 1.6) as t (t.id)}
+          {@const i = result.trackI[t.id] ?? 0}
+          {#if Math.abs(i) >= 1e-5}
+            {@const mid = { x: (t.a.x + t.b.x) / 2, y: (t.a.y + t.b.y) / 2 }}
+            <polygon class="amp-arrow" points={arrow(mid, (t.b.x - t.a.x) * i, (t.b.y - t.a.y) * i, 0.24)} />
+            <text class="tag amp" x={mid.x} y={mid.y - 0.36} data-track-current={t.id}>{si(Math.abs(i), 'A')}</text>
+          {/if}
+        {/each}
+        {#each wires as w (w.id)}
           {@const c = steadyCurrent(result, `i:w:${w.id}`, result.wireI[w.id] ?? 0)}
           {#if c.size >= 1e-5}
             {@const mid = wireMid(w, bows.get(w.id))}
@@ -624,7 +737,7 @@
             <text class="tag amp" x={mid.x} y={mid.y - 0.42} data-wire-current={w.id}>{c.text}</text>
           {/if}
         {/each}
-        {#each circuit.parts as inst (inst.id)}
+        {#each circuit.parts.filter((p) => own(p) && near(p)) as inst (inst.id)}
           {@const now = partCurrent(result, inst)}
           {@const c = now === undefined ? undefined : steadyCurrent(result, `i:${inst.id}#0`, now)}
           {#if c && c.size >= 1e-5}
@@ -666,7 +779,7 @@
         {/each}
       {/if}
       {#if settings.showPinLabels || settings.showPinsOnly}
-        {#each circuit.parts.filter((p) => settings.showPinLabels || pinsOnlyHides(PART[p.type])) as inst (inst.id)}
+        {#each shown.parts.filter((p) => (settings.showPinLabels || pinsOnlyHides(PART[p.type])) && (own(p) || !tool.flipped)) as inst (inst.id)}
           {@const flat = PART[inst.type].flat}
           {#each pinLabels(inst) as p (p.id)}
             {@const [dx, dy] = p.side}
@@ -681,48 +794,60 @@
       {/if}
     </g>
 
-    {#each circuit.parts.filter((p) => scorched.has(p.id)) as inst (inst.id)}
-      {@const at = badges[inst.id] ?? badgeSpot(inst)}
+    <!-- Broken design rules. -->
+    {#if settings.showRules && !tool.draft}
+      {#each drc(plain).filter((v) => v.rule !== 'missing' || !settings.showMissing) as v}
+        {@const t = violationText(plain, v)}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <g class="rule {v.severity}" transform="translate({v.at.x} {v.at.y})" data-rule={v.rule} onpointermove={(e) => (e.stopPropagation(), tip(e, `${t.text} ${t.fix}`))} onpointerleave={() => (hover = null)}>
+          <circle r="0.42" /><path d="M-0.2 -0.2L0.2 0.2M0.2 -0.2L-0.2 0.2" />
+        </g>
+      {/each}
+    {/if}
+
+    {#each circuit.parts.filter((p) => scorched.has(p.id) && (own(p) ? near(p) : !tool.flipped)) as inst (inst.id)}
+      {@const at = badgeSpot(inst)}
       <g class="badge" transform="translate({at.x} {at.y})" data-burnt={inst.id}>{@html badgeSvg(0.36)}<text class="why" x="0.5" y="0.13">{burnReason(circuit, result, inst.id)}</text></g>
     {/each}
 
-    <!-- The ends of the selected or hovered wire: drag one to another hole or terminal. -->
-    {#each circuit.wires.filter((w) => w.id === selected || w.id === hoverWire || w.id === endDrag?.id) as w (w.id)}
-      {#each ENDS as end}
-        <circle
-          class="wire-end"
-          class:bad={endDrag?.id === w.id && endDrag.end === end && !endDrag.ok}
-          class:near={nearEnd?.id === w.id && nearEnd.end === end}
-          onpointerenter={() => hoverEnd(w.id, { id: w.id, end })}
-          onpointerleave={() => hoverEnd(null, null)}
-          cx={w[end].x} cy={w[end].y} r="0.42"
-          role="button"
-          tabindex="-1"
-          aria-label={tr`Wire end ${holeName(w[end])}`}
-          data-wire-end="{w.id}.{end}"
-          onpointerdown={(e) => endDown(e, w, end)}
-        />
+    <!-- The ends of the selected or hovered wire: drag one to another pad or terminal. -->
+    {#if tool.tool === 'select' && !wireStart}
+      {#each wires.filter((w) => w.id === selected || w.id === hoverWire || w.id === endDrag?.id) as w (w.id)}
+        {#each ENDS as end}
+          <circle
+            class="wire-end"
+            class:bad={endDrag?.id === w.id && endDrag.end === end && !endDrag.ok}
+            class:near={nearEnd?.id === w.id && nearEnd.end === end}
+            onpointerenter={() => hoverEnd(w.id, { id: w.id, end })}
+            onpointerleave={() => hoverEnd(null, null)}
+            cx={w[end].x} cy={w[end].y} r="0.36"
+            role="button"
+            tabindex="-1"
+            aria-label={tr`Wire end ${w[end].on ?? ''}`}
+            data-wire-end="{w.id}.{end}"
+            onpointerdown={(e) => endDown(e, w, end)}
+          />
+        {/each}
       {/each}
-    {/each}
-
-    {#if wireStart}
-      <line class="wire ghost" x1={wireStart.x} y1={wireStart.y} x2={cursor.x} y2={cursor.y} />
     {/if}
+    </g>
   </svg>
   <svg class="dots" bind:this={dots} viewBox="{vb.x} {vb.y} {vb.w} {vb.h}" aria-hidden="true">
+    <g transform={tool.flipped ? `translate(${pcb.w} 0) scale(-1 1)` : undefined}>
     {#each flows as f (f.key)}
-      {@const w = f.wire && circuit.wires.find((w) => w.id === f.wire)}
+      {@const w = f.wire && plain.wires.find((w) => w.id === f.wire)}
       {@const d = w ? wirePath(w, bows.get(w.id)) : f.d}
       <!-- The dash pattern set on the group moves both: a dark rim under the yellow dot (cheaper than a filter). -->
-      <g class="flow" class:strip={!f.wire && !f.part} transform={f.transform} data-key={f.key} data-i={f.i}>
+      <g class="flow" class:thin={!!f.track} transform={f.transform} data-key={f.key} data-i={f.i}>
         <path class="rim" {d} />
         <path {d} />
       </g>
     {/each}
+    </g>
   </svg>
 
   {#if hover}
-    <Tip {...hover} notes={notesFor(messages, hover.part, hover.hole)} />
+    <Tip {...hover} notes={notesFor(messages, hover.part, hover.track)} />
   {/if}
 </div>
 
@@ -730,32 +855,75 @@
   /* The chosen background (Options → Background, see backdrops.ts), set by App. */
   .wrap { position: absolute; inset: 0; background: var(--backdrop, var(--stage)); }
   svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
+  svg.drawing { cursor: crosshair; }
   .dots { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
-  .board { fill: var(--board); stroke: var(--board-edge); stroke-width: 0.08; }
-  .board.blocked { stroke: #e53935; stroke-width: 0.25; }
-  .board.chosen { stroke: var(--accent); stroke-width: 0.3; }
-  .edge { fill: none; stroke: transparent; stroke-width: 0.5; pointer-events: stroke; cursor: move; }
-  .handle { cursor: move; }
-  .handle rect { fill: var(--board); stroke: var(--board-edge); stroke-width: 0.06; }
-  .handle .grip { fill: var(--board-ink); }
-  .handle .label { text-anchor: start; }
-  .channel { fill: var(--board-channel); }
-  .rail { stroke-width: 0.12; }
-  .plus { stroke: #d33; }
-  .minus { stroke: #36c; }
-  .sign, .label { font-size: 0.6px; fill: var(--board-ink); text-anchor: middle; }
-  .hole { fill: #3a3a3a; cursor: crosshair; }
-  /* The hovered net: its holes, wires, leg pins and terminals; the hovered strip itself a bit stronger. */
-  .hole.net { fill: #5c5; stroke: #2a2; stroke-width: 0.07; }
-  .hole.lit { fill: #3c3; stroke: #0a0; stroke-width: 0.12; }
-  .pin { fill: #9a9a9a; pointer-events: none; }
-  /* A leg hidden under the body: a ring that shows on dark and light bodies alike. */
-  .pin.under { fill: #e9e9e9; stroke: #111; stroke-width: 0.07; }
+  /* Seen from below everything is mirrored; its texts are turned back. */
+  .flip .overlay text, .flip .ref, .flip .pin-tag, .flip .badge text, .flip .ghost text { transform: scale(-1, 1); transform-box: fill-box; transform-origin: center; }
+  .board { fill: #17211f; stroke: #d6c878; stroke-width: 0.07; }
+  .board.real { fill: #17633d; stroke: #0c3f26; }
+  .board.chosen { stroke: var(--accent); stroke-width: 0.2; }
+  .dotgrid { pointer-events: none; }
+  #dotgrid circle { fill: #7f9a94; opacity: 0.55; }
+  .side { stroke: transparent; stroke-width: 0.45; cursor: ew-resize; }
+  .side.s { cursor: ns-resize; }
+  .side.se { cursor: nwse-resize; stroke-width: 1; stroke-linecap: round; }
+  .side:hover { stroke: color-mix(in srgb, var(--accent) 60%, transparent); }
+  /* Copper: --c is the layer's color. */
+  .layer { pointer-events: none; }
+  .layer.dimmed { opacity: 0.25; }
+  .track { stroke: var(--c); stroke-linecap: round; }
+  .layer .track { opacity: 0.92; }
+  .track.gone, .via.gone { opacity: 0.2; }
+  .track.lit { stroke: color-mix(in srgb, var(--c) 45%, #fff); opacity: 1; }
+  .track[data-logic='Z'] { stroke-dasharray: 0.35 0.22; }
+  .area { fill: var(--c); fill-rule: evenodd; opacity: 0.42; }
+  .area.lit { fill: color-mix(in srgb, var(--c) 55%, #fff); }
+  .area.stale { opacity: 0.18; }
+  .smd { fill: var(--c); stroke: var(--c); stroke-linejoin: round; stroke-linecap: round; }
+  .smd.lit { fill: #d9f5d6; stroke: #d9f5d6; }
+  .pad .ring { fill: none; stroke: #c9a13b; stroke-linecap: round; stroke-linejoin: round; }
+  .pad .ring:not([d$='h0']) { fill: #c9a13b; }
+  .via .ring { fill: none; stroke: #b9c0c7; stroke-linecap: round; }
+  .hole { fill: #0c1212; }
+  .pad.lit .ring, .via.lit .ring { stroke: #7be07b; }
+  .pad.lit .ring:not([d$='h0']) { fill: #7be07b; }
+  .want .ring, .smd.want { stroke: #ffe14d; }
+  .pad, .via { pointer-events: none; }
+  .zone { fill: none; stroke-width: 0.07; stroke-dasharray: 0.35 0.2; pointer-events: none; }
+  .zone.chosen { stroke-width: 0.16; stroke-dasharray: none; }
+  .corner { fill: #fff; stroke: var(--accent); stroke-width: 0.08; cursor: move; }
+  .chosen-track { stroke: #fff; stroke-opacity: 0.75; stroke-linecap: round; pointer-events: none; mix-blend-mode: difference; }
+  .chosen-via { fill: none; stroke: #fff; stroke-width: 0.1; pointer-events: none; }
+  .missing { pointer-events: none; }
+  .missing line { stroke: #dfe6e4; stroke-width: 0.05; opacity: 0.75; }
+  .missing line.mine { stroke: #ffe14d; stroke-width: 0.09; opacity: 1; }
+  .court { fill: transparent; stroke: #9fb7b0; stroke-width: 0.04; opacity: 0.7; }
+  .court.thin { stroke: none; }
+  .far .court { stroke-dasharray: 0.3 0.2; opacity: 0.45; }
+  .ref { font: 600 0.5px sans-serif; text-anchor: middle; fill: #b9d6cf; pointer-events: none; paint-order: stroke; stroke: #0c1514; stroke-width: 0.09px; }
+  .ref.real { fill: #f1f4f2; stroke: none; }
+  .ghost { pointer-events: none; }
+  .halo { stroke: #fff; stroke-opacity: 0.16; stroke-linecap: round; }
+  .halo.bad { stroke: #ff5252; stroke-opacity: 0.3; }
+  .new { opacity: 0.95; }
+  .new.bad { stroke: #ff5252; stroke-dasharray: 0.25 0.2; }
+  .new-via { fill: #0c1212; stroke: #dfe4e8; }
+  .new-via.bad { stroke: #ff5252; }
+  .clash { fill: #ff525266; stroke: #ff5252aa; stroke-linecap: round; stroke-linejoin: round; }
+  .spot { fill: none; stroke: #fff; stroke-width: 0.05; opacity: 0.8; }
+  .spot.on { stroke: #ffe14d; stroke-width: 0.09; }
+  .outline { fill: none; stroke-width: 0.1; }
+  .first { fill: none; stroke: #ffe14d; stroke-width: 0.08; }
+  .rubber { stroke: #dfe6e4; stroke-width: 0.1; stroke-dasharray: 0.3 0.2; }
+  .ruler { stroke: #ffe14d; stroke-width: 0.07; }
+  .ruler-end { fill: #ffe14d; }
+  .lasso { fill: color-mix(in srgb, var(--accent) 15%, transparent); stroke: var(--accent); stroke-width: 0.06; }
+  .rule { cursor: help; }
+  .rule circle { fill: #ffffffe0; stroke: #e53935; stroke-width: 0.09; }
+  .rule path { stroke: #e53935; stroke-width: 0.11; stroke-linecap: round; }
+  .rule.warning circle, .rule.warning path { stroke: #f08c00; }
   .pin-tag { font: bold 0.42px sans-serif; text-anchor: middle; fill: #111; stroke: #fff; stroke-width: 0.12px; paint-order: stroke; pointer-events: none; }
-  .pin.net { fill: #3c3; stroke: #0a0; stroke-width: 0.06; }
-  .pin.loose { fill: #e33; }
   /* Voltage overlay (colors set on the elements, as in Falstad); a floating net is hatched and dashed light gray. */
-  .hole[data-logic='Z'], .pin[data-logic='Z'] { fill: url(#lg-hatch); }
   .wire[data-logic='Z'] { stroke: #a7adb5; stroke-dasharray: 0.2 0.25; }
   .overlay { pointer-events: none; }
   .badge-lv rect { stroke: #fff; stroke-width: 0.06; }
@@ -777,7 +945,7 @@
   .heat { stroke-width: 0.08; filter: url(#blur); }
   .tag { font: bold 0.45px sans-serif; text-anchor: middle; fill: #111; stroke: #fff; stroke-width: 0.13px; paint-order: stroke; }
   .heat-tag { text-anchor: start; fill: #8a3b00; }
-  .heat-tag.over { fill: #d00; }
+  .tag.over { fill: #d00; }
   .pin-tag.all { font-size: 0.34px; }
   .pin-dot { fill: #1f6feb; pointer-events: none; }
   .term { fill: transparent; stroke: transparent; stroke-width: 0.12; cursor: crosshair; }
@@ -787,7 +955,9 @@
   .part.instrument { will-change: transform; }
   .part.selected, .part:focus-visible { filter: url(#sel); }
   /* Pins only: the body all but gone (still there to be clicked and dragged), the pins and their names shown. */
-  .part.pins-only > g { opacity: 0.08; }
+  .part.pins-only > .body { opacity: 0.08 !important; }
+  /* While a tool draws, parts let the mouse through. */
+  .part.idle { pointer-events: none; }
   .part.blocked { filter: url(#bad); }
   /* Burnt parts: scorched (dark, brownish) with a badge; the badge's smoke drifts a little. */
   .burnt { filter: brightness(0.5) sepia(0.7) saturate(1.3) contrast(1.1); }
@@ -807,10 +977,9 @@
   .wire-end.near { fill: var(--accent, #1f6feb); stroke: #fff; r: 0.5; }
   .wire-end.bad { stroke: #e03131; fill: #ffe3e3; }
   .badge .why { font-size: 0.38px; fill: #b3261e; paint-order: stroke; stroke: var(--bg, #fff); stroke-width: 0.12px; font-family: sans-serif; font-weight: 600; pointer-events: none; }
-  .ghost { stroke: #888; stroke-dasharray: 0.3 0.2; pointer-events: none; }
   /* Current dots: zero-length dashes with round caps. A dark rim keeps them visible on yellow and white. */
   .flow { fill: none; stroke: #ffe14d; stroke-width: 0.2; stroke-linecap: round; stroke-dasharray: 0 1.2; }
   .flow .rim { stroke: #5a4200; stroke-width: 0.27; stroke-opacity: 0.7; }
-  .flow.strip { stroke-width: 0.16; stroke-opacity: 0.85; }
-  .flow.strip .rim { stroke-width: 0.22; }
+  .flow.thin { stroke-width: 0.13; }
+  .flow.thin .rim { stroke-width: 0.19; }
 </style>

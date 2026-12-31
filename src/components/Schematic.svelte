@@ -11,8 +11,7 @@
   import { POWER, extent, symbolOf, toLocal, transformOf, upright, type Box } from '../lib/schematic/symbols';
   import { operate } from '../lib/controls';
   import { addPower, connect, disconnect, freeSpot, layout, nearestOnWire, removeSymbol } from '../lib/schematic/layout';
-  import { build } from '../lib/schematic/build';
-  import { boardNode } from '../lib/schematic/netlist';
+  import { schNets } from '../lib/schematic/netlist';
   import type { Place, Schematic } from '../lib/schematic/types';
   import Tip from './Tip.svelte';
   import { picture } from '../lib/image';
@@ -185,22 +184,14 @@
     if (!fitted && syms.length) (resetView(), (fitted = true));
   });
 
-  /** Puts the schematic's connections on the breadboard (keeping what already fits, or from scratch). */
-  function rebuild(fresh = false) {
-    if (!circuit.sch) return;
-    const b = build(plain(circuit), plain(circuit.sch), fresh);
-    circuit.parts = b.parts;
-    circuit.wires = b.wires;
-    circuit.boards = b.boards; // more breadboards when the circuit did not fit
-    status = b.ok ? '' : tr('Some connections did not fit on the breadboard.');
-  }
-  /** A change of connections: undo step, change, then the breadboard follows. */
+  /** A change of connections, kept for undo. */
   function change(f: (s: Schematic) => boolean | void) {
     if (!circuit.sch) return;
-    const before = JSON.stringify(circuit);
-    if (f(circuit.sch) === false) return;
-    snapshot(before);
-    rebuild();
+    const before = JSON.stringify($state.snapshot(circuit.sch));
+    const copy = plain(circuit.sch);
+    if (f(copy) === false || JSON.stringify(copy) === before) return;
+    snapshot();
+    circuit.sch = copy;
   }
 
   function wheel(e: WheelEvent) {
@@ -371,10 +362,6 @@
     circuit.sch = layout(plain(circuit));
     resetView();
   }
-  function fresh() {
-    snapshot();
-    rebuild(true);
-  }
   function rename(e: MouseEvent, id: string) {
     e.preventDefault();
     const p = circuit.sch?.power.find((q) => q.id === id);
@@ -416,12 +403,12 @@
     const ref = drawn[gi].pins.find((p) => !p.startsWith('$'));
     let text = tr('Net (not connected to a part)');
     if (ref) {
-      const [id, pin] = ref.split('.');
       const v = result.pinV[ref];
-      text = tr`Net · ${v === undefined ? tr('no voltage') : readout(result, `v:${boardNode(plain(circuit), id, pin)}`, v, 'V')}`;
+      text = tr`Net · ${v === undefined ? tr('no voltage') : readout(result, `v:${nets.get(ref)}`, v, 'V')}`;
     }
     hover = { text, x: e.clientX, y: e.clientY };
   }
+  const nets = $derived(sch ? schNets(plain(circuit), plain(sch)) : new Map<string, string>());
   const pts = (list: Pt[]) => list.map((p) => `${p.x},${p.y}`).join(' ');
   const lit = (id: string) => {
     const inst = circuit.parts.find((p) => p.id === id);
@@ -590,8 +577,7 @@
   <div class="tools" role="toolbar" aria-label={tr('Schematic tools')}>
     <button onclick={() => addSymbol('gnd')} title={tr('Add a ground symbol (all grounds are one net)')}>{tr('⏚ Ground')}</button>
     <button onclick={() => addSymbol('vcc')} title={tr('Add a supply label (labels with the same name are one net; right-click to rename)')}>{tr('↑ Label')}</button>
-    <button onclick={tidy} title={tr('Draw the schematic again from the breadboard')}>{tr('Tidy up')}</button>
-    <button onclick={fresh} title={tr('Place every part on the breadboard again and wire it from the schematic')}>{tr('Rebuild breadboard')}</button>
+    <button onclick={tidy} title={tr('Place the symbols again so that the drawing is easy to read')}>{tr('Tidy up')}</button>
   </div>
   <p class="hint">
     {#if status}<span class="error">{status}</span>
