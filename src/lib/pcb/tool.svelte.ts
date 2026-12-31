@@ -13,14 +13,18 @@ import { cornersOf, cutRing, edgeOf } from './edge';
 import { offBoard } from './footprints';
 import { dist, inside, toSeg } from './geom';
 import { textLines } from './strokes';
+import { goalOf, lengthsOf, tune, type Goal } from './length';
+import { pairDims, pairEnd, pairOf, pairPlan, type PairPlan, type PairState } from './pair';
 import { airwires, declare, foreign, newNet, syncNets } from './ratsnest';
 import { apply, dragTrack, dragVia, finish, follow, itemAt, loops, merge, route, snapAt, splitAt, tiesOf, viaPlan, type From, type Plan, type Tie } from './router';
 import { BIT, classOf, layersOf, mm, nextId, snap, toMm, type Cut, type Layer, type Net, type Pcb, type TextLayer } from './types';
 
-export type ToolName = 'select' | 'route' | 'via' | 'zone' | 'text' | 'shape' | 'cable' | 'connect' | 'measure';
+export type ToolName = 'select' | 'route' | 'pair' | 'tune' | 'via' | 'zone' | 'text' | 'shape' | 'cable' | 'connect' | 'measure';
 export const TOOLS: { id: ToolName; name: string; key: string; hint: string }[] = [
   { id: 'select', name: 'Select', key: 'S', hint: 'Select and move parts, tracks and vias; drag a box with Shift to select several' },
   { id: 'route', name: 'Track', key: 'X', hint: 'Draw a track: click a pad, click the bends, click the pad where it ends. V changes the layer with a via, / turns the bend, W changes the width, Ctrl+click finishes the connection' },
+  { id: 'pair', name: 'Differential pair', key: 'D', hint: 'Draw both tracks of a pair at once: click a pad of a net named like D+ and D−, the bends, and a pad where the pair ends. V changes the layer' },
+  { id: 'tune', name: 'Track length', key: 'U', hint: 'Make a track longer with meanders, until it is as long as its pair or the longest net of its class' },
   { id: 'via', name: 'Via', key: 'I', hint: 'Put a via: it joins the copper of all layers' },
   { id: 'zone', name: 'Copper area', key: 'Z', hint: 'Fill an area with copper: click its corners, then the first one again' },
   { id: 'text', name: 'Text', key: 'T', hint: 'Write on the board: in its white print or in copper' },
@@ -107,6 +111,12 @@ export class BoardTool {
   group = $state.raw<string[]>([]);
   /** A copper area waiting for a click on a pad of its net. */
   picking = $state<string | null>(null);
+  /** A differential pair being drawn, and what it was before each click. */
+  pairing = $state.raw<{ now: PairState; back: PairState[] } | null>(null);
+  /** The length tool: how long (mm, or like the pair or class), how high the meanders are and how far apart (mm). */
+  goal = $state<Goal>('auto');
+  amp = $state(2);
+  step2 = $state(0);
   auto = $state.raw<{ done: number; total: number; left: number } | null>(null);
   private stopAuto = false;
 
@@ -144,6 +154,7 @@ export class BoardTool {
   setLayer(l: Layer) {
     if (!this.layers.includes(l)) return;
     if (this.routing && l !== this.active) return void this.changeLayer(l);
+    if (this.pairing && l !== this.active) return this.pairLayer(l);
     this.layer = l;
     if (this.hidden[l]) this.hidden[l] = false;
     this.replan();
@@ -174,6 +185,7 @@ export class BoardTool {
     if (this.drag) return (this.drag = this.draft = null), true;
     if (this.picking) return (this.picking = null), true;
     if (this.routing) return this.endRoute(), true;
+    if (this.pairing) return (this.pairing = this.plan = null), true;
     if (this.corners.length) return (this.corners = []), true;
     if (this.from) return (this.from = null), true;
     if (this.measured) return (this.measured = null), true;
@@ -190,7 +202,9 @@ export class BoardTool {
     if (this.tool === 'route') {
       this.mouse = snapAt(this.bare, p, this.routing ? BIT[this.active] : this.mask, this.grid);
       this.replan(o.join);
-    } else if (this.tool === 'via') {
+    } else if (this.tool === 'pair') this.planPair(p);
+    else if (this.tool === 'tune') this.planTune(p);
+    else if (this.tool === 'via') {
       this.mouse = snapAt(this.bare, p, this.mask, this.grid);
       const cu = copperOf(this.bare), at = this.mouse.item, node = at && cu.node.get(at.ref);
       this.plan = at?.kind === 'pad' ? { ...viaPlan(this.bare, this.mouse.p, node, this.via), ok: false } : viaPlan(this.bare, this.mouse.p, node, this.via);
@@ -207,7 +221,9 @@ export class BoardTool {
       if (!this.routing) { if (!o.end) this.startRoute(); if (o.finish) this.finishRoute(); return; }
       if (o.finish) return this.finishRoute(this.mouse.item);
       this.lay(o.end, o.join);
-    } else if (this.tool === 'via') this.putVia();
+    } else if (this.tool === 'pair') this.pairClick(o.end);
+    else if (this.tool === 'tune') this.putTune();
+    else if (this.tool === 'via') this.putVia();
     else if (this.tool === 'zone') this.corner(o.end);
     else if (this.tool === 'text') this.putText();
     else if (this.tool === 'shape') this.shapeClick(o.end);
@@ -322,6 +338,82 @@ export class BoardTool {
     }
     merge(pcb);
     this.host.circuit().pcb = pcb;
+  }
+
+  // ---- differential pairs ----
+
+  private planPair(p: Pt) {
+    this.mouse = snapAt(this.bare, p, this.pairing ? this.mask : BIT[this.active] | this.mask, this.grid);
+    const s = this.pairing?.now;
+    if (!s) return void (this.plan = null);
+    const end = pairEnd(this.bare, this.mouse.item, s.pair), target = end && !end.refs.some((r) => s.start.refs.includes(r)) ? end : null;
+    this.plan = pairPlan(this.bare, s, this.mouse.p, target, s.legs.length && !(target && !(target.mask & BIT[s.layer])) ? [s.layer] : [s.layer, ...this.layers.filter((l) => l !== s.layer)]);
+  }
+  private pairClick(end = false) {
+    const s = this.pairing?.now, item = this.mouse.item, plan = this.plan as PairPlan | null;
+    if (!s) {
+      const net = this.netOfNode(item && copperOf(this.bare).node.get(item.ref)), pair = pairOf(this.pcb, net?.id), start = pair && pairEnd(this.bare, item, pair);
+      if (!net) return this.host.tell(tr('Click a pad of a net that belongs to a pair.'), true);
+      if (!start) return this.host.tell(tr`Net ${net.name} has no partner: name both nets alike, with + and − or P and N at the end (as D+ and D−).`, true);
+      if (!(start.mask & BIT[this.active])) this.layer = this.layers.find((l) => start.mask & BIT[l]) ?? this.active;
+      this.pairing = { now: { pair: pair!, start, legs: [], layer: this.active }, back: [] };
+      return;
+    }
+    if (!plan) return this.host.tell(tr('No room for the pair on this way.'), true);
+    if (!plan.ok) return this.host.tell(this.why(plan), true);
+    if (plan.done || end) return this.putPair(plan);
+    this.pairing = { now: { ...s, legs: plan.legs, side: plan.side }, back: [...this.pairing!.back, s] };
+    this.plan = null;
+  }
+  private putPair(plan: Plan) {
+    this.put(plan, true);
+    this.pairing = this.plan = null;
+    this.keep(this.pcb);
+  }
+  /** On from where the mouse is on another layer, through a via for each track. */
+  private pairLayer(to?: Layer) {
+    const s = this.pairing!.now, plan = this.plan as PairPlan | null, l = this.layers, next = to ?? (s.layer === l[0] ? l.at(-1)! : l[0]);
+    if (l.length < 2) return this.host.tell(tr('This board has copper on one side only.'), true);
+    // Right after a click: from where it was.
+    const here = plan ?? ((s.legs.at(-1)?.pts.length ?? 0) > 1 ? { ok: true, done: false, side: s.side, legs: s.legs, end: s.legs.at(-1)!.pts.at(-1)! } : null);
+    if (!here || here.done || !here.ok) return this.host.tell(tr('No room for a via here.'), true);
+    this.pairing = { now: { ...s, side: here.side, layer: next, legs: [...here.legs, { layer: next, pts: [here.end] }] }, back: [...this.pairing!.back, s] };
+    this.layer = next;
+    this.plan = null;
+  }
+  get pairSize() { return pairDims(this.pcb, this.pairing?.now.pair); }
+  setPair(d: { w?: number; gap?: number }) {
+    this.host.snapshot();
+    this.host.circuit().pcb!.pair = { ...this.pairSize, ...d };
+  }
+
+  // ---- track lengths ----
+
+  /** The net under the mouse, how long it is and how long it should be (mm). */
+  measuredNet = $derived.by(() => {
+    if (this.tool !== 'tune') return null;
+    const net = this.netOfNode(this.mouse.item && copperOf(this.bare).node.get(this.mouse.item.ref));
+    if (!net) return null;
+    const goal = goalOf(this.bare, net.id, this.goal), now = lengthsOf(this.bare).find((n) => n.id === net.id)!;
+    return { name: net.name, now: now.mm, goal };
+  });
+  private planTune(p: Pt) {
+    this.mouse = { p, item: itemAt(copperOf(this.bare), p, this.mask, 0.1) };
+    const n = this.measuredNet, item = this.mouse.item;
+    this.plan = n?.goal && item?.kind === 'track' ? tune(this.bare, item.ref, p, mm(n.goal.mm - n.now), { amp: mm(this.amp), step: mm(this.step2) }) : null;
+  }
+  private putTune() {
+    const n = this.measuredNet, item = this.mouse.item;
+    if (item?.kind !== 'track') return this.host.tell(tr('Click a straight piece of track.'), true);
+    if (!n) return this.host.tell(tr('This track belongs to no net yet.'), true);
+    if (!n.goal) return this.host.tell(tr('There is no other net of its class to be as long as: enter a length.'), true);
+    if (n.goal.mm - n.now < 0.005) return this.host.tell(n.goal.mm - n.now > -0.005 ? tr`${n.name} has that length already.` : tr`${n.name} is ${(n.now - n.goal.mm).toFixed(2)} mm longer than that: make the other one longer.`);
+    const plan = this.plan as (Plan & { got: number }) | null;
+    if (!plan) return this.host.tell(tr('No room for meanders on this piece of track.'), true);
+    this.put(plan, true);
+    this.plan = null;
+    const left = n.goal.mm - n.now - toMm(plan.got);
+    this.host.tell(left > 0.02 ? tr`${left.toFixed(2)} mm are still missing: click another piece of ${n.name}.` : tr`${n.name} is now ${(n.now + toMm(plan.got)).toFixed(2)} mm long.`, left > 0.02);
   }
 
   putVia() {
@@ -653,8 +745,15 @@ export class BoardTool {
     if (k === 'pageup' || k === '-') this.step(-1);
     else if (k === 'pagedown' || k === '+') this.step(1);
     else if (this.routing && k === 'v') this.changeLayer();
+    else if (this.pairing && k === 'v') this.pairLayer();
     else if (this.tool === 'route' && k === '/') this.turn();
     else if (this.routing && k === 'backspace') this.undoLeg();
+    else if (this.pairing && k === 'backspace') {
+      const { back } = this.pairing, now = back.at(-1);
+      this.pairing = now ? { now, back: back.slice(0, -1) } : null;
+      if (now) this.layer = now.layer;
+      this.plan = null;
+    }
     else if (this.routing && k === 'enter') this.finishRoute(this.mouse.item);
     else if (k === 'w') this.nextWidth(e.shiftKey ? -1 : 1);
     else if (k === 'r' && e.shiftKey) { const s = this.host.settings(), all = ['push', 'around', 'mark'] as const; s.routeMode = all[(all.indexOf(s.routeMode) + 1) % 3]; this.replan(); }

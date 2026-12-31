@@ -13,6 +13,8 @@
   const left = $derived(airwires(circuit).length);
   const width = $derived(+toMm(tool.routing?.from.w ?? tool.widthFor()).toFixed(3));
   const widths = $derived([...new Set([...WIDTHS, pcb.rules.track, pcb.rules.power, width])].sort((a, b) => a - b));
+  /** Sizes to choose from, with the one in use among them. */
+  const list = (l: number[], now: number) => [...new Set([...l, now])].sort((a, b) => a - b);
   const ICONS: Record<ToolName, string> = {
     select: '<path d="M5 3l11 8-5 .8 2.8 5-2 1.1-2.8-5L5 16.5z" fill="currentColor" stroke="none"/>',
     route: '<path d="M4 15h4l6-9h3" /><circle cx="3.6" cy="15" r="1.7" fill="currentColor" stroke="none"/><circle cx="16.6" cy="6" r="1.7" fill="currentColor" stroke="none"/>',
@@ -20,6 +22,8 @@
     zone: '<path d="M3 6l6-3 8 4-2 9-9 1z" fill="currentColor" fill-opacity="0.35"/>',
     text: '<path d="M4.5 5.5v-1.5h11v1.5M10 4v12M7.5 16h5"/>',
     shape: '<path d="M3 5a2 2 0 0 1 2-2h7l5 5v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="8" cy="12" r="2.2"/>',
+    pair: '<path d="M3 13h5l4-6h5M3 17h7l4-6h3"/><circle cx="3.4" cy="5" r="0.1"/><path d="M2.5 5.5h3M4 4v3M15 3.5h3" stroke-width="1.2"/>',
+    tune: '<path d="M2 12h2.5V6h3v9h3V6h3v9h3v-3H18"/>',
     cable: '<path d="M3 15c4 0 3-10 7-10s3 10 7 10"/>',
     connect: '<path d="M5 15L15 5" stroke-dasharray="2.4 2"/><circle cx="4" cy="16" r="1.8"/><circle cx="16" cy="4" r="1.8"/>',
     measure: '<path d="M2.5 13.5l11-11 4 4-11 11z"/><path d="M6 10l1.6 1.6M8.6 7.4l1.6 1.6M11.2 4.8l1.6 1.6" />',
@@ -55,6 +59,21 @@
       <select bind:value={settings.routeMode}>{#each ROUTE_MODES as [v, name]}<option value={v}>{tr(name)}</option>{/each}</select>
     </label>
     <span class="hint">{tool.routing ? tr('Click: bend · V: via · /: turn the bend · Backspace: back · Ctrl+click: finish · Esc: stop') : tr('Click a pad or a track to start')}</span>
+  {:else if tool.tool === 'pair'}
+    <label>{tr('Width')} <select value={tool.pairSize.w} data-pair-width onchange={(e) => tool.setPair({ w: +e.currentTarget.value })}>{#each list(WIDTHS.filter((w) => w >= pcb.rules.min - 1e-6), tool.pairSize.w) as w}<option value={w}>{w} mm</option>{/each}</select></label>
+    <label title={tr('Between the two tracks')}>{tr('Gap')} <select value={tool.pairSize.gap} data-pair-gap onchange={(e) => tool.setPair({ gap: +e.currentTarget.value })}>{#each list([0.1, 0.13, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5].filter((w) => w >= pcb.rules.clear - 1e-6), tool.pairSize.gap) as w}<option value={w}>{w} mm</option>{/each}</select></label>
+    <span class="hint">{tool.pairing ? tr('Click: bend · V: via · Backspace: back · click a pad of the pair: finish · Esc: stop') : tr('Click a pad of a pair (nets named like D+ and D−)')}</span>
+  {:else if tool.tool === 'tune'}
+    <label title={tr('How long the net should be')}>{tr('Length')}
+      <select value={tool.goal === 'auto' ? 'auto' : 'mm'} data-goal onchange={(e) => (tool.goal = e.currentTarget.value === 'auto' ? 'auto' : Math.ceil(tool.measuredNet?.now ?? 50))}><option value="auto">{tr('like its pair or class')}</option><option value="mm">{tr('enter it')}</option></select>
+    </label>
+    {#if tool.goal !== 'auto'}<label><input type="number" min="1" max="2000" step="0.1" value={tool.goal} data-goal-mm onchange={(e) => (tool.goal = Math.max(0.1, +e.currentTarget.value || 1))} /> mm</label>{/if}
+    <label title={tr('How far the meanders go to the side')}>{tr('Height')} <select bind:value={tool.amp}>{#each [0.5, 1, 1.5, 2, 3, 4, 6, 8] as a}<option value={a}>{a} mm</option>{/each}</select></label>
+    {#if tool.measuredNet}
+      {@const n = tool.measuredNet}
+      <span role="status" data-length>{n.goal ? (n.goal.from ? tr`${n.name}: ${n.now.toFixed(2)} mm of ${n.goal.mm.toFixed(2)} mm (${n.goal.from})` : tr`${n.name}: ${n.now.toFixed(2)} mm of ${n.goal.mm.toFixed(2)} mm`) : `${n.name}: ${n.now.toFixed(2)} mm`}</span>
+    {:else}<span class="hint">{tr('Click a straight piece of the track that is too short')}</span>{/if}
+    <button data-lengths onclick={() => tool.openWindow('lengths')}>{tr('All lengths…')}</button>
   {:else if tool.tool === 'via'}
     <span class="hint">{tr`Via ${pcb.rules.via} mm, hole ${pcb.rules.drill} mm`}</span>
   {:else if tool.tool === 'zone'}
@@ -133,6 +152,7 @@
   .status { position: absolute; z-index: 2; left: 0.6rem; bottom: 0.5rem; max-width: calc(100% - 15.5rem); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.25rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
   .status label { display: flex; align-items: center; gap: 0.3rem; color: var(--muted); }
   select { font-size: 0.76rem; padding: 0.05rem 0.2rem; }
+  .status input { width: 4.2rem; font-size: 0.76rem; }
   .status button { font-size: 0.76rem; padding: 0.1rem 0.5rem; }
   .hint { color: var(--muted); }
   .left { font-variant-numeric: tabular-nums; }

@@ -50,6 +50,8 @@ export type Rules = {
 export type Pcb = {
   w: number; h: number; layers: 1 | 2 | 4; tracks: Track[]; vias: Via[]; zones: Zone[]; nets: Net[]; rules: Rules;
   shape?: Pt[]; round?: number; cuts?: Cut[]; texts?: BoardText[]; classes?: NetClass[]; stack?: Stack;
+  /** Differential pairs: width of the two tracks and the gap between them (mm). */
+  pair?: { w: number; gap: number };
 };
 
 export const MM = 1 / 2.54;

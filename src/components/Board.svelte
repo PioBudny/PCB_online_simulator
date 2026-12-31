@@ -97,6 +97,8 @@
   const edge = $derived(edgeOf(pcb));
   const boardD = $derived(boardPath(edge));
   /** The corners of what is chosen that can be dragged: an area, a cut-out, the board. */
+  /** Node → name of its declared net. */
+  const netNames = $derived(new Map([...copper.nets].flatMap(([node, ids]) => { const n = pcb.nets.find((x) => ids.has(x.id)); return n ? [[node, n.name] as const] : []; })));
   const handles = $derived(tool.tool === 'select' && selected && (selected === 'board' || /^[zc]:/.test(selected)) && !(real && selected[0] === 'z') ? { id: selected, pts: cornersAt(pcb, selected) ?? [] } : null);
   const ringPath = (l: readonly Pt[]) => `M${l.map((p) => `${p.x} ${p.y}`).join('L')}Z`;
   /** SVG outline of a pad. */
@@ -533,7 +535,7 @@
           {@const node = copper.node.get(t.id)}
           {@const load = settings.showLoad ? Math.abs(result.trackI[t.id] ?? 0) / trackLimit(toMm(t.w), l === '1' || l === '2') : 0}
           <line class="track" class:lit={lit(node)} class:gone={tool.plan?.remove.includes(t.id)} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} stroke-width={t.w}
-            style:stroke={settings.showLoad ? (load > 0.01 ? heatColor(load) : '#7a828c') : vc(node, nv(node))} data-track={t.id} data-logic={lv(node)} />
+            style:stroke={settings.showLoad ? (load > 0.01 ? heatColor(load) : '#7a828c') : vc(node, nv(node))} data-track={t.id} data-net={netNames.get(node ?? '')} data-logic={lv(node)} />
         {/each}
         {#each (pcb.texts ?? []).filter((t) => t.layer === l) as t (t.id)}
           <path class="text" d={strokePath(textLines(t))} stroke-width={t.w / 2.54} data-text={t.id} />
@@ -718,6 +720,11 @@
       {/if}
       {#if tool.drag && 'plan' in tool.drag && tool.drag.plan}
         {#each tool.drag.plan.hits as x}<path class="clash" d={outlineOf(x)} stroke-width={2 * x.r + 0.12} />{/each}
+      {/if}
+      {#if tool.tool === 'pair'}
+        {#if tool.pairing}{#each [tool.pairing.now.start.p, tool.pairing.now.start.n] as p}<circle class="spot on" cx={p.x} cy={p.y} r="0.3" />{/each}
+          {#if !tool.plan}{@const at = tool.pairing.now.legs.at(-1)?.pts.at(-1)}{#if at}<circle class="spot" cx={at.x} cy={at.y} r="0.2" />{/if}{/if}
+        {:else}<circle class="spot" class:on={!!tool.mouse.item} cx={tool.mouse.p.x} cy={tool.mouse.p.y} r="0.2" />{/if}
       {/if}
       {#if tool.tool === 'route'}
         <circle class="spot" class:on={!!tool.mouse.item} cx={tool.mouse.p.x} cy={tool.mouse.p.y} r={tool.widthFor() / 2 + 0.05} />

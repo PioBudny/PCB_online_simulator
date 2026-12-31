@@ -14,6 +14,8 @@
   import { padShape } from '../lib/pcb/copper';
   import { outline } from '../lib/pcb/geom';
   import { resized } from '../lib/pcb/tool.svelte';
+  import { goalOf, lengthsOf } from '../lib/pcb/length';
+  import { pairsOf } from '../lib/pcb/pair';
   import { collidingLayers, setLayers } from '../lib/pcb/layers';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
 
@@ -101,6 +103,13 @@
     snapshot();
     circuit.pcb = c;
   }
+  /** Nets with tracks, pairs first, and how much each is off what it should be as long as. */
+  const lengths = $derived.by(() => {
+    if (id !== 'lengths') return [];
+    const c = $state.snapshot(circuit) as Circuit, pairs = new Set(pairsOf(c.pcb!).flatMap((q) => [q.p.id, q.n.id]));
+    return lengthsOf(c).filter((n) => n.tracks).map((n) => { const g = goalOf(c, n.id, 'auto'); return { ...n, off: g ? n.mm - g.mm : undefined, pair: pairs.has(n.id) }; })
+      .sort((p, q) => +q.pair - +p.pair || (p.name < q.name ? -1 : 1));
+  });
   const lost = $derived(([1, 2, 4] as const).map((n) => collidingLayers(pcb, n)));
 </script>
 
@@ -181,6 +190,19 @@
   {#if pcb.nets.length}
     <div class="nets">{#each pcb.nets as n (n.id)}<span title={n.pins.join(', ')}>{n.name}</span>{@render classField(n)}{/each}</div>
   {/if}
+{:else if id === 'lengths'}
+  {@render title(tr('Track lengths'))}
+  {#if lengths.length}
+    <table class="lengths">
+      <thead><tr><th>{tr('Net')}</th><th>{tr('Length')}</th><th>{tr('Vias')}</th><th>{tr('Difference')}</th></tr></thead>
+      <tbody>
+        {#each lengths as n (n.id)}
+          <tr data-length-of={n.name}><td>{n.name}</td><td>{n.mm.toFixed(2)} mm</td><td>{n.vias || ''}</td><td class:off={Math.abs(n.off ?? 0) > 1}>{n.off === undefined ? '' : `${n.off > 0 ? '+' : n.off < 0 ? '−' : ''}${Math.abs(n.off).toFixed(2)} mm`}</td></tr>
+        {/each}
+      </tbody>
+    </table>
+    <p class="pins">{tr('The difference is that to the other net of the pair, or to the longest net of the class.')}</p>
+  {:else}<p class="pins">{tr('No net has tracks yet.')}</p>{/if}
 {:else if text}
   {@render title(tr('Text'), layerName(text.layer))}
   <label class="field wide">{tr('Text')}
@@ -317,6 +339,10 @@
   .class legend { display: flex; gap: 0.3rem; font-size: 0.8rem; font-weight: 600; }
   .class legend input { width: 8rem; font-size: 0.8rem; }
   .x { padding: 0 0.35rem; line-height: 1.2; }
+  .lengths { width: 100%; border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+  .lengths th { font-weight: 500; text-align: left; color: var(--muted); }
+  .lengths td, .lengths th { padding: 0.12rem 0.3rem; border-bottom: 1px solid var(--line); }
+  .lengths .off { color: var(--warn); }
   .nets { display: grid; grid-template-columns: 1fr 1fr; gap: 0.2rem 0.5rem; align-items: center; max-height: 12rem; overflow: auto; font-size: 0.8rem; }
   .nets span { overflow: hidden; text-overflow: ellipsis; }
   .nets select { font-size: 0.78rem; min-width: 0; }

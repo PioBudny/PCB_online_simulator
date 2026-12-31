@@ -1,6 +1,6 @@
 // Designing a board: texts, outline and openings, changed pads, net classes, files for production, the schematic carried over.
 import { test, expect, type Page } from '@playwright/test';
-import { clickAt, inspector, menu, openDoc, part, tracks } from './helpers';
+import { clickAt, clickPad, inspector, menu, middle, openDoc, part, tracks } from './helpers';
 
 const rules = { track: 0.25, power: 0.5, min: 0.2, clear: 0.2, via: 0.8, drill: 0.4, ring: 0.15, edge: 0.5, holes: 0.25 };
 const pcb = { w: 20, h: 16, layers: 2, tracks: [], vias: [], zones: [], nets: [{ id: 'n1', name: 'A', pins: ['R1.b', 'R2.a'] }], rules };
@@ -63,4 +63,39 @@ test('the schematic is compared with the board and carried over', async ({ page 
   await expect(tracks(page)).not.toHaveCount(0);
   await menu(page, 'Board', 'Schematic and board');
   await expect(page.getByRole('dialog').getByRole('status')).toContainText('has the parts');
+});
+
+const pair = { ...pcb, w: 32, h: 20, nets: [{ id: 'n1', name: 'D+', pins: ['J1.1', 'J2.1'] }, { id: 'n2', name: 'D-', pins: ['J1.2', 'J2.2'] }] };
+const pins = [{ id: 'J1', type: 'header2', x: 4, y: 4, rot: 0, p: {} }, { id: 'J2', type: 'header2', x: 24, y: 15, rot: 0, p: {} }];
+
+test('a differential pair is drawn at once and its shorter track made as long as the other', async ({ page }) => {
+  await openDoc(page, { parts: pins, pcb: pair } as never);
+  await page.keyboard.press('d');
+  await clickPad(page, 'J1.1');
+  await clickAt(page, 14, 7);
+  await expect(tracks(page)).toHaveCount(0);
+  await page.keyboard.press('v');
+  const to = await middle(page, 'J2.2');
+  await page.mouse.move(to[0] - 5, to[1]);
+  await page.mouse.move(...to);
+  await page.mouse.click(...to);
+  await expect(page.locator('[data-layer="F"] [data-track]')).not.toHaveCount(0);
+  await expect(page.locator('.left')).toHaveText('all laid');
+  // The net that is shorter.
+  await page.keyboard.press('u');
+  await page.locator('[data-lengths]').click();
+  const off = (n: string) => page.locator(`[data-length-of="${n}"] td`).last().innerText();
+  const short = (await off('D+')).startsWith('−') ? 'D+' : 'D-';
+  await page.keyboard.press('Escape');
+  if (!(await page.locator('[data-lengths]').isVisible())) await page.keyboard.press('u');
+  const mid = await page.locator('[data-track]').evaluateAll((l, name) => {
+    const best = l.map((e) => e as unknown as SVGLineElement).filter((e) => (e.getAttribute('data-net') ?? '') === name).sort((a, b) => b.getTotalLength() - a.getTotalLength())[0];
+    const p = best.getPointAtLength(best.getTotalLength() / 2), q = new DOMPoint(p.x, p.y).matrixTransform(best.getScreenCTM()!);
+    return [q.x, q.y] as [number, number];
+  }, short);
+  await page.mouse.move(...mid);
+  await expect(page.locator('[data-length]')).toContainText(short);
+  await page.mouse.click(...mid);
+  await page.locator('[data-lengths]').click();
+  await expect.poll(async () => Math.abs(parseFloat((await off('D+')).replace('−', '-')))).toBeLessThan(0.03);
 });
