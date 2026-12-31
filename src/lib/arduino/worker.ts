@@ -7,9 +7,9 @@ const base = new URL(`../avr/${__AVR__}/`, location.href); // the worker lives i
 /** A gzipped file of the compiler. Named .z, not .gz: servers send .gz files as gzip-encoded, which the browser
  *  would unpack itself (and some fail at it); a file that arrives unpacked anyway is taken as it is. */
 const gunzip = async (name: string) => {
-  const res = await fetch(new URL(name, base));
+  const res = await fetch(new URL(name + '.txt', base)) /* preview: base64 text */;
   if (!res.ok) throw new Error(`${name}: ${res.status}`);
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  const bytes = Uint8Array.from(atob((await res.text()).trim()), (c) => c.charCodeAt(0));
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 };

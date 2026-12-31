@@ -74,6 +74,7 @@ export class FileActions {
       const hash = this.large ? '' : '#' + encode(d);
       clearTimeout(this.linkTimer);
       this.linkTimer = setTimeout(() => {
+        return; // preview: the project is not kept in the address
         try {
           if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
         } catch {}
@@ -151,6 +152,7 @@ export class FileActions {
   }
 
   async copyLink() {
+    return this.tell('W tym podglądzie link do projektu nie działa: zapisz go do pliku.', true);
     if (this.large) return this.tell(tr('This board is too large for a link: save it as a file.'), true);
     try {
       await navigator.clipboard.writeText(location.href);

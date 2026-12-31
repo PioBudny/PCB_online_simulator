@@ -107,16 +107,19 @@ export function linkIsOld() {
 }
 
 /** Offers a download: text, a Blob or a data URL. */
-export function download(name: string, data: string | Blob, type = 'application/json') {
-  const isUrl = typeof data === 'string' && data.startsWith('data:');
-  const url = isUrl ? data : URL.createObjectURL(typeof data === 'string' ? new Blob([data], { type }) : data);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  if (!isUrl) setTimeout(() => URL.revokeObjectURL(url), 1000);
+export async function download(name: string, data: string | Blob, type = 'application/json') {
+  const blob = typeof data !== 'string' ? data : data.startsWith('data:') ? await (await fetch(data)).blob() : new Blob([data], { type });
+  try {
+    const downloads = await (window as any).claude?.use('downloads');
+    if (!downloads) throw new Error('downloads unavailable');
+    // The frame saves only files of known kinds: the others get .txt added.
+    const ok = /\.(json|png|svg|csv|txt|zip|md|step|stl)$/i.test(name);
+    await downloads.save({ filename: ok ? name : `${name}.txt`, data: blob });
+    return true;
+  } catch (e) {
+    console.warn('preview download', e);
+    return false;
+  }
 }
 
 /** The formats of the Save window: file name ending, MIME type, name in the browser's Save window. */
@@ -145,7 +148,7 @@ export const blobOf = async (data: string | Blob, type: string) => (typeof data 
  * asked for it still counts). Returns the name it was saved under, or null when the user cancelled.
  */
 export async function saveAs(name: string, kind: { description: string; type: string; ext: string }, make: () => Promise<string | Blob>): Promise<string | null> {
-  const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  const picker = undefined as SavePicker | undefined; // preview: the page's frame has none
   let handle;
   try {
     handle = picker && (await picker.call(window, { suggestedName: name, types: [{ description: kind.description, accept: { [kind.type]: [kind.ext] } }] }));
@@ -154,8 +157,7 @@ export async function saveAs(name: string, kind: { description: string; type: st
     console.warn(e); // not allowed here (e.g. in a frame): a download instead
   }
   if (!handle) {
-    download(name, await make(), kind.type);
-    return name;
+    return (await download(name, await make(), kind.type)) ? name : null;
   }
   const out = await handle.createWritable();
   await out.write(await blobOf(await make(), kind.type));

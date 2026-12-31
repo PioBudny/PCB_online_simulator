@@ -139,9 +139,11 @@ export function ready(kind: McuKind, fetchFile: (path: string) => Promise<Uint8A
 }
 
 async function fromPage(path: string): Promise<Uint8Array> {
-  const res = await fetch(new URL(path, document.baseURI));
+  // Preview: binary files are published as base64 text (scripts of the preview build).
+  const text = /\.(uf2|hex|wasm)$/.test(path);
+  const res = await fetch(new URL(text ? path + '.txt' : path, document.baseURI));
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
+  return text ? Uint8Array.from(atob((await res.text()).trim()), (c) => c.charCodeAt(0)) : new Uint8Array(await res.arrayBuffer());
 }
 
 /** What a MicroPython board writes to its USB serial port is the REPL: the firmware's banner, the raw-REPL prompts
