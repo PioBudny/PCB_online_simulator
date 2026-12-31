@@ -35,8 +35,8 @@ export type BoardText = Pt & { id: string; text: string; size: number; w: number
  *  4-layer board, and the insulation's permittivity. */
 export type Stack = { cu: number; inner: number; pre: number; core: number; er: number };
 /** A pad changed by hand (in the part's own directions, pitches): its shape, size, place and hole; `join`: how a copper
- *  area meets it. */
-export type PadEdit = { x?: number; y?: number; w?: number; h?: number; shape?: 'round' | 'rect' | 'oval'; drill?: number; join?: 'solid' | 'none' };
+ *  area meets it; `turn`: degrees clockwise (parts of imported boards that lie askew). */
+export type PadEdit = { x?: number; y?: number; w?: number; h?: number; shape?: 'round' | 'rect' | 'oval'; drill?: number; join?: 'solid' | 'none'; turn?: number };
 export type Rules = {
   /** Widths of new signal and power tracks. */
   track: number; power: number;

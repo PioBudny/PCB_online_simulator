@@ -2,6 +2,7 @@
 // in the address, autosave and version history. The page (App.svelte) gives it the circuit and draws its windows.
 import { tick } from 'svelte';
 import { bom, bomCsv } from './bom';
+import { isBoardName, openBoard } from './boards';
 import type { Circuit, Doc } from './circuit';
 import { FileError, MergeError, SAVE_FORMATS, autosave, baseName, blobOf, download, markOldLink, mergeDocs, readFile, saveAs, serialize } from './files';
 import { tr } from './i18n';
@@ -9,9 +10,12 @@ import { PART } from './parts';
 import { importFiles, isPartFileName, looksLikePartFile, removePart, type ImportReport } from './partfile';
 import { deskRects } from './place';
 import type { SaveFormat } from './settings';
-import { decode, encode } from './share';
+import { decode, encode, packed } from './share';
 import { spice } from './spice';
 import { Recorder } from './versions';
+
+/** The longest project (characters) that gets a link. */
+const MAX_LINK = 300_000;
 
 /** What the page provides. */
 export type Page = {
@@ -45,6 +49,8 @@ export class FileActions {
   report = $state<ImportReport | null>(null);
   reportOpen = $state(false);
 
+  /** The project does not fit in a link. */
+  private large = false;
   private page: Page;
   private recorder = new Recorder();
   private noticeTimer?: ReturnType<typeof setTimeout>;
@@ -62,11 +68,14 @@ export class FileActions {
   private followLink() {
     // The link is updated with a delay because browsers limit how often the address may change.
     $effect(() => {
-      const hash = '#' + encode(this.page.doc());
+      const d = this.page.doc();
+      // A board this large (an imported one, usually) makes a link no browser takes: there is none then.
+      this.large = JSON.stringify(packed(d)).length > MAX_LINK;
+      const hash = this.large ? '' : '#' + encode(d);
       clearTimeout(this.linkTimer);
       this.linkTimer = setTimeout(() => {
         try {
-          if (location.hash !== hash) history.replaceState(null, '', hash);
+          if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
         } catch {}
       }, 300);
     });
@@ -134,6 +143,7 @@ export class FileActions {
   }
 
   async copyLink() {
+    if (this.large) return this.tell(tr('This board is too large for a link: save it as a file.'), true);
     try {
       await navigator.clipboard.writeText(location.href);
       this.copied = true;
@@ -166,6 +176,7 @@ export class FileActions {
 
   async open(file?: File | null) {
     if (!file) return;
+    if (isBoardName(file.name)) return this.openBoard(file);
     // A part file or a SPICE library opened like a circuit is imported instead.
     if (isPartFileName(file.name) || (file.size < 1e6 && looksLikePartFile(await file.text()))) return this.importParts([file]);
     try {
@@ -178,9 +189,28 @@ export class FileActions {
     }
   }
 
+  /** Opens a board of KiCad or Altium and tells what became of it. */
+  async openBoard(file: File) {
+    this.tell(tr`Reading ${file.name}…`);
+    // The message is drawn before the work starts: a large board takes some seconds.
+    await new Promise((r) => setTimeout(r, 30));
+    try {
+      const { doc, report } = await openBoard(file);
+      this.load(doc, baseName(file.name.replace(/\.(kicad_pcb|pcbdoc)$/i, '')));
+      tick().then(() => this.page.resetView());
+      this.report = { parts: [], notes: [], errors: [], board: report };
+      this.reportOpen = true;
+      this.notice = null;
+    } catch (e) {
+      this.tell(e instanceof Error && e.message ? `${file.name}: ${tr(e.message)}` : tr`Cannot open ${file.name}.`, true);
+      if (!(e instanceof FileError)) console.error(e);
+    }
+  }
+
   /** Adds a saved project to the open one, to the right (undo takes it out again). */
   async insert(file?: File | null) {
     if (!file) return;
+    if (isBoardName(file.name)) return this.openBoard(file);
     try {
       const extra = await readFile(file);
       this.load(mergeDocs(this.page.doc(), extra));

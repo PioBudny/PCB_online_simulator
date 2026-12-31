@@ -4,6 +4,7 @@
 import type { Circuit, Pt } from '../circuit';
 import { PART } from '../parts';
 import { overlap, area } from '../place';
+import type { PartInst } from '../circuit';
 import { apart, copperOf, type Copper, type Item } from './copper';
 import { edgeOf } from './edge';
 import { offBoard } from './footprints';
@@ -83,11 +84,13 @@ function check(c: Circuit, cu: Copper): Violation[] {
   }
   for (const w of airwires(c)) out.push({ rule: 'missing', severity: 'warning', at: at(w.a, w.b, 0.5), refs: [w.net.id, w.from.slice(2), w.to.slice(2)] });
   // Parts: on top of each other, or with pins off the board.
+  // (An askew part of an imported board has its pads askew and its drawing straight: its area says nothing.)
+  const askew = (p: PartInst) => Object.values(p.pads ?? {}).some((e) => (e.turn ?? 0) % 90);
   const own = c.parts.filter((p) => PART[p.type] && !offBoard(p.type)), areas = own.map(area);
   own.forEach((p, i) => {
     const pads = cu.items.filter((x) => x.kind === 'pad' && x.ref.startsWith(`${p.id}.`));
-    if (pads.some((x) => rim.room(x) < 0)) out.push({ rule: 'outside', severity: 'error', at: { x: p.x, y: p.y }, refs: [p.id] });
-    for (let j = 0; j < i; j++) if ((own[j].side ?? '') === (p.side ?? '') && overlap(areas[i], areas[j], 0.05)) {
+    if (pads.some((x) => rim.room(x, 0.01) < 0)) out.push({ rule: 'outside', severity: 'error', at: { x: p.x, y: p.y }, refs: [p.id] });
+    for (let j = 0; j < i; j++) if (!askew(p) && !askew(own[j]) && (own[j].side ?? '') === (p.side ?? '') && overlap(areas[i], areas[j], 0.05)) {
       const [m, n] = [areas[i], areas[j]];
       out.push({ rule: 'overlap', severity: 'warning', at: { x: (Math.max(m.x0, n.x0) + Math.min(m.x1, n.x1)) / 2, y: (Math.max(m.y0, n.y0) + Math.min(m.y1, n.y1)) / 2 }, refs: [own[j].id, p.id] });
     }

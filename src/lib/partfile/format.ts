@@ -22,6 +22,11 @@ export type ModelSpec =
   | { spice: string; use?: string; pins?: string[]; w?: number; l?: number; /** the pin that node 0 inside the subcircuit is */ ground?: string };
 export type SymbolSpec = { preset: SymbolPreset; pins?: string[] } | { svg: string; at: Record<string, SymPin>; body: Box };
 export type BodySpec = BodyLook & { svg?: string };
+/** A pad of a part that brings its own ones (a board from another program): on its pin, sizes in pitches, `turn` in degrees
+ *  clockwise; without a hole it is on the part's side only. */
+export type LandSpec = { pin: string; x: number; y: number; w: number; h: number; shape: 'round' | 'rect' | 'oval'; drill?: number; turn?: number;
+  /** on the other side of the board (edge connectors); `join`: how a copper area meets it */
+  far?: true; join?: 'solid' };
 export type PartFile = {
   format: typeof PART_FORMAT;
   version: number;
@@ -34,6 +39,8 @@ export type PartFile = {
   description?: string;
   pins: PinSpec[];
   body: BodySpec;
+  /** Pads of its own instead of holes at its pins: up to 400 pins, anywhere, and no model needed. */
+  pads?: LandSpec[];
   symbol?: SymbolSpec;
   model: ModelSpec;
 };
@@ -118,24 +125,25 @@ export function validatePart(data: unknown): PartFile {
   if (obj(d.body) && !preset) bad(`body.preset must be one of: axial, radial, TO-92, TO-220, DIP-N, SIP-N, box (not "${String(b.preset ?? '')}").`);
 
   // Pins.
-  const list = Array.isArray(d.pins) ? d.pins : [];
-  if (!list.length || list.length > 40) bad('The part needs 1 to 40 pins.');
+  const list = Array.isArray(d.pins) ? d.pins : [], land = Array.isArray(d.pads) && d.pads.length > 0, most = land ? 400 : 40, reach = land ? 100 : 30;
+  if (!list.length || list.length > most) bad(`The part needs 1 to ${most} pins.`);
+  if (land && preset && preset !== 'box') bad('A part with its own pads has a box body.');
   if (preset) {
     const e = pinCountError(preset, list.length);
-    if (e) bad(e);
+    if (e && !land) bad(e);
     if (count && +count !== list.length) bad(`The body is ${raw.toUpperCase()} but the part has ${list.length} pins.`);
   }
   const look: BodyLook = { preset: preset ?? 'box' };
   if (preset === 'axial') look.span = opt(b.span, (x) => num(x, 'body.span', 3, 10, true));
   const at = preset && preset !== 'box' ? presetPins(look, list.length) : null;
   const pins: PinSpec[] = [];
-  list.slice(0, 40).forEach((p, k) => {
+  list.slice(0, most).forEach((p, k) => {
     if (!obj(p)) return bad(`pins[${k}] must be an object.`);
     const pid = typeof p.id === 'string' ? p.id : typeof p.id === 'number' ? String(p.id) : '';
     if (!PIN_ID.test(pid)) return bad(`pins[${k}].id must be 1–16 letters, digits, _ + or -.`);
     if (pins.some((q) => q.id === pid)) return bad(`Two pins have the id "${pid}".`);
-    let x = opt(p.x, (v) => num(v, `pins[${k}].x`, -30, 30, true));
-    let y = opt(p.y, (v) => num(v, `pins[${k}].y`, -30, 30, true));
+    let x = opt(p.x, (v) => num(v, `pins[${k}].x`, -reach, reach, !land));
+    let y = opt(p.y, (v) => num(v, `pins[${k}].y`, -reach, reach, !land));
     if (at?.[k]) {
       if ((x !== undefined && x !== at[k][0]) || (y !== undefined && y !== at[k][1]))
         bad(`pins[${k}] (${pid}) is not where a ${preset} body has its leg ${k + 1} (${at[k][0]}, ${at[k][1]}): leave x and y out.`);
@@ -155,8 +163,18 @@ export function validatePart(data: unknown): PartFile {
     spots.add(`${p.x},${p.y}`);
   }
   // Positions are relative to the first pin (the body's area moves along).
-  const [dx, dy] = pins.length ? [pins[0].x, pins[0].y] : [0, 0];
+  const [dx, dy] = pins.length && !land ? [pins[0].x, pins[0].y] : [0, 0];
   for (const p of pins) (p.x -= dx), (p.y -= dy);
+
+  const pads: LandSpec[] = [];
+  if (land) (d.pads as unknown[]).slice(0, 800).forEach((p, k) => {
+    if (!obj(p)) return bad(`pads[${k}] must be an object.`);
+    if (!ids.includes(String(p.pin))) return bad(`pads[${k}].pin must be the id of a pin.`);
+    const x = num(p.x, `pads[${k}].x`, -100, 100), y = num(p.y, `pads[${k}].y`, -100, 100), w = num(p.w, `pads[${k}].w`, 0.01, 40), h = num(p.h, `pads[${k}].h`, 0.01, 40);
+    const drill = opt(p.drill, (v) => num(v, `pads[${k}].drill`, 0, 10)), turn = opt(p.turn, (v) => num(v, `pads[${k}].turn`, -360, 360));
+    if (x === undefined || y === undefined || w === undefined || h === undefined) return;
+    pads.push({ pin: String(p.pin), x, y, w, h, shape: p.shape === 'round' || p.shape === 'oval' ? p.shape : 'rect', ...(drill && { drill }), ...(turn && { turn }), ...(p.far === true && { far: true as const }), ...(p.join === 'solid' && { join: 'solid' as const }) });
+  });
 
   // The rest of the body.
   const body: BodySpec = { preset: look.preset };
@@ -186,7 +204,9 @@ export function validatePart(data: unknown): PartFile {
   let model: ModelSpec = { elements: [] };
   let spiceType: string | undefined;
   let spiceOrder: string[] | undefined;
-  if (!mdl) bad('The part needs a model: { "elements": [...] } or { "spice": ".model …" }.');
+  if (!mdl && land) {
+    // Only copper and a body: nothing in it conducts.
+  } else if (!mdl) bad('The part needs a model: { "elements": [...] } or { "spice": ".model …" }.');
   else if (typeof mdl.spice === 'string') {
     const order = Array.isArray(mdl.pins) ? mdl.pins.map(String) : ids;
     if (order.some((p) => !ids.includes(p))) bad('model.pins must list ids of the part\'s pins.');
@@ -210,7 +230,7 @@ export function validatePart(data: unknown): PartFile {
     model = spec;
   } else if (Array.isArray(mdl.elements)) {
     const kinds = allowedKinds();
-    if (!mdl.elements.length || mdl.elements.length > 200) bad('model.elements must have 1 to 200 elements.');
+    if ((!mdl.elements.length && !land) || mdl.elements.length > 200) bad('model.elements must have 1 to 200 elements.');
     const elements: ElementSpec[] = [];
     mdl.elements.slice(0, 200).forEach((el, k) => {
       const where = `model.elements[${k}]`;
@@ -281,6 +301,7 @@ export function validatePart(data: unknown): PartFile {
   if (errors.length) throw new PartFileError(errors.join('\n'));
   const out: PartFile = { format: PART_FORMAT, version: PART_VERSION, name, id, label, group: group!, pins, body, model };
   if (description) out.description = description;
+  if (pads.length) out.pads = pads;
   if (symbol) out.symbol = symbol;
   return out;
 }

@@ -3,7 +3,7 @@
 import ClipperLib from 'clipper-lib';
 import type { Pt } from '../circuit';
 import type { Edge } from './edge';
-import { outline, type Shape } from './geom';
+import { boxOf, outline, type Box, type Shape } from './geom';
 
 const S = 1e5; // Clipper works on whole numbers
 type Path = { X: number; Y: number }[];
@@ -14,16 +14,31 @@ const area = (p: readonly Pt[]) => p.reduce((s, a, i) => s + a.x * p[(i + 1) % p
 /** One island of a filled area. */
 export type Fill = { outer: Pt[]; holes: Pt[][] };
 
+/** The paths from the top down: Clipper keeps a sorted list of their lowest corners, which it searches from the lowest one, so
+ *  in this order thousands of them go in at once. */
+function falling(paths: Path[]): Path[] {
+  if (paths.length < 50) return paths;
+  return paths.map((p) => ({ p, y: p.reduce((m, q) => Math.max(m, q.Y), -Infinity) })).sort((a, b) => a.y - b.y).map((q) => q.p);
+}
 function clip(subject: Path[], cut: Path[], op: number): Path[] {
   const c = new ClipperLib.Clipper(), out: Path[] = [], nz = ClipperLib.PolyFillType.pftNonZero;
+  subject = falling(subject), cut = falling(cut);
   c.AddPaths(subject, ClipperLib.PolyType.ptSubject, true);
   if (cut.length) c.AddPaths(cut, ClipperLib.PolyType.ptClip, true);
   c.Execute(op, out, nz, nz);
   return out;
 }
+/** Many small shapes put together where they touch, group by group of near ones: far fewer corners to work with. */
+function joined(paths: Path[]): Path[] {
+  if (paths.length < 400) return paths;
+  const xs = paths.map((p) => p[0].X), ys = paths.map((p) => p[0].Y), lo = (l: number[]) => l.reduce((a, b) => Math.min(a, b)), hi = (l: number[]) => l.reduce((a, b) => Math.max(a, b));
+  const [x0, y0, w, h] = [lo(xs), lo(ys), hi(xs) - lo(xs) + 1, hi(ys) - lo(ys) + 1], cell = Math.sqrt((w * h * 120) / paths.length), groups = new Map<string, Path[]>();
+  paths.forEach((p, k) => { const key = `${Math.floor((xs[k] - x0) / cell)},${Math.floor((ys[k] - y0) / cell)}`; groups.set(key, [...(groups.get(key) ?? []), p]); });
+  return [...groups.values()].flatMap((g) => clip(g, [], ClipperLib.ClipType.ctUnion));
+}
 function grow(paths: Path[], by: number): Path[] {
   const o = new ClipperLib.ClipperOffset(2, 0.002 * S), out: Path[] = [];
-  o.AddPaths(paths, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
+  o.AddPaths(falling(paths), ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
   o.Execute(out, by * S);
   return out;
 }
@@ -47,11 +62,14 @@ export function fillZone(o: {
   const frame = plain ? [to([{ x: e, y: e }, { x: w - e, y: e }, { x: w - e, y: h - e }, { x: e, y: h - e }])]
     : clip(grow([wound(o.board.ring)], -e), o.board.cuts.flatMap((c) => grow([wound(c)], Math.max(e, 1e-3))), D);
   let area = clip([wound(o.zone)], frame, ClipperLib.ClipType.ctIntersection);
-  const far: Path[] = [], spokes: Path[] = [];
-  for (const { shape, gap } of o.foreign) far.push(wound(outline(shape, round(shape.r, gap), 20)));
-  for (const b of o.before) far.push(...grow([wound(b.fill.outer), ...b.fill.holes.map((h) => wound(h).reverse())], b.gap));
+  const far: Path[] = [], spokes: Path[] = [], here = boxOf({ pts: o.zone, r: 0 });
+  const meets = (b: Box, gap: number) => b.x1 + gap > here.x0 && b.x0 - gap < here.x1 && b.y1 + gap > here.y0 && b.y0 - gap < here.y1;
+  for (const { shape, gap } of o.foreign) if (meets(boxOf(shape), gap)) far.push(wound(outline(shape, round(shape.r, gap), 20)));
+  for (const b of o.before) if (meets(boxOf({ pts: b.fill.outer, r: 0 }), b.gap)) far.push(...grow([wound(b.fill.outer), ...b.fill.holes.map((h) => wound(h).reverse())], b.gap));
+  far.splice(0, far.length, ...joined(far));
   const cut = [...far];
   for (const pad of o.own) {
+    if (!meets(boxOf(pad), o.thermal)) continue;
     cut.push(wound(outline(pad, o.thermal, 20)));
     const xs = pad.pts.map((p) => p.x), ys = pad.pts.map((p) => p.y), k = o.spoke / 2;
     const [cx, cy] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
@@ -65,9 +83,11 @@ export function fillZone(o: {
     area = clip([...area, ...clip(legs, frame, ClipperLib.ClipType.ctIntersection)], [], ClipperLib.ClipType.ctUnion);
   }
   // Nothing thinner than the least track: shrink and grow back.
-  area = clip(grow(grow(area, -o.least / 2), o.least / 2), frame, ClipperLib.ClipType.ctIntersection);
+  const busy = area.length > 300 ? 0.004 : 0.001;
+  const smooth = (l: Path[]): Path[] => ClipperLib.Clipper.CleanPolygons(l, busy * S).filter((p) => p.length > 2);
+  area = clip(grow(smooth(grow(smooth(area), -o.least / 2)), o.least / 2), frame, ClipperLib.ClipType.ctIntersection);
   const tree = new ClipperLib.PolyTree(), c = new ClipperLib.Clipper(), nz = ClipperLib.PolyFillType.pftNonZero;
-  c.AddPaths(ClipperLib.Clipper.CleanPolygons(area, 0.001 * S).filter((p) => p.length > 2), ClipperLib.PolyType.ptSubject, true);
+  c.AddPaths(falling(ClipperLib.Clipper.CleanPolygons(area, 0.001 * S).filter((p) => p.length > 2)), ClipperLib.PolyType.ptSubject, true);
   c.Execute(ClipperLib.ClipType.ctUnion, tree, nz, nz);
   return ClipperLib.JS.PolyTreeToExPolygons(tree).map((x) => ({ outer: from(x.outer), holes: x.holes.map(from) }));
 }

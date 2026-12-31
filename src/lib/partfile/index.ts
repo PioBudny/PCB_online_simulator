@@ -135,7 +135,7 @@ if (typeof localStorage !== 'undefined') loadLibrary();
 
 // Embedding: a saved circuit or a link carries the part files of the imported parts it uses, so it opens anywhere.
 /** Most part files embedded in one circuit. */
-export const MAX_EMBEDDED = 30;
+export const MAX_EMBEDDED = 400;
 
 /** The circuit with `lib`: the part files of the imported parts it uses (the circuit itself when there are none). */
 export function withLib(c: Circuit): Circuit {
@@ -268,7 +268,7 @@ export function partsFromSpice(text: string, others: Files = new Map()): ImportR
 }
 
 /** What an import brought: the names of the parts, what the simulation leaves out, and the files that could not be read. */
-export type ImportReport = { parts: string[]; notes: string[]; errors: string[] };
+export type ImportReport = { parts: string[]; notes: string[]; errors: string[]; /** a whole board from another program */ board?: import('../boards').BoardReport };
 
 /** Reads part files and SPICE libraries chosen together and adds their parts to the components. */
 export async function importFiles(files: File[]): Promise<ImportReport> {

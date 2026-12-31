@@ -166,3 +166,20 @@ test('Help shows an example of every file format; the example parts import from 
   await expect(panel(page).getByRole('button', { name: 'AMP10', exact: true })).toBeVisible();
   await expect(panel(page).getByRole('button', { name: 'DFAST', exact: true })).toBeVisible();
 });
+
+test('import a KiCad board: its parts and copper are on the board, the window says what is only pads', async ({ page }) => {
+  page.on('filechooser', () => {});
+  await openDoc(page, { parts: [{ id: 'R9', type: 'resistor', x: 3, y: 5, rot: 0, p: {} }], wires: [] });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menu(page, 'File', 'Import board')]);
+  await chooser.setFiles('samples/boards/night-light.kicad_pcb');
+  const report = page.getByRole('dialog', { name: 'Import board' });
+  await expect(report).toContainText('5 of 6 parts');
+  await expect(report).toContainText('U1');
+  await report.getByRole('button', { name: 'OK' }).click();
+  await expect(page.locator('[data-part]')).toHaveCount(6);
+  await expect(page.locator('[data-part="Q1"]')).toHaveCount(1);
+  await expect(page.locator('[data-part="R9"]')).toHaveCount(0);
+  // The board that was open before comes back with Undo or from the version history.
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('[data-part="R9"]')).toHaveCount(1);
+});

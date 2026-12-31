@@ -54,7 +54,8 @@ const TOUCH = 1e-5;
 
 /** A pad's outline on the board. */
 export function padShape(inst: PartInst, p: Pad): Shape {
-  const q = (x: number, y: number) => toBoard(inst, p.x + x, p.y + y);
+  const a = ((p.turn ?? 0) * Math.PI) / 180, [c, s] = [Math.cos(a), Math.sin(a)];
+  const q = (x: number, y: number) => (a ? toBoard(inst, p.x + x * c - y * s, p.y + x * s + y * c) : toBoard(inst, p.x + x, p.y + y));
   if (p.shape === 'rect') {
     // Slightly rounded corners.
     const r = Math.min(p.w, p.h) * 0.12, [w, h] = [p.w / 2 - r, p.h / 2 - r];
@@ -85,7 +86,7 @@ export function itemsOf(c: Circuit): Item[] {
     if (offBoard(inst.type)) continue;
     // A surface-mount pad is on the part's side; on a one-sided board everything is at the bottom.
     const own = b.layers === 1 ? BIT.B : inst.side ? BIT.B : BIT.F;
-    footprintOf(inst).pads.forEach((p, k) => add({ kind: 'pad', ref: `${inst.id}.${p.pin}`, mask: p.drill ? ALL : own, ...padShape(inst, p), c: toBoard(inst, p.x, p.y), hole: p.drill, pad: k, join: p.join }));
+    footprintOf(inst).pads.forEach((p, k) => add({ kind: 'pad', ref: `${inst.id}.${p.pin}`, mask: p.drill ? ALL : p.far && b.layers > 1 ? BIT.F + BIT.B - own : own, ...padShape(inst, p), c: toBoard(inst, p.x, p.y), hole: p.drill, pad: k, join: p.join }));
   }
   for (const t of b.tracks) if (BIT[t.layer] & all) add({ kind: 'track', ref: t.id, mask: BIT[t.layer], pts: [t.a, t.b], r: t.w / 2, c: at(t.a, t.b, 0.5) });
   for (const v of b.vias) add({ kind: 'via', ref: v.id, mask: ALL, pts: [{ x: v.x, y: v.y }], r: v.d / 2, c: { x: v.x, y: v.y }, hole: v.h });
@@ -163,13 +164,17 @@ function connect(c: Circuit): Copper {
         if (x.kind === 'pad' && x.join !== 'solid') own.push(x);
       } else foreign.push({ shape: x, gap: x.kind === 'pad' && parts.has(partOf(x.ref)) ? Math.max(usual, mm(0.2)) : Math.max(wide, keep(nets.get(u.find(x.k)))) });
     }
-    const before = areas.filter((a) => a.layer === bit).map((a) => ({ fill: a.fill, gap: a.net === z.net ? 0 : Math.max(wide, keep([a.net])) }));
+    const before = areas.filter((a) => a.layer === bit && !(z.net && a.net === z.net)).map((a) => ({ fill: a.fill, gap: Math.max(wide, keep([a.net])) }));
+    const kin = areas.filter((a) => a.layer === bit && z.net && a.net === z.net);
     for (const fill of fillZone({ zone: z.pts, board: edgeOf(b), edge: mm(r.edge), foreign, own, before, thermal: mm(0.4), spoke: mm(Math.max(0.5, r.min)), least: mm(r.min) })) {
       const on = (p: Pt) => inside(p, fill.outer) && !fill.holes.some((h) => inside(p, h));
       const touch = mine.filter((x) => (x.kind === 'track' ? Array.from({ length: Math.ceil(dist(x.pts[0], x.pts[1]) / 0.2) + 1 }, (_, i, ) => i * 0.2 / Math.max(0.2, dist(x.pts[0], x.pts[1]))).some((t) => on(at(x.pts[0], x.pts[1], Math.min(1, t)))) : on(x.c)));
-      if (!touch.length) continue; // an island that reaches nothing is left out
-      touch.forEach((x) => u.join(touch[0].k, x.k));
-      areas.push({ id: z.id, fill, root: touch[0].k, layer: bit, net: z.net });
+      // Areas of one net may lie over each other: they are one piece then.
+      const over = kin.filter((a) => overlap(a.fill, fill)), root = touch[0]?.k ?? over[0]?.root;
+      if (root === undefined) continue; // an island that reaches nothing is left out
+      touch.forEach((x) => u.join(root, x.k));
+      over.forEach((a) => u.join(root, a.root));
+      areas.push({ id: z.id, fill, root, layer: bit, net: z.net });
     }
   }
 
@@ -187,6 +192,12 @@ function connect(c: Circuit): Copper {
   return { items, index, node, clear, usual, most: Math.max(usual, ...clear.values()), members, areas: areas.map((a) => ({ id: a.id, fill: a.fill, layer: a.layer, node: names.get(u.find(a.root))! })), nets, want };
 }
 
+/** Whether two islands lie over each other. */
+function overlap(a: Fill, b: Fill) {
+  const p = boxOf({ pts: a.outer, r: 0 }), q = boxOf({ pts: b.outer, r: 0 });
+  if (p.x1 < q.x0 || q.x1 < p.x0 || p.y1 < q.y0 || q.y1 < p.y0) return false;
+  return a.outer.some((v) => covers(b, v)) || b.outer.some((v) => covers(a, v));
+}
 /** Whether a copper area's island covers a point. */
 export const covers = (f: Fill, p: Pt) => inside(p, f.outer) && !f.holes.some((h) => inside(p, h));
 

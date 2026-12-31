@@ -1,7 +1,7 @@
 // The edge of the board: its outline (a rectangle, or any corners, rounded or not), its cut-outs, slots and holes, and how far
 // copper is from all of them.
 import type { Pt } from '../circuit';
-import { Index, inside, outline, segSeg, type Box, type Shape } from './geom';
+import { Index, boxOf, inside, outline, segSeg, type Box, type Shape } from './geom';
 import { snap, type Cut, type Pcb } from './types';
 
 /** A polygon with its corners rounded by `r` (less where a side is too short), curves as short straight pieces. */
@@ -43,10 +43,12 @@ export class Edge {
   readonly cuts: Pt[][];
   readonly sides: Side[] = [];
   private index: Index<Side>;
+  private open: Box[];
   constructor(readonly b: Pick<Pcb, 'w' | 'h' | 'shape' | 'round' | 'cuts'>) {
     this.plain = !b.shape && !b.round && !b.cuts?.length;
     this.ring = ringOf(b);
     this.cuts = (b.cuts ?? []).map(cutRing);
+    this.open = this.cuts.map((c) => boxOf({ pts: c, r: 0 }));
     for (const l of [this.ring, ...this.cuts]) l.forEach((p, k) => {
       const q = l[(k + 1) % l.length];
       this.sides.push({ pts: [p, q], r: 0, x0: Math.min(p.x, q.x), y0: Math.min(p.y, q.y), x1: Math.max(p.x, q.x), y1: Math.max(p.y, q.y) });
@@ -55,13 +57,15 @@ export class Edge {
   }
   /** Whether a point is on the board. */
   has(p: Pt) {
-    return this.plain ? p.x >= 0 && p.y >= 0 && p.x <= this.b.w && p.y <= this.b.h : inside(p, this.ring) && !this.cuts.some((c) => inside(p, c));
+    return this.plain ? p.x >= 0 && p.y >= 0 && p.x <= this.b.w && p.y <= this.b.h : inside(p, this.ring) && !this.cuts.some((c, k) => { const o = this.open[k]; return p.x >= o.x0 && p.x <= o.x1 && p.y >= o.y0 && p.y <= o.y1 && inside(p, c); });
   }
   /** How far a shape is from the nearest edge, looked for up to `reach` away; less than 0: it reaches over it. */
   room(s: Shape, reach = Infinity): number {
     if (this.plain) return Math.min(...s.pts.map((p) => Math.min(p.x, p.y, this.b.w - p.x, this.b.h - p.y))) - s.r;
     if (!s.pts.every((p) => this.has(p))) return -Math.max(s.r, 1e-3);
     let best = Infinity;
+    // Most copper is near some edge: the sides around it are enough then.
+    if (reach === Infinity && this.sides.length > 60) for (const r of [1, 5]) { const d = this.room(s, r); if (d <= r) return d; }
     const xs = s.pts.map((p) => p.x), ys = s.pts.map((p) => p.y), box = { x0: Math.min(...xs) - s.r, x1: Math.max(...xs) + s.r, y0: Math.min(...ys) - s.r, y1: Math.max(...ys) + s.r };
     for (const e of reach === Infinity ? this.sides : this.index.near(box, reach)) {
       const n = s.pts.length < 3 ? 1 : s.pts.length;

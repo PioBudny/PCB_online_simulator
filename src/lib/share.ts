@@ -55,7 +55,7 @@ function cleanPads(raw: unknown, count: number): Record<number, PadEdit> | undef
   for (let k = 0; k < count; k++) {
     const e = (raw as Record<number, PadEdit>)[k];
     if (!e || typeof e !== 'object') continue;
-    const q: PadEdit = { x: n(e.x, -100, 100), y: n(e.y, -100, 100), w: n(e.w, 0.03, 30), h: n(e.h, 0.03, 30), drill: n(e.drill, 0, 10), shape: ['round', 'rect', 'oval'].includes(e.shape!) ? e.shape : undefined, join: e.join === 'solid' || e.join === 'none' ? e.join : undefined };
+    const q: PadEdit = { x: n(e.x, -100, 100), y: n(e.y, -100, 100), w: n(e.w, 0.03, 30), h: n(e.h, 0.03, 30), drill: n(e.drill, 0, 10), turn: n(e.turn, -360, 360), shape: ['round', 'rect', 'oval'].includes(e.shape!) ? e.shape : undefined, join: e.join === 'solid' || e.join === 'none' ? e.join : undefined };
     for (const key of Object.keys(q) as (keyof PadEdit)[]) if (q[key] === undefined) delete q[key];
     if (Object.keys(q).length) out[k] = q;
   }

@@ -9,10 +9,12 @@ import { fill, rgbMix, shine, unlit } from '../parts/light';
 import { printed } from '../parts/passive';
 import { MM, type PadEdit } from './types';
 import { solidBounds, topView } from './topview';
+import type { PartFile } from '../partfile/format';
 
 /** A pad: `shape` with the size `w` × `h` (unturned); `drill` = hole of a through-hole pad (on every layer); without
  *  one the pad is on the part's own side only. `slot`: a thermal tab. */
-export type Pad = { pin: string; x: number; y: number; w: number; h: number; shape: 'round' | 'rect' | 'oval'; drill?: number; join?: PadEdit['join'] };
+export type Pad = { pin: string; x: number; y: number; w: number; h: number; shape: 'round' | 'rect' | 'oval'; drill?: number; join?: PadEdit['join']; turn?: number;
+  /** on the other side of the board than the part (edge connectors) */ far?: true };
 export type Footprint = { id: string; name: string; smd: boolean; pads: Pad[]; box: Box; solids?: (p: Params, v: View) => Solid[] };
 
 const IDLE: View = { i: [], v: {}, failed: false };
@@ -75,6 +77,7 @@ function chip(id: string, [l, w, h]: number[], pad: { x: number; w: number; h: n
   };
 }
 const CHIP: Record<string, [number[], { x: number; w: number; h: number }]> = {
+  '0402': [[1, 0.5, 0.35], { x: 0.51, w: 0.54, h: 0.64 }],
   '0603': [[1.6, 0.8, 0.45], { x: 0.825, w: 0.8, h: 0.95 }],
   '0805': [[2, 1.25, 0.5], { x: 0.9125, w: 1.025, h: 1.4 }],
   '1206': [[3.2, 1.6, 0.6], { x: 1.4625, w: 1.125, h: 1.75 }],
@@ -92,6 +95,8 @@ const diode = (id: string, [l, w, h]: number[], pad: { x: number; w: number; h: 
   ],
 });
 const sod123 = (pins: [string, string]) => diode('SOD-123', [2.7, 1.6, 1], { x: 1.65, w: 0.9, h: 1.2 }, pins);
+const sod323 = (pins: [string, string]) => diode('SOD-323', [1.75, 1.25, 0.95], { x: 1.05, w: 0.6, h: 0.45 }, pins);
+const dfn = (pins: [string, string]) => diode('DFN1006', [1, 0.6, 0.45], { x: 0.4, w: 0.4, h: 0.6 }, pins);
 const sma = (pins: [string, string], band = true) => diode('SMA', [4.3, 2.6, 2.2], { x: 2, w: 2.5, h: 1.8 }, pins, band);
 
 const sot23 = (pins: [string, string, string]): Footprint => ({
@@ -262,17 +267,17 @@ function surface(def: PartDef): Footprint[] {
     case 'reg78l': case 'regldo': case 'reg79l': case 'lm317l': return [sot89(ids)];
   }
   switch (t) {
-    case 'resistor': return two(['0603', '0805', '1206'], (p) => ({ color: '#16171a', text: printed(+p.resistance), ink: '#f2f2f2' }));
-    case 'capacitor': return two(['0603', '0805', '1206'], () => ({ color: CERAMIC }));
-    case 'inductor': return two(['0805', '1210'], () => ({ color: '#3b3f45' }));
+    case 'resistor': return two(['0402', '0603', '0805', '1206'], (p) => ({ color: '#16171a', text: printed(+p.resistance), ink: '#f2f2f2' }));
+    case 'capacitor': return two(['0402', '0603', '0805', '1206'], () => ({ color: CERAMIC }));
+    case 'inductor': return two(['0402', '0603', '0805', '1210'], () => ({ color: '#3b3f45' }));
     case 'fuse': case 'ptc': return two(['1206'], () => ({ color: '#e4e0d4', text: 'F', ink: '#333' }));
     case 'thermistor': return two(['0805'], () => ({ color: '#33443a' }));
-    case 'led': return two(['0805', '1206'], (p, v) => {
+    case 'led': return two(['0603', '0805', '1206'], (p, v) => {
       const glow = shine(p, v);
       return { color: v.failed ? '#4a3a34' : glow > 0.02 ? fill(p) : unlit(fill(p)), glow: glow > 0.02 ? glow : 0 };
     });
-    case 'diode': case 'schottky': return def.type === 'diode3a' ? [sma(pair), sod123(pair)] : [sod123(pair), sma(pair)];
-    case 'zener': case 'tvs': case 'diode3a': return [sma(pair)];
+    case 'diode': case 'schottky': return def.type === 'diode3a' ? [sma(pair), sod123(pair)] : [sod123(pair), sma(pair), sod323(pair), dfn(pair)];
+    case 'zener': case 'tvs': case 'diode3a': return [sma(pair), sod323(pair), dfn(pair)];
     // SOT-23 of bipolar transistors: 1 base, 2 emitter, 3 collector; of MOSFETs: 1 gate, 2 source, 3 drain.
     case 'transistor': case 'pnp': if (ids.includes('b')) return [sot23(['b', 'e', 'c'])]; break;
     case 'mosfet': case 'pmos': if (ids.includes('g')) return def.type.includes('220') ? [tab('DPAK', ['g', 'd', 's'])] : [sot23(['g', 's', 'd'])]; break;
@@ -295,14 +300,36 @@ export function smdOf(type: string, p: Params): string | undefined {
 /** A new part's case, surface-mount where there is one. */
 export const dressed = (inst: PartInst): PartInst => { const fp = smdOf(inst.type, inst.p); return fp ? { ...inst, fp } : inst; };
 /** The power (W) a resistor stands in its case. */
-export const wattsOf = (inst: Pick<PartInst, 'fp'>) => ({ '0603': 0.1, '0805': 0.125, '1206': 0.25 })[inst.fp ?? ''] ?? 0.25;
+export const wattsOf = (inst: Pick<PartInst, 'fp'>) => ({ '0402': 0.063, '0603': 0.1, '0805': 0.125, '1206': 0.25 })[inst.fp ?? ''] ?? 0.25;
+
+/** The pads an imported part brings itself (a part of a board from another program), with a plain body. */
+function own(def: PartDef): Footprint[] | null {
+  const f = def.imported?.file as PartFile | undefined;
+  if (!f?.pads) return null;
+  const smd = f.pads.every((p) => !p.drill), [x0, y0, x1, y1] = f.body.box ?? def.box as Box, h = f.body.height ?? 0.4, [w, d] = [x1 - x0, y1 - y0], [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+  const first = f.pads.find((p) => p.pin === '1' || p.pin === 'A1') ?? f.pads[0], text = f.body.text ?? f.label, tall = d > w * 1.4, size = Math.min((tall ? d : w) * 0.85 / Math.max(3, text.length * 0.6), (tall ? w : d) * 0.5, 0.8);
+  const dot = Math.min(0.12, w * 0.08, d * 0.08), into = (v: number, a: number, b: number) => Math.min(Math.max(v, a + dot * 2), b - dot * 2);
+  return [{
+    id: '', name: smd ? 'Surface-mount' : 'Through-hole', smd: true, box: [x0, y0, x1, y1], pads: f.pads.map((p) => ({ ...p })),
+    solids: () => [
+      ...(f.pads!.length > 300 ? [] : f.pads!.filter((p) => p.x - p.w / 2 < x0 || p.x + p.w / 2 > x1 || p.y - p.h / 2 < y0 || p.y + p.h / 2 > y1).map((p): Solid => {
+        // The part of a leg that shows: from the pad's middle to the body.
+        const u = Math.min(Math.max(p.x, x0), x1), v = Math.min(Math.max(p.y, y0), y1), a = Math.min(p.w, p.h) * 0.6;
+        return { box: [Math.abs(u - p.x) + a, Math.abs(v - p.y) + a, 0.06], at: [(u + p.x) / 2, (v + p.y) / 2, 0.03], color: TIN };
+      })),
+      { box: [w, d, h], at: [cx, cy, h / 2 + 0.02], color: f.body.color ?? EPOXY, round: Math.min(0.05, h / 4, w / 6, d / 6) },
+      ...(f.pads!.length > 2 && dot > 0.02 ? [{ cyl: [dot, 0.02], at: [into(first.x, x0, x1), into(first.y, y0, y1), h + 0.03], color: '#c9c9c9' } as Solid] : []),
+      ...(text && size > 0.12 ? [{ decal: text, size: tall ? [size * 1.2, d * 0.85] : [w * 0.85, size * 1.2], at: [cx, cy, h + 0.04], color: f.body.ink ?? '#d5d5d5', ...(tall && { turn: 90 }) } as Solid] : []),
+    ],
+  }];
+}
 
 const known = new Map<PartDef, Footprint[]>();
 /** The footprints a type comes in; the first one is its through-hole one. */
 export function footprintsOf(type: string): Footprint[] {
   const def = PART[type];
   let list = known.get(def);
-  if (!list) known.set(def, (list = [through(def), ...surface(def)]));
+  if (!list) known.set(def, (list = own(def) ?? [through(def), ...surface(def)]));
   return list;
 }
 export const footprintOf = (inst: Pick<PartInst, 'type' | 'fp' | 'pads'>): Footprint => {
@@ -314,6 +341,7 @@ export function editPad(p: Pad, e?: PadEdit): Pad {
   if (!e) return p;
   const q = { ...p, ...e };
   if (!q.drill) delete q.drill;
+  if (!q.turn) delete q.turn;
   if (q.shape === 'round') q.w = q.h = Math.min(q.w, q.h);
   return q;
 }

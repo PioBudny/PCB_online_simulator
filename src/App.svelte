@@ -42,6 +42,7 @@
   import { emptyDoc, type Circuit, type Doc, type Pt } from './lib/circuit';
   import { placeNew, nearestFree } from './lib/place';
   import { EXAMPLES, example, isExample } from './lib/examples';
+  import { BOARD_FILES } from './lib/boards';
   import { linkIsOld, restoreAutosave } from './lib/files';
   import { FileActions, hasFiles } from './lib/file-actions.svelte';
   import { si } from './lib/parts/format';
@@ -342,6 +343,7 @@
   let picker: HTMLInputElement;
   let insertPicker: HTMLInputElement;
   let partPicker: HTMLInputElement;
+  let boardPicker: HTMLInputElement;
 
   const viewName = $derived(schematic ? 'schematic' : settings.view === '3d' ? '3d' : 'board');
   /** The current view (without the selection) as PNG (data URL) or SVG text. */
@@ -362,6 +364,7 @@
         { label: tr('New (empty)'), action: () => files.load(emptyDoc(), 'board') },
         { label: tr('Open file…'), key: 'Ctrl+O', action: () => picker.click() },
         { label: tr('Insert saved project…'), action: () => insertPicker.click() },
+        { label: tr('Import board (KiCad, Altium)…'), action: () => boardPicker.click() },
         { label: tr('Import part…'), action: () => partPicker.click() },
         { label: tr('Save…'), key: 'Ctrl+S', action: () => (saveOpen = true) },
         { label: tr('Version history…'), action: () => (files.saveNow(), (historyOpen = true)) },
@@ -468,7 +471,8 @@
 
 <svelte:window onkeydown={(e) => shortcut(e, shortcuts)} ondragover={(e) => hasFiles(e) && e.preventDefault()} ondrop={files.drop} />
 <input bind:this={insertPicker} type="file" accept=".json,application/json" hidden data-insert-circuit onchange={(e) => (files.insert(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
-<input bind:this={picker} type="file" accept=".json,application/json" hidden onchange={(e) => (files.open(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
+<input bind:this={boardPicker} type="file" accept={BOARD_FILES} hidden data-testid="import-board" onchange={(e) => (files.open(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
+<input bind:this={picker} type="file" accept=".json,application/json,{BOARD_FILES}" hidden onchange={(e) => (files.open(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
 <input bind:this={partPicker} type="file" accept=".json,.lib,.cir,.mod,.sub,.sp,.spi,.spice,.txt" multiple hidden data-testid="import-part" onchange={(e) => (files.importParts([...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
 
 <div class="app">
