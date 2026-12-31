@@ -2,11 +2,14 @@
 // changing the code. See README.md (Importing parts) for the format. Part files come from anyone: `validatePart`
 // checks every field, keeps only known ones, and returns a normalized copy; nothing in a file is ever run as code
 // and its SVG is rebuilt from safe elements only (svg.ts).
-import { GROUPS, type Box } from '../parts/types';
+import { PART } from '../parts';
+import { GROUPS, type Box, type PartDef } from '../parts/types';
 import { KIND_PINS } from '../simulate';
 import type { SymPin } from '../schematic/symbols';
 import { BODY_PRESETS, SYMBOL_PRESETS, SYMBOL_ROLES, pinCountError, presetPins, type BodyLook, type BodyPreset, type SymbolPreset } from './presets';
 import { SpiceError, translate } from './spice';
+import { VARIADIC } from '../engine/devices';
+import { compile, emptyScope, parse } from './expr';
 
 export const PART_FORMAT = 'breadboard-part';
 export const PART_VERSION = 1;
@@ -18,6 +21,8 @@ export type PinSpec = { id: string; name: string; x: number; y: number; does?: s
 export type ElementSpec = { kind: string; pins: string[]; params: Record<string, number | string> };
 export type ModelSpec =
   | { elements: ElementSpec[] }
+  /** Works like a part of the simulator: its type, its settings, and which of this part's pins each of its pins is. */
+  | { like: string; params?: Record<string, number | string>; pins: Record<string, string> }
   /** A SPICE `.model` or `.subckt`; `pins` = the part's pins in the order of its nodes, `use` = which one. */
   | { spice: string; use?: string; pins?: string[]; w?: number; l?: number; /** the pin that node 0 inside the subcircuit is */ ground?: string };
 export type SymbolSpec = { preset: SymbolPreset; pins?: string[] } | { svg: string; at: Record<string, SymPin>; body: Box };
@@ -37,15 +42,24 @@ export type PartFile = {
   label: string;
   group: (typeof GROUPS)[number];
   description?: string;
+  /** Letters of its designators (default: from its symbol). */
+  prefix?: string;
+  /** Where it is from (a library and its license). */
+  source?: string;
+  /** The name of its footprint, for the list of parts. */
+  footprint?: string;
   pins: PinSpec[];
   body: BodySpec;
-  /** Pads of its own instead of holes at its pins: up to 400 pins, anywhere, and no model needed. */
+  /** Pads of its own instead of holes at its pins: up to 2000 pins, anywhere, and no model needed. */
   pads?: LandSpec[];
   symbol?: SymbolSpec;
   model: ModelSpec;
 };
 
 export class PartFileError extends Error {}
+
+/** A part others can work like: one whose engine elements are all of it (no program, display, instrument or battery). */
+export const canBeLike = (d: PartDef) => !d.imported && !d.module && !d.program && !d.scope && !d.only && !d.pins.some((p) => p.terminal) && !/^(label|probe|crystal|logicprobe|clock|testpoint)$/.test(d.type) && d.sim(d.defaults).length > 0;
 
 /** Kinds an imported part may use: every engine element the app maps, except the instruments' sources. */
 const NOT_IN_PARTS = new Set(['battery_pack', 'bench_psu', 'signal_gen']);
@@ -98,9 +112,9 @@ export function validatePart(data: unknown): PartFile {
     return x;
   };
   const opt = <T>(x: unknown, f: (x: unknown) => T | undefined) => (x === undefined ? undefined : f(x));
-  const box = (x: unknown, what: string): Box | undefined => {
-    if (!Array.isArray(x) || x.length !== 4 || x.some((v) => typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 40) || x[0] >= x[2] || x[1] >= x[3]) {
-      bad(`${what} must be [x0, y0, x1, y1] with x0 < x1 and y0 < y1 (pitches, within ±40).`);
+  const box = (x: unknown, what: string, most = 40): Box | undefined => {
+    if (!Array.isArray(x) || x.length !== 4 || x.some((v) => typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > most) || x[0] >= x[2] || x[1] >= x[3]) {
+      bad(`${what} must be [x0, y0, x1, y1] with x0 < x1 and y0 < y1 (pitches, within ±${most}).`);
       return undefined;
     }
     return x.map((v) => +v.toFixed(3)) as Box;
@@ -113,7 +127,7 @@ export function validatePart(data: unknown): PartFile {
   const groupName = d.group === undefined ? 'Imported' : plain(d.group, 40);
   const group = GROUPS.find((g) => g.toLowerCase() === groupName.toLowerCase());
   if (!group) bad(`group must be one of: ${GROUPS.join(', ')}.`);
-  const description = plain(d.description, 300) || undefined;
+  const description = plain(d.description, 300) || undefined, source = plain(d.source, 120) || undefined, prefix = /^[A-Z]{1,4}$/.test(String(d.prefix)) ? String(d.prefix) : undefined;
 
   // Body first: its preset decides where the legs are.
   const b = obj(d.body) ? d.body : {};
@@ -125,7 +139,7 @@ export function validatePart(data: unknown): PartFile {
   if (obj(d.body) && !preset) bad(`body.preset must be one of: axial, radial, TO-92, TO-220, DIP-N, SIP-N, box (not "${String(b.preset ?? '')}").`);
 
   // Pins.
-  const list = Array.isArray(d.pins) ? d.pins : [], land = Array.isArray(d.pads) && d.pads.length > 0, most = land ? 400 : 40, reach = land ? 100 : 30;
+  const list = Array.isArray(d.pins) ? d.pins : [], land = Array.isArray(d.pads) && d.pads.length > 0, most = land ? 2000 : 40, reach = land ? 100 : 30;
   if (!list.length || list.length > most) bad(`The part needs 1 to ${most} pins.`);
   if (land && preset && preset !== 'box') bad('A part with its own pads has a box body.');
   if (preset) {
@@ -167,7 +181,7 @@ export function validatePart(data: unknown): PartFile {
   for (const p of pins) (p.x -= dx), (p.y -= dy);
 
   const pads: LandSpec[] = [];
-  if (land) (d.pads as unknown[]).slice(0, 800).forEach((p, k) => {
+  if (land) (d.pads as unknown[]).slice(0, 3000).forEach((p, k) => {
     if (!obj(p)) return bad(`pads[${k}] must be an object.`);
     if (!ids.includes(String(p.pin))) return bad(`pads[${k}].pin must be the id of a pin.`);
     const x = num(p.x, `pads[${k}].x`, -100, 100), y = num(p.y, `pads[${k}].y`, -100, 100), w = num(p.w, `pads[${k}].w`, 0.01, 40), h = num(p.h, `pads[${k}].h`, 0.01, 40);
@@ -188,7 +202,7 @@ export function validatePart(data: unknown): PartFile {
   }
   if (b.band !== undefined) ids.includes(String(b.band)) ? (body.band = String(b.band)) : bad('body.band must be the id of a pin.');
   if (b.box !== undefined) {
-    const v = box(b.box, 'body.box');
+    const v = box(b.box, 'body.box', land ? 100 : 40);
     if (v) body.box = [v[0] - dx, v[1] - dy, v[2] - dx, v[3] - dy];
   }
   if (b.svg !== undefined) {
@@ -207,7 +221,19 @@ export function validatePart(data: unknown): PartFile {
   if (!mdl && land) {
     // Only copper and a body: nothing in it conducts.
   } else if (!mdl) bad('The part needs a model: { "elements": [...] } or { "spice": ".model …" }.');
-  else if (typeof mdl.spice === 'string') {
+  else if (typeof mdl.like === 'string') {
+    const base = Object.hasOwn(PART, mdl.like) ? PART[mdl.like] : undefined, map: Record<string, string> = {}, params: Record<string, number | string> = {};
+    if (!base || !canBeLike(base)) bad(`model.like: there is no part "${plain(mdl.like, 40)}" a part can work like.`);
+    else {
+      for (const [k, v] of Object.entries(obj(mdl.pins) ? mdl.pins : {})) if (base.pins.some((p) => p.id === k) && ids.includes(String(v))) map[k] = String(v);
+      if (!Object.keys(map).length) bad('model.pins must say which pin of this part each pin of the other part is.');
+      for (const [k, v] of Object.entries(obj(mdl.params) ? mdl.params : {})) {
+        const spec = base.params[k], text = base.texts?.[k];
+        if (spec ? ('options' in spec ? spec.options.some(([o]) => o === v) : typeof v === 'number' && v >= spec.range[0] && v <= spec.range[1]) : k === 'model' ? base.models?.some((q) => q.id === v) : typeof v === 'string' && text !== undefined && v.length <= text) params[k] = v as number | string;
+      }
+      model = { like: mdl.like, pins: map, ...(Object.keys(params).length && { params }) };
+    }
+  } else if (typeof mdl.spice === 'string') {
     const order = Array.isArray(mdl.pins) ? mdl.pins.map(String) : ids;
     if (order.some((p) => !ids.includes(p))) bad('model.pins must list ids of the part\'s pins.');
     const spec: ModelSpec = { spice: mdl.spice.slice(0, 200_000) };
@@ -237,14 +263,16 @@ export function validatePart(data: unknown): PartFile {
       if (!obj(el)) return bad(`${where} must be an object.`);
       const kind = String(el.kind ?? '');
       if (!kinds.includes(kind)) return bad(`${where}.kind "${kind}" is not an element the simulator has (${kinds.join(', ')}).`);
-      const want = KIND_PINS[kind].length;
+      const free = VARIADIC.has(kind), want = free ? 2 : KIND_PINS[kind].length;
       const ep = Array.isArray(el.pins) ? el.pins.map((p) => (typeof p === 'number' ? String(p) : p)) : [];
-      if (ep.length !== want) return bad(`${where}: a ${kind} has ${want} pins (${KIND_PINS[kind].join(', ')}), not ${ep.length}.`);
+      if (free ? ep.length < 2 || ep.length > KIND_PINS[kind].length : ep.length !== want) return bad(`${where}: a ${kind} has ${want} pins (${KIND_PINS[kind].join(', ')}), not ${ep.length}.`);
       if (ep.some((p) => typeof p !== 'string' || (p !== '' && !NODE.test(p)))) return bad(`${where}.pins: pin ids, names of nodes inside the part (letters, digits, _ . : ~ + -) or "" for not connected.`);
       const params: Record<string, number | string> = {};
       const known = KIND_PARAMS[kind];
       for (const [key, v] of Object.entries(obj(el.params) ? el.params : {})) {
-        if (!PARAM.test(key)) bad(`${where}.params: "${plain(key, 32)}" is not a parameter name.`);
+        if (kind === 'bsource' && key === 'expr') {
+          try { compile(parse(String(v).slice(0, 600)), emptyScope()); params[key] = String(v).slice(0, 600); } catch { bad(`${where}.params.expr is not a formula of v(x0), v(x1)…`); }
+        } else if (!PARAM.test(key)) bad(`${where}.params: "${plain(key, 32)}" is not a parameter name.`);
         else if (known && !known.includes(key)) bad(`${where}.params: a ${kind} has no "${key}" (it takes ${known.join(', ')}).`);
         else if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e15) params[key] = v;
         else if (typeof v === 'string' && /^[\w .+-]{0,32}$/.test(v)) params[key] = v;
@@ -255,7 +283,7 @@ export function validatePart(data: unknown): PartFile {
       elements.push({ kind, pins: ep as string[], params });
     });
     model = { elements };
-  } else bad('model must have "elements" (a list of engine elements) or "spice" (a .model or .subckt).');
+  } else if (typeof mdl.like !== 'string') bad('model must have "elements" (a list of engine elements) or "spice" (a .model or .subckt).');
 
   // The schematic symbol.
   let symbol: SymbolSpec | undefined;
@@ -267,11 +295,13 @@ export function validatePart(data: unknown): PartFile {
       const given = obj(s.at) ? s.at : {};
       for (const pid of ids) {
         const v = given[pid];
-        const ok = Array.isArray(v) && v.length === 4 && v.every((n) => Number.isInteger(n) && Math.abs(n as number) <= 30) && Math.abs(v[2] as number) + Math.abs(v[3] as number) === 1;
+        // A pin of a pad the symbol does not show (not connected, a mounting pad).
+        if (v === undefined && land) continue;
+        const ok = Array.isArray(v) && v.length === 4 && v.every((n) => Number.isInteger(n) && Math.abs(n as number) <= (land ? 3000 : 30)) && Math.abs(v[2] as number) + Math.abs(v[3] as number) === 1;
         if (!ok) bad(`symbol.at.${pid} must be [x, y, dx, dy]: whole grid numbers and the direction its lead points ([-1, 0] left, [1, 0] right, [0, -1] up, [0, 1] down).`);
         else atPins[pid] = v as SymPin;
       }
-      const sb = box(s.body, 'symbol.body');
+      const sb = box(s.body, 'symbol.body', land ? 3000 : 40);
       try {
         const svg = sanitizeSvg(s.svg as string);
         if (sb) symbol = { svg, at: atPins, body: sb };
@@ -301,6 +331,9 @@ export function validatePart(data: unknown): PartFile {
   if (errors.length) throw new PartFileError(errors.join('\n'));
   const out: PartFile = { format: PART_FORMAT, version: PART_VERSION, name, id, label, group: group!, pins, body, model };
   if (description) out.description = description;
+  if (prefix) out.prefix = prefix;
+  if (source) out.source = source;
+  if (plain(d.footprint, 80)) out.footprint = plain(d.footprint, 80);
   if (pads.length) out.pads = pads;
   if (symbol) out.symbol = symbol;
   return out;
@@ -348,7 +381,7 @@ const decode = (s: string) =>
   });
 
 /** Largest drawing accepted (characters). */
-export const MAX_SVG = 20_000;
+export const MAX_SVG = 400_000;
 
 /**
  * A safe copy of an SVG fragment: allowed elements with allowed attributes, text escaped. Unknown elements are

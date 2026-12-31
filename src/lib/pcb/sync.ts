@@ -11,7 +11,7 @@ import { area, placeNew } from '../place';
 import { schNets, Joint } from '../schematic/netlist';
 import { formatSI } from '../units';
 import { autoplace } from './autoplace';
-import { dressed, footprintsOf, offBoard } from './footprints';
+import { dressed, fits, offBoard } from './footprints';
 import { nextId, snap, type Net } from './types';
 
 export type Difference =
@@ -124,7 +124,7 @@ export function transfer(sch: Circuit, pcb: Circuit, o: { remove?: boolean; smd?
     } else {
       changed.push(p.id);
       const next = o.smd === false ? made : dressed(made);
-      c.parts[k] = { ...next, x: q.x, y: q.y, rot: q.rot, ...(q.side && { side: q.side }), ...(footprintsOf(p.type).some((f) => f.id === q.fp) && q.fp && { fp: q.fp }) };
+      c.parts[k] = { ...next, x: q.x, y: q.y, rot: q.rot, ...(q.side && { side: q.side }), ...(q.fp && fits(p.type, q.fp) && { fp: q.fp }) };
     }
   }
   // The new ones side by side where there is room; an empty board is arranged as a whole.

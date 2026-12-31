@@ -21,11 +21,11 @@ export function parseLists(text: string): Node {
   }
   return top;
 }
-const isList = (x: string | Node): x is Node => Array.isArray(x);
-const all = (n: Node, name: string) => n.filter((x): x is Node => isList(x) && x[0] === name);
-const one = (n: Node | undefined, name: string) => n?.find((x): x is Node => isList(x) && x[0] === name);
-const num = (n: Node | undefined, k = 1) => { const v = +(n?.[k] as string); return Number.isFinite(v) ? v : 0; };
-const word = (n: Node | undefined, k = 1) => (typeof n?.[k] === 'string' ? (n[k] as string) : '');
+export const isList = (x: string | Node): x is Node => Array.isArray(x);
+export const all = (n: Node, name: string) => n.filter((x): x is Node => isList(x) && x[0] === name);
+export const one = (n: Node | undefined, name: string) => n?.find((x): x is Node => isList(x) && x[0] === name);
+export const num = (n: Node | undefined, k = 1) => { const v = +(n?.[k] as string); return Number.isFinite(v) ? v : 0; };
+export const word = (n: Node | undefined, k = 1) => (typeof n?.[k] === 'string' ? (n[k] as string) : '');
 const pt = (n: Node | undefined): Pt => ({ x: num(n, 1), y: num(n, 2) });
 const copper = (layer: string) => /\.Cu$/.test(layer);
 
@@ -49,7 +49,7 @@ function lineOf(n: Node): Pt[] {
   return [];
 }
 /** Corners of a polygon: `(xy …)` and arcs between them. */
-const points = (n: Node | undefined): Pt[] => (n ?? []).filter(isList).flatMap((p) => (p[0] === 'xy' ? [pt(p)] : p[0] === 'arc' ? arc3(pt(one(p, 'start')), pt(one(p, 'mid')), pt(one(p, 'end'))) : []));
+export const points = (n: Node | undefined): Pt[] => (n ?? []).filter(isList).flatMap((p) => (p[0] === 'xy' ? [pt(p)] : p[0] === 'arc' ? arc3(pt(one(p, 'start')), pt(one(p, 'mid')), pt(one(p, 'end'))) : []));
 
 export function readKicad(text: string): RawBoard {
   const top = parseLists(text).find((x): x is Node => isList(x) && x[0] === 'kicad_pcb');

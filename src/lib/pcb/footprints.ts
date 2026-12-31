@@ -10,6 +10,7 @@ import { printed } from '../parts/passive';
 import { MM, type PadEdit } from './types';
 import { solidBounds, topView } from './topview';
 import type { PartFile } from '../partfile/format';
+import { footprintFile, padsFor, plainBody } from './ownfp';
 
 /** A pad: `shape` with the size `w` × `h` (unturned); `drill` = hole of a through-hole pad (on every layer); without
  *  one the pad is on the part's own side only. `slot`: a thermal tab. */
@@ -306,22 +307,41 @@ export const wattsOf = (inst: Pick<PartInst, 'fp'>) => ({ '0402': 0.063, '0603':
 function own(def: PartDef): Footprint[] | null {
   const f = def.imported?.file as PartFile | undefined;
   if (!f?.pads) return null;
-  const smd = f.pads.every((p) => !p.drill), [x0, y0, x1, y1] = f.body.box ?? def.box as Box, h = f.body.height ?? 0.4, [w, d] = [x1 - x0, y1 - y0], [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
-  const first = f.pads.find((p) => p.pin === '1' || p.pin === 'A1') ?? f.pads[0], text = f.body.text ?? f.label, tall = d > w * 1.4, size = Math.min((tall ? d : w) * 0.85 / Math.max(3, text.length * 0.6), (tall ? w : d) * 0.5, 0.8);
-  const dot = Math.min(0.12, w * 0.08, d * 0.08), into = (v: number, a: number, b: number) => Math.min(Math.max(v, a + dot * 2), b - dot * 2);
+  const area = f.body.box ?? def.box as Box;
   return [{
-    id: '', name: smd ? 'Surface-mount' : 'Through-hole', smd: true, box: [x0, y0, x1, y1], pads: f.pads.map((p) => ({ ...p })),
-    solids: () => [
-      ...(f.pads!.length > 300 ? [] : f.pads!.filter((p) => p.x - p.w / 2 < x0 || p.x + p.w / 2 > x1 || p.y - p.h / 2 < y0 || p.y + p.h / 2 > y1).map((p): Solid => {
-        // The part of a leg that shows: from the pad's middle to the body.
-        const u = Math.min(Math.max(p.x, x0), x1), v = Math.min(Math.max(p.y, y0), y1), a = Math.min(p.w, p.h) * 0.6;
-        return { box: [Math.abs(u - p.x) + a, Math.abs(v - p.y) + a, 0.06], at: [(u + p.x) / 2, (v + p.y) / 2, 0.03], color: TIN };
-      })),
-      { box: [w, d, h], at: [cx, cy, h / 2 + 0.02], color: f.body.color ?? EPOXY, round: Math.min(0.05, h / 4, w / 6, d / 6) },
-      ...(f.pads!.length > 2 && dot > 0.02 ? [{ cyl: [dot, 0.02], at: [into(first.x, x0, x1), into(first.y, y0, y1), h + 0.03], color: '#c9c9c9' } as Solid] : []),
-      ...(text && size > 0.12 ? [{ decal: text, size: tall ? [size * 1.2, d * 0.85] : [w * 0.85, size * 1.2], at: [cx, cy, h + 0.04], color: f.body.ink ?? '#d5d5d5', ...(tall && { turn: 90 }) } as Solid] : []),
-    ],
+    id: '', name: f.pads.every((p) => !p.drill) ? 'Surface-mount' : 'Through-hole', smd: true, box: area, pads: f.pads.map((p) => ({ ...p })),
+    solids: () => plainBody(f.pads!, area, f.body.height ?? 0.4, f.body.text ?? f.label, f.body.color, f.body.ink, f.pads!.find((p) => p.pin === '1' || p.pin === 'A1')),
   }];
+}
+
+/** The number each pad of a case here has on a data sheet (and in other programs' libraries). */
+export function numbered(def: PartDef, f: Footprint): string[] {
+  if (def.imported && (def.imported.file as PartFile).pads) return f.pads.map((p) => p.pin);
+  const pins = [...new Set(f.pads.map((p) => p.pin))];
+  if (def.pins.every((p, k) => p.id === String(k + 1))) return f.pads.map((p) => p.pin);
+  if (f.id === 'DPAK') return ['1', '3', '2'];
+  const t = LIKE[def.type] ?? def.type;
+  if (/^(diode|zener|schottky|led|irled|tvs|varactor|photodiode|diode3a|zener5w|zener1w)$/.test(t) || def.pins.map((p) => p.id).join() === 'a,k') return f.pads.map((p) => (p.pin === 'k' ? '1' : '2'));
+  if (def.type === 'button') return f.pads.map((p) => (p.pin === 'p1' || p.pin === 'p3' ? '1' : '2'));
+  return f.pads.map((p) => String(pins.indexOf(p.pin) + 1));
+}
+
+/** The pin of a part each pad number is. */
+export function pinNumbers(type: string, smd = true): Map<string, string> {
+  const def = PART[type], l = footprintsOf(type), f = l.find((q) => q.smd === smd && q.id) ?? l[0], num = numbered(def, f);
+  return new Map(f.pads.map((p, k) => [num[k], p.pin]));
+}
+const laid = new Map<string, Footprint>();
+/** A footprint of the user (ownfp.ts) on a part's pins. */
+function drawn(type: string, id: string): Footprint | undefined {
+  const f = footprintFile(id), key = `${type}|${id}`;
+  if (!f) return undefined;
+  let out = laid.get(key);
+  if (!out) {
+    const smd = f.pads.every((p) => !p.drill), pads = padsFor(f, PART[type], pinNumbers(type, smd)), body = f.body.map((v) => v * MM) as unknown as Box, k = f.pads.findIndex((p) => p.num === '1' || p.num === 'A1');
+    laid.set(key, (out = { id, name: f.name, smd: true, box: body, pads, solids: (p) => plainBody(pads, body, f.height * MM, String(PART[type].label(p) ?? '').slice(0, 14), f.color, undefined, pads[Math.max(0, k)]) }));
+  }
+  return out;
 }
 
 const known = new Map<PartDef, Footprint[]>();
@@ -333,7 +353,7 @@ export function footprintsOf(type: string): Footprint[] {
   return list;
 }
 export const footprintOf = (inst: Pick<PartInst, 'type' | 'fp' | 'pads'>): Footprint => {
-  const l = footprintsOf(inst.type), f = l.find((q) => q.id === (inst.fp ?? '')) ?? l[0];
+  const l = footprintsOf(inst.type), f = (inst.fp?.startsWith('own-') && drawn(inst.type, inst.fp)) || (l.find((q) => q.id === (inst.fp ?? '')) ?? l[0]);
   return inst.pads ? { ...f, pads: f.pads.map((p, k) => editPad(p, inst.pads![k])) } : f;
 };
 /** A pad with what was changed by hand; a hole of 0 makes it a surface pad. */
@@ -345,6 +365,8 @@ export function editPad(p: Pad, e?: PadEdit): Pad {
   if (q.shape === 'round') q.w = q.h = Math.min(q.w, q.h);
   return q;
 }
+/** Whether a part of this type can have the footprint. */
+export const fits = (type: string, fp: string) => !!footprintFile(fp) || footprintsOf(type).some((f) => f.id === fp);
 /** Whether the part stands beside the board (a battery, an instrument) instead of on it. */
 export const offBoard = (type: string) => !!PART[type]?.pins.some((p) => p.terminal);
 

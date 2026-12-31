@@ -4,7 +4,7 @@ import { compressToEncodedURIComponent as pack, decompressFromEncodedURIComponen
 import { emptyDoc, emptySch, syncEnds, terminal, type Circuit, type Doc, type End, type PartInst, type Pt, type Wire } from './circuit';
 import { PART } from './parts';
 import { cutRing, edgeOf } from './pcb/edge';
-import { footprintOf, footprintsOf, offBoard } from './pcb/footprints';
+import { fits, footprintOf, offBoard } from './pcb/footprints';
 import { asStack, cleanSpan } from './pcb/stack';
 import { asTear } from './pcb/teardrop';
 import { emptyPcb, layersOf, LAYERS, RULE_LIST, RULES, snap, TEXT_LAYERS, type Between, type BoardText, type Cut, type Layer, type Net, type NetClass, type PadEdit, type Pcb, type Rules, type ViaType } from './pcb/types';
@@ -43,7 +43,7 @@ function cleanPart(p: PartInst): PartInst {
     const v = p.p?.[k];
     if (typeof v === 'string' && v.length <= max) params[k] = v;
   }
-  const board = !offBoard(p.type), fp = board && p.fp && footprintsOf(p.type).some((f) => f.id === p.fp) ? p.fp : undefined, pads = board ? cleanPads(p.pads, footprintOf({ type: p.type, fp }).pads.length) : undefined;
+  const board = !offBoard(p.type), fp = board && typeof p.fp === 'string' && fits(p.type, p.fp) ? p.fp : undefined, pads = board ? cleanPads(p.pads, footprintOf({ type: p.type, fp }).pads.length) : undefined;
   return {
     id: name(p.id), type: p.type, ...pt(p), rot: int(p.rot) & 3, p: params,
     ...(board && p.side === 'b' && { side: 'b' as const }),

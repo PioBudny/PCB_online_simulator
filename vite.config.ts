@@ -18,8 +18,8 @@ function offline(): Plugin {
       const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(join(dir, d.name)) : [join(dir, d.name)]));
       const files = walk(outDir)
         .map((f) => relative(outDir, f).split('\\').join('/'))
-        // The Arduino compiler (avr/) is big: it is kept once it is first used (see sw.js), not at install.
-        .filter((f) => f !== 'sw.js' && f !== 'index.html' && !f.startsWith('avr/'))
+        // The Arduino compiler (avr/) and the list of KiCad's libraries (kicad/) are big: they are kept once they are first used (see sw.js), not at install.
+        .filter((f) => f !== 'sw.js' && f !== 'index.html' && !f.startsWith('avr/') && !f.startsWith('kicad/'))
         .sort();
       const hash = createHash('sha256');
       for (const f of [...files, 'index.html']) hash.update(f).update(readFileSync(join(outDir, f)));

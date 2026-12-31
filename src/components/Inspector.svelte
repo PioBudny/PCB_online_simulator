@@ -2,7 +2,7 @@
   import { tr } from '../lib/i18n';
   import { nameOf, pinText } from '../lib/parts/names';
   import type { Circuit } from '../lib/circuit';
-  import { footprintOf, footprintsOf, offBoard } from '../lib/pcb/footprints';
+  import { fits, footprintOf, footprintsOf, offBoard } from '../lib/pcb/footprints';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
   import BoardProps from './BoardProps.svelte';
   import { schNets } from '../lib/schematic/netlist';
@@ -75,7 +75,7 @@
     const p = { ...to.defaults, ...(m && { model: m }) };
     if (tool) {
       // A larger chip (more pins) may not fit where the smaller one was: the nearest free spot.
-      const next = { ...inst, type, p, fp: footprintsOf(type).some((f) => f.id === inst.fp) ? inst.fp : undefined };
+      const next = { ...inst, type, p, fp: inst.fp && fits(type, inst.fp) ? inst.fp : undefined };
       return void tool.change(inst.id, collides(circuit, next) ? (nearestFree(circuit, next, 6) ?? next) : next, true);
     }
     snapshot();

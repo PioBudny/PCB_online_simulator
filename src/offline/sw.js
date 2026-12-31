@@ -56,6 +56,12 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
+  // The list of KiCad's libraries (kicad/…): big too, kept once the library window was opened, and brought up to date behind it.
+  if (/\/kicad\/[\w.]+$/.test(new URL(req.url).pathname)) {
+    const fresh = caches.open(CACHE).then((c) => fetch(req).then((res) => (res.ok && c.put(req, res.clone()), res)));
+    e.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => (hit && fresh.catch(() => {}), hit ?? fresh)));
+    return;
+  }
   // Scripts, styles and icons have the version in their names: the kept copy is always right.
   e.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit ?? fetch(req)));
 });

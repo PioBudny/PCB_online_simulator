@@ -52,7 +52,7 @@ const TWO_LEGS = new Set(['resistor', 'led', 'irled', 'diode', 'zener', 'ldr', '
 const DIODES = new Set(['diode', 'schottky', 'zener', 'zener1w', 'diode3a', 'tvs']);
 const SWITCHES = new Set(['transistor', 'pnp', 'mosfet', 'pmos']);
 /** The basic type a part type is another package or pin order of. */
-const kin = (type: string) => LIKE[type] ?? type;
+const kin = (type: string) => (PART[type]?.imported ? type : LIKE[type] ?? type);
 /** Bipolar transistors (with a pin `b`). */
 const isBipolar = (type: string) => kin(type) === 'transistor' || kin(type) === 'pnp';
 /** The resistance that keeps a resistor under its rated power at the voltage it has now. */

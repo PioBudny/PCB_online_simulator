@@ -2,12 +2,14 @@
 // browser), the parts embedded in saved circuits and links, and reading files the user imports (part files or SPICE
 // libraries).
 import { PART, registerPart, unregisterPart } from '../parts';
-import type { PartDef, SimElement } from '../parts/types';
+import { FP_FORMAT, footprintsIn, useFootprints } from '../pcb/ownfp';
+import { LIKE } from '../parts/discretes';
+import type { Params, PartDef, SimElement } from '../parts/types';
 import type { Circuit } from '../circuit';
 import { chipIcon } from '../parts/dip';
-import type { Sym } from '../schematic/symbols';
+import { symbolOf, type Sym } from '../schematic/symbols';
 import { makeBody, presetIcon, presetSymbol, ownSymbol, SYMBOL_ROLES } from './presets';
-import { MAX_PART_FILE, PART_FORMAT, PartFileError, plain, validatePart, type PartFile, type PinSpec } from './format';
+import { MAX_PART_FILE, PART_FORMAT, PartFileError, plain, validatePart, type ModelSpec, type PartFile, type PinSpec } from './format';
 import { parseSpice, translate, SpiceError, MODEL_PINS, type SpiceLib, type ModelType, type Files } from './spice';
 
 export { PartFileError, validatePart, type PartFile } from './format';
@@ -27,9 +29,20 @@ export const typeOf = (f: PartFile) => `imp-${f.id}-${hash(JSON.stringify(f))}`;
 export function elementsOf(f: PartFile): { elements: SimElement[]; notes: string[] } {
   const m = f.model;
   if ('elements' in m) return { elements: m.elements, notes: [] };
+  if ('like' in m) return { elements: likeSim(m)(PART[m.like].defaults), notes: [] };
   const t = translate(m.spice, m.pins ?? f.pins.map((p) => p.id), m.use, { w: m.w, l: m.l }, { ground: m.ground });
   return { elements: t.elements, notes: t.notes };
 }
+
+/** The elements of the part it works like, on this part's pins; a pin it does not have is a node inside. */
+const likeSim = (m: Extract<ModelSpec, { like: string }>) => {
+  const base = PART[m.like], to = (pin: string) => m.pins[pin] ?? (base.pins.some((p) => p.id === pin) ? `~${pin}` : pin);
+  return (p: Params): SimElement[] => base.sim(p).map((e) => ({ ...e, pins: e.pins.map(to) }));
+};
+/** A symbol with other names of its pins. */
+const renamed = (s: Sym, pins: Record<string, string>): Sym => ({ ...s, pins: Object.fromEntries(Object.entries(s.pins).flatMap(([p, at]) => (pins[p] ? [[pins[p], at]] : []))), merge: s.merge?.map((g) => g.flatMap((p) => pins[p] ?? [])).filter((g) => g.length > 1) });
+/** Whether something is simulated in a part. */
+export const simulated = (def: PartDef) => { const m = (def.imported?.file as PartFile | undefined)?.model; return !m || !('elements' in m) || m.elements.length > 0; };
 
 /** Pins of a role-based symbol: given in the file, else matched by id (c, b, e…), else in the file's order. */
 function rolePins(f: PartFile, roles: string[]) {
@@ -45,15 +58,16 @@ export function buildPart(f: PartFile): PartDef {
   const pins = f.pins.map((p: PinSpec) => ({ id: p.id, x: p.x, y: p.y, name: p.name, ...(p.does && { does: p.does }), ...(p.tag && { tag: p.tag }) }));
   const body = makeBody(f.body, pins, f.label);
   const ids = pins.map((p) => p.id);
-  const s = f.symbol;
+  const s = f.symbol, m = f.model, base = 'like' in m ? PART[m.like] : undefined;
   let sym: Sym | undefined;
   const schematic = () =>
     (sym ??=
-      !s ? presetSymbol('box', ids, ids)
+      !s && base && 'like' in m ? renamed(symbolOf(base.type), m.pins)
+      : !s ? presetSymbol('box', ids, ids)
       : 'svg' in s ? ownSymbol(s.svg, s.at, s.body)
       : s.preset === 'box' ? presetSymbol('box', s.pins ?? ids, s.pins ?? ids)
       : presetSymbol(s.preset, s.pins ?? rolePins(f, SYMBOL_ROLES[s.preset]), ids));
-  const icon = s && 'preset' in s ? presetIcon(s.preset, f.label) : chipIcon(f.label.slice(0, 6).replace(/[^\w .+-]/g, '') || 'IC');
+  const icon = s && 'preset' in s ? presetIcon(s.preset, f.label) : base && base.pins.length < 4 ? base.symbol : chipIcon(f.label.slice(0, 6).replace(/[^\w .+-]/g, '') || 'IC');
   const svg = f.body.svg;
   return {
     type,
@@ -62,11 +76,10 @@ export function buildPart(f: PartFile): PartDef {
     box: svg && f.body.box ? f.body.box : body.box,
     symbol: icon,
     pins,
-    params: {},
-    defaults: {},
-    // Fresh copies: the engine may keep state in an element's parameters.
-    sim: () => elements.map((e) => ({ kind: e.kind, pins: [...e.pins], params: { ...e.params } })),
-    label: () => f.label,
+    ...(base && 'like' in m
+      ? { params: base.params, defaults: { ...base.defaults, ...m.params }, sim: likeSim(m), label: (p) => (base.pins.length < 4 ? base.label(p) : f.label), press: base.press, models: base.models, texts: base.texts, words: base.words, controls: base.controls, maxStep: base.maxStep }
+      // Fresh copies: the engine may keep state in an element's parameters.
+      : { params: {}, defaults: {}, sim: () => elements.map((e) => ({ kind: e.kind, pins: [...e.pins], params: { ...e.params } })), label: () => f.label }),
     detail: f.description ? () => f.description! : undefined,
     art: { '2d': svg ? () => svg : body.art['2d'], '3d': body.art['3d'] },
     imported: { file: f, notes },
@@ -95,6 +108,7 @@ export function addParts(files: PartFile[], keep = true): PartDef[] {
     const type = typeOf(f);
     const def = PART[type]?.imported ? PART[type] : buildPart(f);
     registerPart(def);
+    if ('like' in f.model) LIKE[def.type] = LIKE[f.model.like] ?? f.model.like;
     defs.push(def);
     if (keep && !library.some((g) => typeOf(g) === type)) library.push(f);
   }
@@ -140,15 +154,17 @@ export const MAX_EMBEDDED = 400;
 /** The circuit with `lib`: the part files of the imported parts it uses (the circuit itself when there are none). */
 export function withLib(c: Circuit): Circuit {
   const files = [...new Set(c.parts.map((p) => p.type))].map((t) => PART[t]?.imported?.file).filter(Boolean) as PartFile[];
-  return files.length ? { ...c, lib: files } : c;
+  const own = footprintsIn(c.parts);
+  return files.length || own.length ? { ...c, lib: [...files, ...own] } : c;
 }
 
 /** Registers the part files embedded in a circuit from outside (for this visit; they are not added to the library).
  *  Files that do not pass the checks are skipped: the parts that use them are then dropped like unknown parts. */
 export function useLib(lib: unknown) {
   if (!Array.isArray(lib)) return;
+  useFootprints(lib);
   const ok: PartFile[] = [];
-  for (const x of lib.slice(0, MAX_EMBEDDED))
+  for (const x of lib.slice(0, MAX_EMBEDDED * 2).filter((x) => x?.format !== FP_FORMAT))
     try {
       ok.push(validatePart(x));
     } catch {}

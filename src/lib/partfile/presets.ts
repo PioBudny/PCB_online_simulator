@@ -242,5 +242,5 @@ function boxSymbol(pins: string[]): Sym {
 }
 
 /** A symbol drawn by the part file (sanitized SVG) with its own pin ends and body. */
-export const ownSymbol = (svg: string, pins: Record<string, SymPin>, body: Box): Sym => ({ pins, body, svg: () => svg });
+export const ownSymbol = (svg: string, pins: Record<string, SymPin>, body: Box): Sym => ({ pins, body, svg: () => svg.replace(/ font-size="([\d.]+)"/g, " style='font-size:$1px'") });
 

@@ -143,14 +143,15 @@ const PRESET_PKG: Record<string, string> = { axial: 'axial', radial: 'radial', t
 const IMPORTED_PREFIX: [RegExp, string][] = [[/^(diode|zener|led|schottky)/, 'D'], [/^(bjt|nmos|pmos|jfet|mos)/, 'Q'], [/^resistor/, 'R'], [/^capacitor/, 'C'], [/^inductor/, 'L']];
 
 function imported(d: PartDef): Spec {
-  const f = d.imported!.file as { label?: string; body?: { preset?: string } };
-  const kinds = d.sim({}).map((e) => e.kind);
+  const f = d.imported!.file as { label?: string; prefix?: string; description?: string; footprint?: string; model?: { like?: string }; body?: { preset?: string } };
+  const like = f.model?.like ? specOf({ type: f.model.like, p: {} }) : undefined;
+  const kinds = d.sim(d.defaults).map((e) => e.kind);
   // One device (a transistor with its series resistances counts as one) or one plain resistor, capacitor …; else U.
   const main = kinds.filter((k) => k !== 'resistor');
   const one = main.length === 1 ? main[0] : main.length === 0 && kinds.length === 1 ? kinds[0] : '';
-  const prefix = IMPORTED_PREFIX.find(([re]) => re.test(one))?.[1] ?? 'U';
+  const prefix = f.prefix ?? like?.prefix ?? IMPORTED_PREFIX.find(([re]) => re.test(one))?.[1] ?? 'U';
   const preset = f.body?.preset ?? 'box';
-  const pkg = preset === 'dip' ? `DIP-${d.pins.length}` : PRESET_PKG[preset] || `${d.pins.length} pins`;
+  const pkg = f.footprint ?? (preset === 'dip' ? `DIP-${d.pins.length}` : PRESET_PKG[preset] || `${d.pins.length} pins`);
   const label = f.label && !d.name.includes(f.label) ? f.label : '';
   return { prefix, kind: d.name, value: label, pkg, notes: 'imported part' };
 }

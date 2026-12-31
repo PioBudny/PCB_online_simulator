@@ -2,10 +2,10 @@
 // footprint name, and lays it with its own pads where the file's pads are. No match: the part keeps only its copper.
 import type { PartInst, Pt } from '../circuit';
 import { rotate } from '../circuit';
-import { LIKE } from '../parts/discretes';
 import { PART } from '../parts';
 import type { Params, PartDef } from '../parts/types';
-import { footprintsOf, type Footprint } from '../pcb/footprints';
+import { footprintsOf, numbered, type Footprint } from '../pcb/footprints';
+export { numbered };
 import { mm, snap, type PadEdit } from '../pcb/types';
 import { padIn, type RawPad, type RawPart } from './raw';
 
@@ -54,17 +54,6 @@ export function partNumber(value: string): { type: string; model: string }[] {
 }
 
 const MARKS: Record<string, string[]> = { a: ['a', 'pos'], k: ['k', 'neg'], '+': ['pos', 'a'], '-': ['neg', 'k'], c: ['c'], b: ['b'], e: ['e'], g: ['g'], d: ['d'], s: ['s'] };
-/** The number each pad of a case here has on a data sheet (and in other programs' libraries). */
-export function numbered(def: PartDef, f: Footprint): string[] {
-  const pins = [...new Set(f.pads.map((p) => p.pin))];
-  if (def.pins.every((p, k) => p.id === String(k + 1))) return f.pads.map((p) => p.pin);
-  if (f.id === 'DPAK') return ['1', '3', '2'];
-  const t = LIKE[def.type] ?? def.type;
-  if (/^(diode|zener|schottky|led|irled|tvs|varactor|photodiode|diode3a|zener5w|zener1w)$/.test(t) || def.pins.map((p) => p.id).join() === 'a,k') return f.pads.map((p) => (p.pin === 'k' ? '1' : '2'));
-  if (def.type === 'button') return f.pads.map((p) => (p.pin === 'p1' || p.pin === 'p3' ? '1' : '2'));
-  return f.pads.map((p) => String(pins.indexOf(p.pin) + 1));
-}
-
 /** Which pad of the file goes to which pad of a case, or null when they do not fit. */
 function pairUp(def: PartDef, f: Footprint, raw: RawPart): RawPad[] | null {
   const pads = raw.pads;
