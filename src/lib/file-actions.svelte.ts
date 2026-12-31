@@ -99,9 +99,8 @@ export class FileActions {
       const onHide = () => document.visibilityState === 'hidden' && this.saveNow();
       const onLeave = () => {
         this.saveNow();
-        // Loaded again now, the page would open the link, which follows changes later than the autosave.
-        const c = this.page.doc();
-        if (location.hash.length > 1 && location.hash !== '#' + encode(c)) autosave(c), markOldLink();
+        // Only a page whose link lags behind: another tab may have saved something newer meanwhile.
+        if (this.linkLags()) this.keep();
       };
       addEventListener('pagehide', onLeave);
       document.addEventListener('visibilitychange', onHide);
@@ -110,6 +109,13 @@ export class FileActions {
         document.removeEventListener('visibilitychange', onHide);
       };
     });
+  }
+  /** Loaded again now, the page would open the link, which follows changes later than the autosave. */
+  private linkLags = () => location.hash.length > 1 && location.hash !== '#' + encode(this.page.doc());
+  /** Autosaves at once, and notes when the link is older. */
+  private keep() {
+    autosave(this.page.doc());
+    if (this.linkLags()) markOldLink();
   }
   /** Autosaves a change that still waits for it. */
   saveNow = () => {
@@ -134,6 +140,8 @@ export class FileActions {
     const before = desk();
     this.saveNow();
     this.page.replace(c);
+    // Not left to the closing of the page: a browser may start the next one before this one gets to it.
+    this.keep();
     if (name !== undefined) {
       this.name = name;
       this.recorder.begin(this.page.doc(), name);
