@@ -25,7 +25,9 @@
   import { boardPath, cutRing, edgeOf } from '../lib/pcb/edge';
   import { strokePath, textLines } from '../lib/pcb/strokes';
   import { fillPath } from '../lib/pcb/zones';
-  import { BIT, LAYER_COLORS, LAYER_NAMES, toMm, type Layer } from '../lib/pcb/types';
+  import { layerName } from '../lib/pcb/layers';
+  import { copperThick } from '../lib/pcb/stack';
+  import { ALL, BIT, LAYER_COLORS, isInner, toMm, type Layer } from '../lib/pcb/types';
   import { airwires } from '../lib/pcb/ratsnest';
   import { drc } from '../lib/pcb/drc';
   import { emc, emcText } from '../lib/pcb/emc';
@@ -111,7 +113,9 @@
   });
   const colorOf = (l: Layer) => (real ? '#2f8f5b' : LAYER_COLORS[l]);
   const dimmed = (l: Layer) => !real && settings.otherLayers === 'dim' && l !== active;
-  const holes = $derived(copper.items.filter((x) => x.hole));
+  const holes = $derived(copper.items.filter((x) => x.hole && (!real || x.mask & BIT[tool.flipped ? 'B' : 'F'])));
+  /** A blind or buried via in two halves: the colors of the first and the last layer it joins. */
+  const half = (x: Item) => { const l = tool.layers.filter((q) => x.mask & BIT[q]), r = x.r - x.hole! / 2, m = x.hole! / 2 + r / 2, { x: cx, y: cy } = x.c; return { w: r, d: [`M${cx} ${cy - m}a${m} ${m} 0 0 0 0 ${2 * m}`, `M${cx} ${cy - m}a${m} ${m} 0 0 1 0 ${2 * m}`], colors: [LAYER_COLORS[l[0]], LAYER_COLORS[l.at(-1)!]] }; };
   const smd = (l: Layer) => copper.items.filter((x) => x.kind === 'pad' && !x.hole && x.mask & BIT[l]);
   const edge = $derived(edgeOf(pcb));
   const boardD = $derived(boardPath(edge));
@@ -360,7 +364,7 @@
     const r = tool.routing, plan = tool.plan;
     if (r && plan) {
       const length = plan.add.reduce((n, l) => n + pathLength([l.a, l.b]), 0);
-      const text = [`${toMm(length).toFixed(2)} mm`, tr`${+toMm(r.from.w).toFixed(2)} mm wide`, tr(LAYER_NAMES[active]), r.net && pcb.nets.find((n) => n.id === r.net)?.name].filter(Boolean).join(' · ');
+      const text = [`${toMm(length).toFixed(2)} mm`, tr`${+toMm(r.from.w).toFixed(2)} mm wide`, layerName(pcb, active), r.net && pcb.nets.find((n) => n.id === r.net)?.name].filter(Boolean).join(' · ');
       return tip(e, text);
     }
     if (tool.tool === 'measure' && tool.from) {
@@ -454,7 +458,9 @@
   const flows = $derived.by(() => {
     if (!settings.showCurrent || !settings.running || tool.draft) return [];
     const keys = flowKeys(result.segments);
-    return result.segments.map((s, k) => ({ ...s, key: keys[k] })).filter((s) => Math.abs(s.i) > MIN_FLOW && (s.track ? stack.includes(layerOfTrack.get(s.track)!) : s.part ? near(plain.parts.find((p) => p.id === s.part) ?? plain.parts[0]) && !tool.flipped : !tool.flipped));
+    // The result may still be that of the circuit before, with parts that are gone.
+    const front = new Set(plain.parts.filter(near).map((p) => p.id));
+    return result.segments.map((s, k) => ({ ...s, key: keys[k] })).filter((s) => Math.abs(s.i) > MIN_FLOW && (s.track ? stack.includes(layerOfTrack.get(s.track)!) : s.part ? front.has(s.part) && !tool.flipped : !tool.flipped));
   });
   const flow = new Flow();
   /** The dots are drawn in a layer of their own over the board, so moving them does not repaint the board. */
@@ -552,7 +558,7 @@
         {/if}
         {#each pcb.tracks.filter((t) => t.layer === l) as t (t.id)}
           {@const node = copper.node.get(t.id)}
-          {@const load = settings.showLoad ? Math.abs(result.trackI[t.id] ?? 0) / trackLimit(toMm(t.w), l === '1' || l === '2') : 0}
+          {@const load = settings.showLoad ? Math.abs(result.trackI[t.id] ?? 0) / trackLimit(toMm(t.w), isInner(l), copperThick(pcb, l)) : 0}
           <line class="track" class:lit={lit(node)} class:gone={tool.plan?.remove.includes(t.id)} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} stroke-width={t.w}
             style:stroke={settings.showLoad ? (load > 0.01 ? heatColor(load) : '#7a828c') : vc(node, nv(node))} data-track={t.id} data-net={netNames.get(node ?? '')} data-logic={lv(node)} />
         {/each}
@@ -573,6 +579,7 @@
       {@const node = copper.node.get(x.ref)}
       <g class={x.kind} class:lit={lit(node)} class:want={wanted.has(x.ref)} class:gone={x.kind === 'via' && tool.plan?.remove.includes(x.ref)} data-pad={x.kind === 'pad' ? x.ref : undefined} data-via={x.kind === 'via' ? x.ref : undefined} data-logic={lv(node)}>
         <path class="ring" d={outlineOf(x)} stroke-width={2 * x.r} style:stroke={vc(node, nv(node))} style:fill={x.pts.length > 2 ? vc(node, nv(node)) : undefined} />
+        {#if x.mask !== ALL && !real}{@const q = half(x)}{#each q.d as d, k}<path class="half" {d} stroke={q.colors[k]} stroke-width={q.w} data-span={tool.layers.filter((l) => x.mask & BIT[l]).join('')} />{/each}{/if}
         <circle class="hole" cx={x.c.x} cy={x.c.y} r={x.hole! / 2} />
       </g>
     {/each}
@@ -786,7 +793,7 @@
       {/each}
       {#if settings.showLoad}
         {#each pcb.tracks.filter((t) => stack.includes(t.layer)) as t (t.id)}
-          {@const load = Math.abs(result.trackI[t.id] ?? 0) / trackLimit(toMm(t.w), t.layer === '1' || t.layer === '2')}
+          {@const load = Math.abs(result.trackI[t.id] ?? 0) / trackLimit(toMm(t.w), isInner(t.layer), copperThick(pcb, t.layer))}
           {#if load > 0.05 && Math.hypot(t.a.x - t.b.x, t.a.y - t.b.y) > 1.2}<text class="tag" class:over={load > 1} x={(t.a.x + t.b.x) / 2} y={(t.a.y + t.b.y) / 2 + 0.15} data-load={t.id}>{Math.round(load * 100)}%</text>{/if}
         {/each}
       {/if}
@@ -1010,6 +1017,7 @@
   .rubber { stroke: #dfe6e4; stroke-width: 0.1; stroke-dasharray: 0.3 0.2; }
   .ruler { stroke: #ffe14d; stroke-width: 0.07; }
   .ruler-end { fill: #ffe14d; }
+  .half { fill: none; pointer-events: none; }
   .lasso { fill: color-mix(in srgb, var(--accent) 15%, transparent); stroke: var(--accent); stroke-width: 0.06; }
   .rule { cursor: help; }
   .rule circle { fill: #ffffffe0; stroke: #e53935; stroke-width: 0.09; }

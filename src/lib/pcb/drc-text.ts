@@ -30,6 +30,7 @@ export function violationText(c: Circuit, v: Violation): { text: string; fix: st
     case 'angle': return { text: tr`Two tracks meet at ${Math.round(v.value ?? 0)}°: less than a right angle.`, fix: tr('Lead one of them round at 45°.') };
     case 'length': return { text: tr`Net ${id(v.refs[0])} is ${n(v.value)} long: its class allows ${n(v.least)}.`, fix: tr('Lead it a shorter way.') };
     case 'vias': return { text: tr`Net ${id(v.refs[0])} has ${v.value ?? 0} vias: its class allows ${v.least ?? 0}.`, fix: tr('Lead it with fewer changes of the layer.') };
+    case 'deep': return { text: tr`The hole of a via is ${+(v.value ?? 0).toFixed(1)} times as deep as it is wide: ${v.least ?? 0} is the most.`, fix: tr('Make the hole larger, or let the via join fewer layers.') };
     case 'skew': return { text: tr`${id(v.refs[0])} and ${id(v.refs[1])} differ by ${n(v.value)} in length: their class allows ${n(v.least)}.`, fix: tr('Make the shorter one longer with meanders (U).') };
   }
 }

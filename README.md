@@ -4,7 +4,7 @@ Design a printed circuit board in the browser and watch it work while you draw i
 real current in a live simulation. No backend and no accounts: the whole project is stored in the page address. It is the
 sister of a breadboard simulator and shares its parts, its engine and its overlays; the drawing tools follow KiCad and Altium.
 
-- **Board**: 1, 2 or 4 copper layers, tracks with 45° bends that push others aside or go around them, vias as you change the
+- **Board**: 1, 2, 4, 6 or 8 copper layers with their thickness and materials, through, blind and buried vias with own presets, tracks with 45° bends that push others aside or go around them, vias as you change the
   layer, filled copper areas, an autorouter, automatic placement, missing connections, design rule check with a list to go through, limits for classes of nets, grids of vias.
 - Any outline, holes, slots and cut-outs, own texts, pads changed by hand, net classes, differential pairs, meanders,
   impedance, maps of the board's temperature and of voltage drops, field lines (magnetic and electric), hints against interference (EMC).

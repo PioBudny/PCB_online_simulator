@@ -1,6 +1,8 @@
 // Reads a KiCad board (`.kicad_pcb`, versions 5 to 10): nested lists in brackets, millimetres, y down, angles counterclockwise.
 // The format is described at dev-docs.kicad.org (Board File Format).
 import type { Pt } from '../circuit';
+import { asStack, materialNamed } from '../pcb/stack';
+import type { Sheet } from '../pcb/types';
 import { tr } from '../i18n';
 import { arc, arc3, emptyRaw, type RawBoard, type RawPad, type RawPart } from './raw';
 
@@ -66,8 +68,14 @@ export function readKicad(text: string): RawBoard {
   const setup = one(top, 'setup'), built = all(one(setup, 'stackup') ?? [], 'layer');
   if (built.length) {
     const cu = built.filter((l) => /copper/i.test(word(one(l, 'type')))), film = built.filter((l) => /^dielectric/i.test(word(l)) || /core|prepreg/i.test(word(one(l, 'type')))), er = film.map((l) => num(one(l, 'epsilon_r'))).find((v) => v > 1) ?? 4.5;
-    const h = film.map((l) => num(one(l, 'thickness'))).filter((v) => v > 0);
-    if (cu.length > 1 && h.length) raw.stack = { cu: num(one(cu[0], 'thickness')) || 0.035, inner: num(one(cu[1], 'thickness')) || 0.035, pre: h[0], core: h.length > 2 ? h.slice(1, -1).reduce((a, b) => a + b, 0) : h[0], er };
+    // Between two copper layers there may be several sheets.
+    const gaps: Sheet[] = [];
+    for (let k = 1; k < cu.length; k++) {
+      const l = film.filter((f) => built.indexOf(f) > built.indexOf(cu[k - 1]) && built.indexOf(f) < built.indexOf(cu[k])), h = l.reduce((a, f) => a + num(one(f, 'thickness')), 0), e = num(one(l[0], 'epsilon_r')) || er;
+      if (h > 0) gaps.push({ h: +h.toFixed(4), er: e, mat: materialNamed(word(one(l[0], 'material')), e), kind: /prepreg/i.test(word(one(l[0], 'type'))) ? 'prepreg' : 'core' });
+    }
+    const color = word(one(built.find((l) => /solder mask/i.test(word(one(l, 'type')))), 'color')).toLowerCase(), finish = word(one(one(setup, 'stackup'), 'copper_finish'));
+    if (cu.length > 1 && gaps.length === cu.length - 1) raw.stack = asStack({ cu: cu.map((l) => num(one(l, 'thickness')) || 0.035), gaps, mask: color, finish: /hasl|hal/i.test(finish) ? 'hasl' : /osp/i.test(finish) ? 'osp' : 'enig' }, cu.length);
   }
   for (const c of all(top, 'net_class')) raw.classes.push({ name: word(c), clear: num(one(c, 'clearance')), track: num(one(c, 'trace_width')), via: num(one(c, 'via_dia')), drill: num(one(c, 'via_drill')), nets: all(c, 'add_net').map((n) => word(n)) });
 
@@ -122,6 +130,10 @@ export function readKicad(text: string): RawBoard {
     for (const z of all(f, 'zone')) zone(z);
   }
 
+  function spanOf(l: Node | undefined): { span?: [string, string] } {
+    const i = raw.layers.indexOf(word(l)), j = raw.layers.indexOf(word(l, 2));
+    return i < 0 || j < 0 || Math.abs(i - j) === raw.layers.length - 1 ? {} : { span: [raw.layers[Math.min(i, j)], raw.layers[Math.max(i, j)]] };
+  }
   function zone(z: Node) {
     if (one(z, 'keepout')) return void keepouts++;
     if (one(one(z, 'attr'), 'teardrop')) return; // rounds off where a track meets a pad
@@ -133,7 +145,7 @@ export function readKicad(text: string): RawBoard {
     const kind = word(n, 0), layer = word(one(n, 'layer'));
     if (kind === 'segment') raw.tracks.push({ layer, w: num(one(n, 'width')), a: pt(one(n, 'start')), b: pt(one(n, 'end')) });
     else if (kind === 'arc') { const p = arc3(pt(one(n, 'start')), pt(one(n, 'mid')), pt(one(n, 'end'))); for (let k = 1; k < p.length; k++) raw.tracks.push({ layer, w: num(one(n, 'width')), a: p[k - 1], b: p[k] }); }
-    else if (kind === 'via') raw.vias.push({ ...pt(one(n, 'at')), d: num(one(n, 'size')), h: num(one(n, 'drill')) || num(one(n, 'size')) / 2, net: netOf(n) });
+    else if (kind === 'via') raw.vias.push({ ...pt(one(n, 'at')), d: num(one(n, 'size')), h: num(one(n, 'drill')) || num(one(n, 'size')) / 2, net: netOf(n), ...spanOf(one(n, 'layers')) });
     else if (kind === 'zone') zone(n);
     else if (/^gr_(line|arc|circle|rect|poly|curve)$/.test(kind)) {
       if (layer === 'Edge.Cuts') raw.edge.push(lineOf(n));

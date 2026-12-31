@@ -9,7 +9,7 @@
   import { trackLimit } from '../lib/overlays';
   import { MAX_SIDE } from '../lib/files';
   import { copperOf } from '../lib/pcb/copper';
-  import { LAYER_NAMES, PRESETS, PRINT_NAMES, TEXT_LAYERS, classesOf, layersOf, mm, snap, toMm, type Layer, type NetClass, type PadEdit, type Pcb, type TextLayer } from '../lib/pcb/types';
+  import { PRESETS, TEXT_LAYERS, classesOf, isInner, layersOf, mm, snap, toMm, type Layer, type NetClass, type PadEdit, type Pcb, type TextLayer } from '../lib/pcb/types';
   import { footprintOf } from '../lib/pcb/footprints';
   import { padShape } from '../lib/pcb/copper';
   import { outline } from '../lib/pcb/geom';
@@ -17,7 +17,8 @@
   import { goalOf, lengthsOf } from '../lib/pcb/length';
   import { pairsOf } from '../lib/pcb/pair';
   import { emc, emcText, groundOf } from '../lib/pcb/emc';
-  import { collidingLayers, setLayers } from '../lib/pcb/layers';
+  import { cleanSpan, copperThick, KIND_NAMES, kindOf } from '../lib/pcb/stack';
+  import { collidingLayers, layerName as nameOf, setLayers } from '../lib/pcb/layers';
   import { gridOptions, zoneVias } from '../lib/pcb/viagrid';
   import RulesPane from './RulesPane.svelte';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
@@ -58,14 +59,14 @@
     const xs = rings.flat().map((p) => p.x), ys = rings.flat().map((p) => p.y), m = 0.25;
     return { rings, box: `${Math.min(...xs) - m} ${Math.min(...ys) - m} ${Math.max(...xs) - Math.min(...xs) + 2 * m} ${Math.max(...ys) - Math.min(...ys) + 2 * m}` };
   });
-  const layerName = (l: TextLayer) => tr(l === 'FS' || l === 'BS' ? PRINT_NAMES[l] : LAYER_NAMES[l]);
+  const layerName = (l: TextLayer) => nameOf(pcb, l);
   /** One of the classes every board has. */
   const ready = (c: NetClass) => /^(|power|hv)$/.test(c.id);
   const className = (c: NetClass) => (ready(c) ? tr(c.name) : c.name);
   const layers = $derived(layersOf(pcb));
   const len = $derived(track ? toMm(Math.hypot(track.a.x - track.b.x, track.a.y - track.b.y)) : 0);
   const amps = $derived(Math.abs(result.trackI[what] ?? 0));
-  const limit = $derived(track ? trackLimit(toMm(track.w), track.layer === '1' || track.layer === '2') : 1);
+  const limit = $derived(track ? trackLimit(toMm(track.w), isInner(track.layer), copperThick(pcb, track.layer)) : 1);
   /** The declared net of the thing the window is about. */
   const net = $derived.by(() => {
     if (id.startsWith('n:')) return pcb.nets.find((n) => n.pins.includes(what));
@@ -89,6 +90,14 @@
     snapshot();
     circuit.pcb = c;
   }
+  /** Which layers a via joins; the same layer twice, or upside down, stays as it was. */
+  function span(from: Layer, to: Layer) {
+    if (layers.indexOf(from) >= layers.indexOf(to)) return;
+    snapshot();
+    delete via!.from;
+    delete via!.to;
+    Object.assign(via!, cleanSpan(pcb, { from, to }));
+  }
   const gnd = $derived(groundOf(pcb));
   const hints = $derived(id === 'emc' ? emc(plain) : []);
   /** Nets with tracks, pairs first, and how much each is off what it should be as long as. */
@@ -98,7 +107,7 @@
     return lengthsOf(c).filter((n) => n.tracks).map((n) => { const g = goalOf(c, n.id, 'auto'); return { ...n, off: g ? n.mm - g.mm : undefined, pair: pairs.has(n.id) }; })
       .sort((p, q) => +q.pair - +p.pair || (p.name < q.name ? -1 : 1));
   });
-  const lost = $derived(([1, 2, 4] as const).map((n) => collidingLayers(pcb, n)));
+  const lost = $derived(([1, 2, 4, 6, 8] as const).map((n) => collidingLayers(pcb, n)));
 </script>
 
 {#snippet num(label: string, now: number, lo: number, hi: number, set: (mm: number) => void, plainly = false)}
@@ -138,7 +147,7 @@
     {@render num(tr('Rounded corners'), toMm(pcb.round ?? 0), 0, 100, (v) => { if (v) pcb.round = snap(mm(v)); else delete pcb.round; })}
     <label class="field wide">{tr('Copper layers')}
       <select value={pcb.layers} data-board-layers onchange={(e) => changeLayers(+e.currentTarget.value as Pcb['layers'])}>
-        {#each [1, 2, 4] as const as n, k}<option value={n}>{n === 1 ? tr('1 (bottom only)') : n === 2 ? tr('2 (top and bottom)') : tr('4 (two inside)')}{lost[k] ? tr` – takes ${lost[k]} tracks off` : ''}</option>{/each}
+        {#each [1, 2, 4, 6, 8] as const as n, k}<option value={n}>{n === 1 ? tr('1 (bottom only)') : n === 2 ? tr('2 (top and bottom)') : tr`${n} (${n - 2} inside)`}{lost[k] ? tr` – takes ${lost[k]} tracks off` : ''}</option>{/each}
       </select>
     </label>
     <label class="field wide">{tr('Design rules')}
@@ -151,6 +160,7 @@
   <div class="acts">
     <button onclick={() => tool.addCornerHoles()} title={tr('Holes of 3.2 mm for M3 screws, 4 mm from the edges')}>{tr('Holes in the corners')}</button>
     {#if pcb.shape}<button onclick={() => (snapshot(), delete pcb.shape)}>{tr('Plain rectangle again')}</button>{/if}
+    <button data-stack-open onclick={() => tool.openWindow('stack')}>{tr('Layer stack and vias…')}</button>
     <button data-rules onclick={() => tool.openWindow('rules')}>{tr('Constraints and DRC…')}</button>
     <button data-classes onclick={() => tool.openWindow('classes')}>{tr('Net classes…')}</button>
   </div>
@@ -257,12 +267,12 @@
     <button onclick={() => tool.openWindow(padOf!.part!.id)}>{tr`Window of ${padOf.part.id}`}</button>
   </div>
 {:else if track}
-  {@render title(tr('Track'), tr(LAYER_NAMES[track.layer]))}
+  {@render title(tr('Track'), layerName(track.layer))}
   <div class="grid">
     {@render num(tr('Width'), toMm(track.w), pcb.rules.min, 20, (v) => (track!.w = snap(mm(v))))}
     <label class="field">{tr('Layer')}
       <select value={track.layer} onchange={(e) => { snapshot(); track!.layer = e.currentTarget.value as Layer; }}>
-        {#each layers as l}<option value={l}>{tr(LAYER_NAMES[l])}</option>{/each}
+        {#each layers as l}<option value={l}>{layerName(l)}</option>{/each}
       </select>
     </label>
   </div>
@@ -270,7 +280,7 @@
     <span>{tr('Length')}</span><b>{len.toFixed(2)} mm</b>
     <span>{tr('Voltage')}</span><b>{si(volts ?? 0, 'V')}</b>
     <span>{tr('Current')}</span><b>{si(amps, 'A')}</b>
-    <span title={tr('The current that warms this track by 10 °C (IPC-2221, 35 µm copper)')}>{tr('Can carry')}</span><b class:over={amps > limit}>{si(limit, 'A')}</b>
+    <span title={tr('The current that warms this track by 10 °C (IPC-2221)')}>{tr('Can carry')}</span><b class:over={amps > limit}>{si(limit, 'A')}</b>
   </p>
   {@render netFields()}
   <div class="acts">
@@ -282,15 +292,27 @@
     {/if}
   </div>
 {:else if via}
-  {@render title(tr('Via'))}
+  {@render title(tr('Via'), tr(KIND_NAMES[kindOf(pcb, { ...via, hole: toMm(via.h) })]))}
   <div class="grid">
     {@render num(tr('Diameter'), toMm(via.d), toMm(via.h) + 0.05, 10, (v) => (via!.d = snap(mm(v))))}
     {@render num(tr('Hole'), toMm(via.h), 0.1, toMm(via.d) - 0.05, (v) => (via!.h = snap(mm(v))))}
+    {#if pcb.layers > 2}
+      <label class="field">{tr('From')}
+        <select value={via.from ?? 'F'} data-via-span="from" onchange={(e) => span(e.currentTarget.value as Layer, via!.to ?? 'B')}>{#each layers.slice(0, -1) as l}<option value={l}>{layerName(l)}</option>{/each}</select></label>
+      <label class="field">{tr('To')}
+        <select value={via.to ?? 'B'} data-via-span="to" onchange={(e) => span(via!.from ?? 'F', e.currentTarget.value as Layer)}>{#each layers.slice(1) as l}<option value={l}>{layerName(l)}</option>{/each}</select></label>
+    {/if}
+    {#if pcb.viaTypes?.length}
+      <label class="field wide">{tr('Like')}
+        <select value="" data-via-like onchange={(e) => { const t = pcb.viaTypes!.find((q) => q.id === e.currentTarget.value); if (t) { snapshot(); via!.d = snap(mm(t.d)); via!.h = snap(mm(t.h)); delete via!.from; delete via!.to; Object.assign(via!, cleanSpan(pcb, t)); } }}>
+          <option value="">…</option>{#each pcb.viaTypes as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+        </select></label>
+    {/if}
   </div>
   <p class="readout"><span>{tr('Voltage')}</span><b>{si(volts ?? 0, 'V')}</b></p>
   {@render netFields()}
 {:else if zone}
-  {@render title(tr('Copper area'), tr(LAYER_NAMES[zone.layer]))}
+  {@render title(tr('Copper area'), layerName(zone.layer))}
   <div class="grid">
     <label class="field">{tr('Net')}
       <select value={zone.net} data-zone-net onchange={(e) => { snapshot(); zone!.net = e.currentTarget.value; }}>
@@ -300,7 +322,7 @@
     </label>
     <label class="field">{tr('Layer')}
       <select value={zone.layer} onchange={(e) => { snapshot(); zone!.layer = e.currentTarget.value as Layer; }}>
-        {#each layers as l}<option value={l}>{tr(LAYER_NAMES[l])}</option>{/each}
+        {#each layers as l}<option value={l}>{layerName(l)}</option>{/each}
       </select>
     </label>
     <label class="field wide" title={tr('Where areas of two nets overlap, the one with the higher number gets the place')}>{tr('Priority')}

@@ -2,7 +2,7 @@
 // joined at pads and vias; what flows into the copper at each pad comes from the simulation.
 import type { Circuit, Pt } from '../circuit';
 import type { Result } from '../simulate';
-import { copperOf, covers, SQUARE, type Copper, type Item } from './copper';
+import { copperOf, covers, type Copper, type Item } from './copper';
 import { at, dist, gap, outline, segSeg, toSeg } from './geom';
 import { cover, gridOf, Network, ringsOf, type Grid } from './raster';
 import { BIT, layersOf, mm, type Layer } from './types';
@@ -39,11 +39,11 @@ function build(c: Circuit, cu: Copper, node: string): Model {
   for (const l of layersOf(b)) {
     const f = fills.filter((a) => a.layer === BIT[l]);
     if (!f.length) continue;
-    const m = new Int32Array(grid.nx * grid.ny).fill(-1);
+    const m = new Int32Array(grid.nx * grid.ny).fill(-1), g = 1 / cu.square(BIT[l]);
     for (const a of f) cover(grid, ringsOf(a.fill), (k) => { if (m[k] < 0) cells.push({ layer: l, k, n: (m[k] = add()) }); });
     for (let k = 0; k < m.length; k++) if (m[k] >= 0) {
-      if ((k + 1) % nx && m[k + 1] >= 0) links.push([m[k], m[k + 1], 1 / SQUARE]);
-      if (k + nx < m.length && m[k + nx] >= 0) links.push([m[k], m[k + nx], 1 / SQUARE]);
+      if ((k + 1) % nx && m[k + 1] >= 0) links.push([m[k], m[k + 1], g]);
+      if (k + nx < m.length && m[k + nx] >= 0) links.push([m[k], m[k + nx], g]);
     }
     at2.set(l, m);
   }
@@ -80,7 +80,7 @@ function build(c: Circuit, cu: Copper, node: string): Model {
     for (let k = 1; k < line.length; k++) {
       const [p, q] = [at(t.pts[0], t.pts[1], line[k - 1].t), at(t.pts[0], t.pts[1], line[k].t)], d = dist(p, q);
       if (d < 1e-6) continue;
-      links.push([line[k - 1].n, line[k].n, (2 * t.r) / (SQUARE * d)]);
+      links.push([line[k - 1].n, line[k].n, (2 * t.r) / (cu.square(t.mask) * d)]);
       bits.push({ layer: l, w: 2 * t.r, a: p, b: q, u: line[k - 1].n, v: line[k].n });
     }
   }
@@ -94,7 +94,7 @@ function build(c: Circuit, cu: Copper, node: string): Model {
       const p = { x: x.c.x + dx * d, y: x.c.y + dy * d }, q = cellAt(m, p);
       if (q < 0) continue;
       const n = spot.get(x)!, away = Math.max(s, gap({ pts: [p], r: 0 }, x));
-      if (root(find(q)) !== root(find(n)) && fills.some((a) => a.layer === BIT[l] && covers(a.fill, p))) { links.push([n, q, mm(0.5) / (SQUARE * away)]); spokes.push([n, q]); }
+      if (root(find(q)) !== root(find(n)) && fills.some((a) => a.layer === BIT[l] && covers(a.fill, p))) { links.push([n, q, mm(0.5) / (cu.square(BIT[l]) * away)]); spokes.push([n, q]); }
       break;
     }
     for (const [p, q] of spokes) parts[root(find(p))] = root(find(q));
@@ -130,7 +130,7 @@ function solved(c: Circuit, ref: string, into: Record<string, number>) {
 export function currents(c: Circuit, ref: string, into: Record<string, number>): { layer: Layer; w: number; a: Pt; b: Pt; i: number }[] {
   const s = solved(c, ref, into);
   if (!s) return [];
-  const { m, v } = s, { nx, ny, s: size } = m.grid, out = m.bits.map((q) => ({ layer: q.layer, w: q.w, a: q.a, b: q.b, i: ((v(q.u) - v(q.v)) * q.w) / (SQUARE * dist(q.a, q.b)) }));
+  const { m, v } = s, cu = copperOf(c), { nx, ny, s: size } = m.grid, out = m.bits.map((q) => ({ layer: q.layer, w: q.w, a: q.a, b: q.b, i: ((v(q.u) - v(q.v)) * q.w) / (cu.square(BIT[q.layer]) * dist(q.a, q.b)) }));
   const by = new Map<Layer, Float64Array>();
   for (const q of m.cells) (by.get(q.layer) ?? by.set(q.layer, new Float64Array(nx * ny).fill(NaN)).get(q.layer)!)[q.k] = v(q.n);
   // The cells in blocks: the current of each as one piece across it.
@@ -140,8 +140,8 @@ export function currents(c: Circuit, ref: string, into: Record<string, number>):
     for (let j = j0; j < Math.min(ny, j0 + f); j++) for (let i = i0; i < Math.min(nx, i0 + f); i++) {
       const k = j * nx + i;
       if (Number.isNaN(u[k])) continue;
-      if (i + 1 < nx && !Number.isNaN(u[k + 1])) x += (u[k] - u[k + 1]) / SQUARE;
-      if (j + 1 < ny && !Number.isNaN(u[k + nx])) y += (u[k] - u[k + nx]) / SQUARE;
+      if (i + 1 < nx && !Number.isNaN(u[k + 1])) x += (u[k] - u[k + 1]) / cu.square(BIT[layer]);
+      if (j + 1 < ny && !Number.isNaN(u[k + nx])) y += (u[k] - u[k + nx]) / cu.square(BIT[layer]);
     }
     // Current times way: as a piece of wire as long as the block.
     const l = Math.hypot(x, y);

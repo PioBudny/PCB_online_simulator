@@ -3,6 +3,8 @@
 // pieces with their lengths. Lengths are in 1/10000 mil, y up. The layout is not published; it is known from the importers
 // of open programs (KiCad's among them) and from files.
 import type { Pt } from '../circuit';
+import { asStack, materialNamed } from '../pcb/stack';
+import type { Sheet } from '../pcb/types';
 import { tr } from '../i18n';
 import { CompoundFile } from './cfb';
 import { arc, emptyRaw, type RawBoard, type RawPad, type RawPart } from './raw';
@@ -83,8 +85,8 @@ export function readAltium(bytes: Uint8Array): RawBoard {
   raw.layers = order.map((l) => label.get(l)!);
   const cu = (l: number) => (l === 74 ? undefined : label.get(l));
   const byWord = (w = '') => { const m = /^(MID|PLANE|TOP|BOTTOM)(\d*)/.exec(w.toUpperCase()); return !m || /^(TOP|BOTTOM)\w/.test(w.toUpperCase()) ? 0 : m[1] === 'TOP' ? 1 : m[1] === 'BOTTOM' ? 32 : m[1] === 'MID' ? 1 + +m[2] : 38 + +m[2]; };
-  const film = order.slice(0, -1).map((l) => mil(board[`LAYER${l}DIELHEIGHT`])).filter((h) => h > 0.02), thick = (l: number) => mil(board[`LAYER${l}COPTHICK`]);
-  if (film.length) raw.stack = { cu: thick(1) || 0.035, inner: thick(order[1]) || 0.035, pre: film[0], core: film.length > 2 ? film.slice(1, -1).reduce((a, b) => a + b, 0) : film[0], er: parseFloat(board.LAYER1DIELCONST) || 4.5 };
+  const gaps = order.slice(0, -1).map((l): Sheet => { const er = parseFloat(board[`LAYER${l}DIELCONST`]) || 4.5; return { h: mil(board[`LAYER${l}DIELHEIGHT`]), er, mat: materialNamed(board[`LAYER${l}DIELMATERIAL`] ?? '', er), kind: board[`LAYER${l}DIELTYPE`] === '2' ? 'prepreg' : 'core' }; });
+  if (gaps.every((g) => g.h > 0.02) && [2, 4, 6, 8].includes(order.length)) raw.stack = asStack({ cu: order.map((l) => mil(board[`LAYER${l}COPTHICK`]) || 0.035), gaps }, order.length);
 
   const nets = lists(get('Nets6')).map((p) => p.NAME ?? ''), net = (k: number) => (k === NONE ? '' : nets[k] ?? '');
   const outline = corners(board);
@@ -155,7 +157,8 @@ export function readAltium(bytes: Uint8Array): RawBoard {
     const p = v.piece().skip(3), n = p.u16();
     p.skip(8);
     const at = p.pos(), d = p.len(), h = p.len();
-    if (d > 0) raw.vias.push({ ...at, d, h: h || d / 2, net: net(n) });
+    const i = raw.layers.indexOf(cu(p.u8()) ?? ''), j = raw.layers.indexOf(cu(p.u8()) ?? '');
+    if (d > 0) raw.vias.push({ ...at, d, h: h || d / 2, net: net(n), ...(i >= 0 && j > i && j - i < raw.layers.length - 1 && { span: [raw.layers[i], raw.layers[j]] as [string, string] }) });
   }
 
   // Tracks and arcs; those poured as the filling of an area are made again here.

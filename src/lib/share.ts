@@ -5,7 +5,8 @@ import { emptyDoc, emptySch, syncEnds, terminal, type Circuit, type Doc, type En
 import { PART } from './parts';
 import { cutRing, edgeOf } from './pcb/edge';
 import { footprintOf, footprintsOf, offBoard } from './pcb/footprints';
-import { emptyPcb, layersOf, LAYERS, RULE_LIST, RULES, snap, TEXT_LAYERS, type Between, type BoardText, type Cut, type Layer, type Net, type NetClass, type PadEdit, type Pcb, type Rules, type Stack } from './pcb/types';
+import { asStack, cleanSpan } from './pcb/stack';
+import { emptyPcb, layersOf, LAYERS, RULE_LIST, RULES, snap, TEXT_LAYERS, type Between, type BoardText, type Cut, type Layer, type Net, type NetClass, type PadEdit, type Pcb, type Rules, type ViaType } from './pcb/types';
 import type { Params } from './parts/types';
 import { cleanScopes } from './scopes';
 import { useLib, withLib } from './partfile';
@@ -113,7 +114,7 @@ function cleanCircuit(c: Circuit, board: boolean): Circuit {
 export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
   const b = (raw && typeof raw === 'object' ? raw : {}) as Partial<Pcb>, base = emptyPcb();
   const size = (v: unknown, or: number) => (typeof v === 'number' && v >= 2 && v <= 200 ? snap(v) : or);
-  const layers = b.layers === 1 || b.layers === 4 ? b.layers : 2, on = layersOf({ layers });
+  const layers = ([1, 4, 6, 8] as const).find((n) => n === b.layers) ?? 2, on = layersOf({ layers });
   const layer = (l: unknown): Layer => (on.includes(l as Layer) ? (l as Layer) : LAYERS.includes(l as Layer) && l === 'F' ? on[0] : 'B');
   const width = (v: unknown, or: number, max = 8) => (typeof v === 'number' && v > 0.01 && v <= max ? snap(v) : or);
   const real = (p?: Partial<Pt>) => Number.isFinite(p?.x) && Number.isFinite(p?.y);
@@ -149,13 +150,15 @@ export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
   const shape = corners.length > 2 ? corners : undefined, round = within(b.round, 0.001, 100, 0);
   const cuts = listOf<Cut>(b.cuts, 300).map((k) => ({ id: id(k.id, 'c'), pts: listOf<Pt>(k.pts, 200).filter(real).map(pt), r: within(k.r, 0, 100, 0) })).filter((k) => k.pts.length && (k.pts.length > 2 || k.r > 0.01) && cutRing(k).length > 2);
   const texts = listOf<BoardText>(b.texts, 500).filter(real).map((t) => ({ id: id(t.id, 's'), ...pt(t), text: String(t.text ?? '').replace(/[^\P{C}\n]/gu, '').slice(0, 200), size: within(t.size, 0.3, 50, 1.5), w: within(t.w, 0.05, 10, 0.2), rot: ((Math.round(within(t.rot, -360, 360, 0)) % 360) + 360) % 360, layer: TEXT_LAYERS({ layers }).includes(t.layer) ? t.layer : ('FS' as const) })).filter((t) => t.text.trim());
-  const s = b.stack, stack: Stack | undefined = s && typeof s === 'object' ? { cu: within(s.cu, 0.005, 0.3, 0.035), inner: within(s.inner, 0.005, 0.3, 0.0152), pre: within(s.pre, 0.03, 4, 0.2104), core: within(s.core, 0.03, 4, 1.065), er: within(s.er, 1, 15, 4.4) } : undefined;
+  const stack = asStack(b.stack, layers);
+  const names = Object.fromEntries(on.flatMap((l) => { const n = word(b.names?.[l], 24).trim(); return n ? [[l, n]] : []; }));
+  const viaTypes = listOf<ViaType>(b.viaTypes, 30).map((t) => { const d = within(t.d, 0.1, 10, rules.via); return { id: id(t.id, 'y'), name: word(t.name, 24) || 'Via', d, h: Math.min(within(t.h, 0.05, 9, rules.drill), +(d * 0.9).toFixed(3)), ...cleanSpan({ layers }, t), ...(t.auto === true && { auto: true }) }; });
   const board: Pcb = {
     w, h, layers,
     tracks: listOf<Pcb['tracks'][0]>(b.tracks, 20000).filter((t) => LAYERS.includes(t.layer) && real(t.a) && real(t.b)).map((t) => ({ id: id(t.id, 't'), layer: layer(t.layer), w: width(t.w, 0.1), a: pt(t.a), b: pt(t.b) })).filter((t) => t.a.x !== t.b.x || t.a.y !== t.b.y),
-    vias: listOf<Pcb['vias'][0]>(b.vias, 5000).filter(real).map((v) => { const d = width(v.d, 0.315); return { id: id(v.id, 'v'), ...pt(v), d, h: Math.min(width(v.h, 0.1575), snap(d * 0.9)), ...(typeof v.net === 'string' && v.net && { net: v.net.slice(0, 20) }) }; }),
+    vias: listOf<Pcb['vias'][0]>(b.vias, 5000).filter(real).map((v) => { const d = width(v.d, 0.315); return { id: id(v.id, 'v'), ...pt(v), d, h: Math.min(width(v.h, 0.1575), snap(d * 0.9)), ...cleanSpan({ layers }, v), ...(typeof v.net === 'string' && v.net && { net: v.net.slice(0, 20) }) }; }),
     zones: listOf<Pcb['zones'][0]>(b.zones, 200).map((z) => ({ id: id(z.id, 'z'), layer: layer(z.layer), pts: listOf<Pt>(z.pts, 500).filter(real).map(pt), net: String(z.net ?? '').slice(0, 20), ...(int(z.top) && { top: int(z.top) }) })).filter((z) => z.pts.length > 2 && (kept.has(z.net) || (z.net = '', true))),
-    nets, rules, ...(shape && { shape }), ...(round && { round }), ...(cuts.length && { cuts }), ...(texts.length && { texts }), ...(classes.length && { classes }), ...(between.length && { between }), ...(Object.keys(checks).length && { checks }), ...(waived.length && { waived }), ...(stack && { stack }), ...(b.pair && typeof b.pair === 'object' && { pair: { w: within(b.pair.w, 0.05, 5, rules.track), gap: within(b.pair.gap, 0.05, 5, Math.max(rules.clear, 0.2)) } }),
+    nets, rules, ...(shape && { shape }), ...(round && { round }), ...(cuts.length && { cuts }), ...(texts.length && { texts }), ...(classes.length && { classes }), ...(between.length && { between }), ...(Object.keys(checks).length && { checks }), ...(waived.length && { waived }), ...(stack && { stack }), ...(Object.keys(names).length && { names }), ...(viaTypes.length && { viaTypes }), ...(b.pair && typeof b.pair === 'object' && { pair: { w: within(b.pair.w, 0.05, 5, rules.track), gap: within(b.pair.gap, 0.05, 5, Math.max(rules.clear, 0.2)) } }),
   };
   // An outline that crosses itself into nothing is no board.
   if (edgeOf(board).ring.length < 3) delete board.shape;

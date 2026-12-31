@@ -10,7 +10,8 @@ import { cutRing, edgeOf } from './edge';
 import { footprintOf, offBoard } from './footprints';
 import { inside } from './geom';
 import { strokesOf, textLines } from './strokes';
-import { BIT, layersOf, mm, toMm, type Layer } from './types';
+import { kindOf } from './stack';
+import { BIT, LAYER_NAMES, layersOf, mm, toMm, type Layer } from './types';
 
 export type FabFile = { name: string; what: string; data: string };
 /** The mask is open this much wider than the pads (mm). */
@@ -65,7 +66,6 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
   const b = c.pcb!, cu = copperOf(c), h = b.h, layers = layersOf(b), rim = edgeOf(b), out: FabFile[] = [];
   const add = (file: string, what: string, data: string) => out.push({ name: `${name}-${file}`, what, data });
   const pads = cu.items.filter((x) => x.kind === 'pad');
-  const ends = { F: '.gtl', '1': '.g2', '2': '.g3', B: '.gbl' }, names = { F: 'F_Cu', '1': 'In1_Cu', '2': 'In2_Cu', B: 'B_Cu' };
   const copperLayer = (l: Layer) => {
     const k = layers.length === 1 ? 1 : layers.indexOf(l) + 1, side = l === 'F' ? 'Top' : l === 'B' ? 'Bot' : 'Inr';
     const g = new Gerber(attributes(`Copper,L${k},${side}`), h);
@@ -77,7 +77,7 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
     for (const x of cu.items) if (x.mask & BIT[l]) { if (x.kind === 'track' || x.kind === 'text') g.line(x.pts, 2 * x.r); else g.flash(x); }
     return g.text();
   };
-  for (const l of layers) add(names[l] + ends[l], l === 'F' ? 'Top copper' : l === 'B' ? 'Bottom copper' : l === '1' ? 'Inner copper 1' : 'Inner copper 2', copperLayer(l));
+  for (const l of layers) add(l === 'F' ? 'F_Cu.gtl' : l === 'B' ? 'B_Cu.gbl' : `In${l}_Cu.g${+l + 1}`, LAYER_NAMES[l], copperLayer(l));
 
   for (const side of ['F', 'B'] as const) {
     const bit = BIT[side], top = side === 'F', on = pads.filter((x) => x.mask & bit);
@@ -110,14 +110,21 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
   for (const k of cuts) if (k.pts.length > 1) closed(cutRing(k));
   add('Edge_Cuts.gm1', 'Outline and cut-outs', outline.text());
 
-  const drill = (holes: { p: Pt; d: number }[], plated: boolean) => {
+  /** `span`: the layers a drill file goes through, counted from the top, and what they are called. */
+  const drill = (holes: { p: Pt; d: number }[], plated: boolean, span = `1,${layers.length},${plated ? 'PTH' : 'NPTH'}`) => {
     const sizes = [...new Set(holes.map((q) => q.d.toFixed(3)))].sort((p, q) => +p - +q);
-    return ['M48', '; #@! TF.GenerationSoftware,PCB online simulator', `; #@! TF.FileFunction,${plated ? 'Plated' : 'NonPlated'},1,${layers.length},${plated ? 'PTH' : 'NPTH'}`, 'FMAT,2', 'METRIC',
+    return ['M48', '; #@! TF.GenerationSoftware,PCB online simulator', `; #@! TF.FileFunction,${plated ? 'Plated' : 'NonPlated'},${span}`, 'FMAT,2', 'METRIC',
       ...sizes.map((d, k) => `T${k + 1}C${d}`), '%', 'G90', 'G05',
       ...sizes.flatMap((d, k) => [`T${k + 1}`, ...holes.filter((q) => q.d.toFixed(3) === d).map((q) => `X${toMm(q.p.x).toFixed(3)}Y${toMm(h - q.p.y).toFixed(3)}`)]), 'M30', ''].join('\n');
   };
-  add('PTH.drl', 'Plated holes', drill(cu.items.flatMap((x) => (x.hole ? [{ p: x.c, d: toMm(x.hole) }] : [])), true));
+  const blind = new Map(b.vias.filter((v) => kindOf(b, v) !== 'through').map((v) => [v.id, v]));
+  add('PTH.drl', 'Plated holes', drill(cu.items.flatMap((x) => (x.hole && !blind.has(x.ref) ? [{ p: x.c, d: toMm(x.hole) }] : [])), true));
   add('NPTH.drl', 'Holes without copper', drill(cuts.flatMap((k) => (k.pts.length === 1 ? [{ p: k.pts[0], d: toMm(2 * k.r) }] : [])), false));
+
+  // Blind and buried vias are drilled one pair of layers at a time: a file for each.
+  const spans = new Map<string, { p: Pt; d: number }[]>();
+  for (const v of blind.values()) { const k = `${layers.indexOf(v.from!) + 1},${layers.indexOf(v.to!) + 1},${kindOf(b, v) === 'buried' ? 'Buried' : 'Blind'}`; (spans.get(k) ?? spans.set(k, []).get(k)!).push({ p: v, d: toMm(v.h) }); }
+  for (const [k, holes] of [...spans].sort()) { const [i, j] = k.split(','); add(`PTH-L${i}-L${j}.drl`, `Plated holes, layers ${i} to ${j}`, drill(holes, true, k)); }
 
   // Places of the parts: the middle of their pads; turned counterclockwise, as KiCad writes it.
   const rows = c.parts.filter((p) => PART[p.type] && !offBoard(p.type) && p.type !== 'hole').map((p) => {

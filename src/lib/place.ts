@@ -12,7 +12,9 @@ import { mm } from './pcb/types';
 /** Where instruments stand: their front 3 pitches behind the board's edge (the board does not hide their terminals in 3D). */
 export const BEHIND = -3;
 /** Thickness of the board (1.6 mm); its top is at z = 0. */
-export const THICK = mm(1.6);
+export let THICK = mm(1.6);
+/** The build of the board shown sets it (Scene3D). */
+export const setThick = (t: number) => { THICK = t; };
 
 /** A rectangle on the board, in pitches. */
 export type Rect = { x0: number; x1: number; y0: number; y1: number };

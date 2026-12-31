@@ -19,8 +19,8 @@ import { pairDims, pairEnd, pairOf, pairPlan, type PairPlan, type PairState } fr
 import { airwires, declare, foreign, newNet, syncNets } from './ratsnest';
 import type { Violation } from './drc';
 import { gridOptions, viaGrid, zoneVias, type GridOptions, type GridPlace } from './viagrid';
-import { apply, dragTrack, dragVia, finish, follow, itemAt, loops, merge, route, snapAt, splitAt, tiesOf, viaPlan, type From, type Plan, type Tie } from './router';
-import { BIT, classOf, layersOf, mm, nextId, snap, toMm, type Cut, type Layer, type Net, type Pcb, type TextLayer } from './types';
+import { apply, dragTrack, dragVia, finish, follow, itemAt, loops, merge, route, snapAt, splitAt, tiesOf, viaPlan, type From, type Plan, type Tie, type ViaSize } from './router';
+import { ALL, BIT, classOf, layersOf, mm, nextId, snap, spanMask, toMm, type Cut, type Layer, type Net, type Pcb, type TextLayer } from './types';
 
 export type ToolName = 'select' | 'route' | 'pair' | 'tune' | 'via' | 'zone' | 'text' | 'shape' | 'cable' | 'connect' | 'measure';
 export const TOOLS: { id: ToolName; name: string; key: string; hint: string }[] = [
@@ -135,8 +135,12 @@ export class BoardTool {
   private bare = $derived.by((): Circuit => { const c = this.host.plain(); return { ...c, pcb: { ...c.pcb!, zones: [] } }; });
   get grid() { return mm(this.host.settings().grid); }
   private viaFor(net?: Net) { const k = classOf(this.pcb, net); return { d: snap(mm(k.via)), h: snap(mm(k.drill)) }; }
+  /** The kind of via in hand (`Pcb.viaTypes`); empty: through, sized by the class of the net. */
+  viaType = $state('');
+  get viaKind() { return this.pcb.viaTypes?.find((t) => t.id === this.viaType); }
   /** A via for the track being drawn, or for what is under the mouse. */
-  private get via() { return this.viaFor(this.routing ? this.pcb.nets.find((n) => n.id === this.routing!.net) : this.netOfNode(this.mouse.item && copperOf(this.bare).node.get(this.mouse.item.ref))); }
+  private get via(): ViaSize { return this.typed ?? this.viaFor(this.routing ? this.pcb.nets.find((n) => n.id === this.routing!.net) : this.netOfNode(this.mouse.item && copperOf(this.bare).node.get(this.mouse.item.ref))); }
+  private get typed(): ViaSize | undefined { const t = this.viaKind; return t && { d: snap(mm(t.d)), h: snap(mm(t.h)), ...(t.from && t.to && { from: t.from, to: t.to }) }; }
   /** Layers there are, and those that are seen. */
   get layers() { return layersOf(this.pcb); }
   shown = (l: Layer) => !this.hidden[l] && (this.host.settings().otherLayers !== 'hide' || l === this.active);
@@ -300,14 +304,17 @@ export class BoardTool {
   /** A via where the mouse is, and on from there on another layer. */
   changeLayer(to?: Layer) {
     const r = this.routing!, l = this.layers;
-    const next = to ?? (this.active === l[0] ? l.at(-1)! : l[0]);
+    // The other end of the via in hand; one that does not reach the layer gives way to a via through the whole board.
+    const kind = this.typed, ends = kind?.from && kind.to ? [kind.from, kind.to] : [l[0], l.at(-1)!], span = spanMask(kind ?? {});
+    const next = to ?? (!(span & BIT[this.active]) ? (this.active === l[0] ? l.at(-1)! : l[0]) : this.active === ends[0] ? ends[1] : ends[0]);
+    const via = kind && span & BIT[this.active] && span & BIT[next] ? kind : this.viaFor(this.pcb.nets.find((n) => n.id === r.net));
     if (l.length < 2) return this.host.tell(tr('This board has copper on one side only.'), true);
     // On a pad or a via there is no need for another one.
     const here = itemAt(copperOf(this.bare), this.plan?.end ?? r.from.p, BIT[this.active]);
     const through = here && here.mask & BIT[next] && (!r.from.node || copperOf(this.bare).node.get(here.ref) === r.from.node);
-    const plan = this.plan ?? { ...viaPlan(this.bare, r.from.p, r.from.node, this.via), vias: [], ok: true, hits: [] };
+    const plan = this.plan ?? { ...viaPlan(this.bare, r.from.p, r.from.node, via), vias: [], ok: true, hits: [] };
     if (!plan.ok) return this.host.tell(this.why(plan), true);
-    const own = r.from.node, v = through ? null : viaPlan(this.bare, plan.end, own, this.via);
+    const own = r.from.node, v = through ? null : viaPlan(this.bare, plan.end, own, via);
     if (v && !v.ok) return this.host.tell(tr('No room for a via here.'), true);
     r.back.push({ pcb: this.pcb, from: { ...r.from, layer: this.active } });
     const ids = this.put({ ...plan, vias: v?.vias ?? [] }, r.first);
@@ -331,7 +338,7 @@ export class BoardTool {
     const r = this.routing;
     if (!r) return;
     const own = target && r.from.node && copperOf(this.bare).node.get(target.ref) === r.from.node;
-    const plan = finish(this.bare, { ...r.from, layer: this.active }, own ? undefined : target, { via: this.via });
+    const plan = finish(this.bare, { ...r.from, layer: this.active }, own ? undefined : target, { via: this.viaFor(this.pcb.nets.find((n) => n.id === r.net)), vias: [this.viaFor(this.pcb.nets.find((n) => n.id === r.net)), ...(this.typed ? [this.typed] : [])] });
     if (!plan) return this.host.tell(target || r.net ? tr('No way found to finish this track.') : tr('Click the pad where this track should end, holding Ctrl.'), true);
     r.back.push({ pcb: this.pcb, from: r.from });
     this.go(r, this.put(plan, r.first), plan.end);
@@ -342,7 +349,7 @@ export class BoardTool {
     this.routing = this.plan = null;
     if (!r?.added.size) return;
     const pcb = structuredClone(this.pcb), last = r.from.p;
-    for (const p of [r.start, last]) splitAt(pcb, p, 15);
+    for (const p of [r.start, last]) splitAt(pcb, p, ALL);
     const c = { ...this.bare, pcb: { ...pcb, zones: [] } };
     if (this.host.settings().removeLoops) {
       const gone = new Set(loops(c, r.added));
@@ -466,7 +473,7 @@ export class BoardTool {
   /** The grid over what is under the mouse, and why there is none. */
   gridWhy = '';
   private planGrid(at: GridPlace, own?: Partial<GridOptions>) {
-    const c = this.host.plain(), { plan, why, net } = viaGrid(c, at, { ...gridOptions(c, at, this.gridStep), ...this.gridVia, ...own });
+    const c = this.host.plain(), { plan, why, net } = viaGrid(c, at, { ...gridOptions(c, at, this.gridStep), ...('part' in at ? {} : this.typed && { d: toMm(this.typed.d), h: toMm(this.typed.h), from: this.typed.from, to: this.typed.to }), ...this.gridVia, ...own });
     this.gridWhy = why ?? '';
     return { plan, net };
   }
@@ -502,7 +509,7 @@ export class BoardTool {
     const area = !this.mouse.item && cu.areas.find((a) => covers(a.fill, at)), net = area && [...(cu.nets.get(area.node) ?? [])][0];
     this.put(net ? { ...plan, vias: plan.vias.map((v) => ({ ...v, net })) } : plan, true);
     const pcb = structuredClone(this.pcb);
-    splitAt(pcb, at, 15);
+    splitAt(pcb, at, ALL);
     this.host.circuit().pcb = pcb;
   }
 

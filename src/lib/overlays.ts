@@ -105,8 +105,8 @@ export const heatAlpha = (load: number) => Math.min(0.9, 0.35 + 0.55 * Math.sqrt
 
 /** The current (A) a track `w` mm wide of 35 µm copper carries while it gets `rise` °C warmer (IPC-2221); a track inside the
  *  board gives its heat off worse and carries half. */
-export function trackLimit(w: number, inner = false, rise = 10) {
-  const area = (w / 0.0254) * (35 / 25.4); // square mils
+export function trackLimit(w: number, inner = false, thick = 0.035, rise = 10) {
+  const area = (w / 0.0254) * (thick / 0.0254); // square mils
   return (inner ? 0.024 : 0.048) * rise ** 0.44 * area ** 0.725;
 }
 

@@ -13,6 +13,7 @@ import { airwires } from './ratsnest';
 import { lengthsOf } from './length';
 import { pairsOf } from './pair';
 import { textLines } from './strokes';
+import { depthOf, holesMeet, kindOf, thickness } from './stack';
 import { BIT, CHECKS, classOf, layersOf, mm, toMm, type Rule } from './types';
 
 /** `refs`: the copper or parts it is about; `value`/`least`: measured and allowed (mm). */
@@ -58,6 +59,8 @@ function check(c: Circuit, cu: Copper): Violation[] {
   // The thinnest track each class allows, by node.
   const thin = new Map<string, number>();
   if (b.classes?.some((k) => k.min)) for (const [node, ids] of cu.nets) for (const id of ids) thin.set(node, Math.max(thin.get(node) ?? 0, classOf(b, b.nets.find((n) => n.id === id)).min ?? 0));
+  // Vias burnt by laser may be smaller than drilled ones: 0.1 mm with 0.075 mm of copper round them.
+  const tiny = new Set(b.vias.filter((v) => kindOf(b, { ...v, hole: toMm(v.h) }) === 'micro').map((v) => v.id));
   for (const x of cu.items) {
     // Too near: copper of different nodes on the same layer.
     for (const y of cu.index.near(x, cu.most)) {
@@ -68,20 +71,21 @@ function check(c: Circuit, cu: Copper): Violation[] {
         const key = x.kind === 'text' || y.kind === 'text' ? [x.ref, y.ref].sort().join() : '';
         if (g < least - eps && !(key && told.has(key))) told.add(key), out.push({ rule: 'clearance', severity: 'error', at: between(x, y), refs: [x.ref, y.ref], value: Math.max(0, g), least });
       }
-      if (x.hole && y.hole && (x.kind === 'via' || y.kind === 'via')) {
+      if (x.hole && y.hole && (x.kind === 'via' || y.kind === 'via') && holesMeet(x.mask, y.mask)) {
         const g = toMm(dist(x.c, y.c) - x.hole / 2 - y.hole / 2);
         if (g < r.holes - eps) out.push({ rule: 'holes', severity: 'error', at: at(x.c, y.c, 0.5), refs: [x.ref, y.ref], value: Math.max(0, g), least: r.holes });
       }
     }
     const slim = Math.max(r.min, thin.get(cu.node.get(x.ref) ?? '') ?? 0);
     if (x.kind === 'track' && toMm(2 * x.r) < slim - eps) out.push({ rule: 'width', severity: 'error', at: x.c, refs: [x.ref], value: toMm(2 * x.r), least: slim });
-    if (x.hole && toMm(x.hole) < r.hole - eps) out.push({ rule: 'drill', severity: 'error', at: x.c, refs: [x.ref], value: toMm(x.hole), least: r.hole });
+    const least = tiny.has(x.ref) ? { hole: Math.min(r.hole, 0.1), ring: Math.min(r.ring, 0.075) } : r;
+    if (x.hole && toMm(x.hole) < least.hole - eps) out.push({ rule: 'drill', severity: 'error', at: x.c, refs: [x.ref], value: toMm(x.hole), least: least.hole });
     if (x.kind === 'pad' && x.hole) {
       // From the middle of the hole to the pad's nearest side.
       const side = x.pts.length < 3 ? x.r : x.r + Math.min(...x.pts.map((p, k) => toSeg(x.c, p, x.pts[(k + 1) % x.pts.length]).d)), ring = toMm(side - x.hole / 2);
       if (ring < r.ring - eps) out.push({ rule: 'ring', severity: 'error', at: x.c, refs: [x.ref], value: Math.max(0, ring), least: r.ring });
     }
-    if (x.kind === 'via' && toMm(x.r - x.hole! / 2) < r.ring - eps) out.push({ rule: 'ring', severity: 'error', at: x.c, refs: [x.ref], value: toMm(x.r - x.hole! / 2), least: r.ring });
+    if (x.kind === 'via' && toMm(x.r - x.hole! / 2) < least.ring - eps) out.push({ rule: 'ring', severity: 'error', at: x.c, refs: [x.ref], value: toMm(x.r - x.hole! / 2), least: least.ring });
     const room = toMm(rim.room(x, mm(r.edge) + 0.1));
     // Pins off the board are told about with their part.
     if (room < r.edge - eps && !(x.kind === 'pad' && room < 0) && !(x.kind === 'text' && told.has(x.ref))) told.add(x.ref), out.push({ rule: 'edge', severity: 'warning', at: x.kind === 'track' ? x.pts.reduce((m, p) => (rim.room({ pts: [p], r: 0 }) < rim.room({ pts: [m], r: 0 }) ? p : m)) : x.c, refs: [x.ref], value: Math.max(0, room), least: r.edge });
@@ -100,6 +104,11 @@ function check(c: Circuit, cu: Copper): Violation[] {
       const layers = layersOf(b).filter((l) => mask & BIT[l]).length;
       if (layers < 2) out.push({ rule: 'dangling', severity: 'warning', at: x.c, refs: [x.ref] });
     }
+  }
+  // A drill makes a hole about ten times as deep as it is wide, a laser one as deep as it is wide; so does the plating.
+  if (want('deep')) for (const v of b.vias) {
+    const hole = toMm(v.h), kind = kindOf(b, { ...v, hole }), micro = kind === 'micro', deep = (kind === 'through' ? thickness(b) : depthOf(b, v, micro)) / hole, most = micro ? 1 : 10;
+    if (deep > most * 1.02) out.push({ rule: 'deep', severity: 'warning', at: v, refs: [v.id], value: deep, least: most });
   }
   for (const w of airwires(c)) out.push({ rule: 'missing', severity: 'warning', at: at(w.a, w.b, 0.5), refs: [w.net.id, w.from.slice(2), w.to.slice(2)] });
   // Parts: on top of each other, or with pins off the board.

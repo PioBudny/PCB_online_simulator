@@ -3,7 +3,8 @@
   // bottom right corner.
   import { tr } from '../lib/i18n';
   import type { Settings } from '../lib/settings';
-  import { LAYER_COLORS, LAYER_NAMES, PRINT_NAMES, TEXT_LAYERS, toMm } from '../lib/pcb/types';
+  import { layerName } from '../lib/pcb/layers';
+  import { LAYER_COLORS, TEXT_LAYERS, toMm } from '../lib/pcb/types';
   import { GRIDS, ROUTE_MODES, SHAPES, STEPS, TOOLS, VIAS, WIDTHS, type BoardTool, type ToolName } from '../lib/pcb/tool.svelte';
   import { airwires } from '../lib/pcb/ratsnest';
   import type { Circuit } from '../lib/circuit';
@@ -29,6 +30,15 @@
     measure: '<path d="M2.5 13.5l11-11 4 4-11 11z"/><path d="M6 10l1.6 1.6M8.6 7.4l1.6 1.6M11.2 4.8l1.6 1.6" />',
   };
 </script>
+
+{#snippet viaKinds()}
+  <label title={tr('Size of new vias and the layers they join')}>{tr('Via')}
+    <select value={tool.viaType} data-via-kind onchange={(e) => { if (e.currentTarget.value === '…') { e.currentTarget.value = tool.viaType; tool.openWindow('vias'); } else tool.viaType = e.currentTarget.value; }}>
+      <option value="">{tr('as the net')}</option>
+      {#each pcb.viaTypes ?? [] as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+      <option value="…">{tr('Kinds of vias…')}</option>
+    </select></label>
+{/snippet}
 
 <div class="tools" role="toolbar" aria-orientation="vertical" aria-label={tr('Drawing tools')}>
   {#each TOOLS as t (t.id)}
@@ -58,6 +68,7 @@
     <label title={tr('What to do about other tracks in the way (Shift+R)')}>{tr('Obstacles')}
       <select bind:value={settings.routeMode}>{#each ROUTE_MODES as [v, name]}<option value={v}>{tr(name)}</option>{/each}</select>
     </label>
+    {#if pcb.viaTypes?.length}{@render viaKinds()}{/if}
     <span class="hint">{tool.routing ? tr('Click: bend · V: via · /: turn the bend · Backspace: back · Ctrl+click: finish · Esc: stop') : tr('Click a pad or a track to start')}</span>
   {:else if tool.tool === 'pair'}
     <label>{tr('Width')} <select value={tool.pairSize.w} data-pair-width onchange={(e) => tool.setPair({ w: +e.currentTarget.value })}>{#each list(WIDTHS.filter((w) => w >= pcb.rules.min - 1e-6), tool.pairSize.w) as w}<option value={w}>{w} mm</option>{/each}</select></label>
@@ -75,6 +86,7 @@
     {:else}<span class="hint">{tr('Click a straight piece of the track that is too short')}</span>{/if}
     <button data-lengths onclick={() => tool.openWindow('lengths')}>{tr('All lengths…')}</button>
   {:else if tool.tool === 'via'}
+    {@render viaKinds()}
     <label><select bind:value={tool.viaMode} data-via-mode aria-label={tr('What the via tool puts')} onchange={() => ((tool.corners = []), (tool.plan = null))}>
       <option value="one">{tr('One via')}</option><option value="grid">{tr('Grid of vias')}</option>
     </select></label>
@@ -90,13 +102,13 @@
       <label>{tr('Net')}
         <select bind:value={tool.gridNet} data-grid-net><option value="">{tr('of the copper there')}</option>{#each pcb.nets as n (n.id)}<option value={n.id}>{n.name}</option>{/each}</select></label>
       <span class="hint" role="status">{tool.corners.length && tool.plan?.ok ? tr`${tool.plan.vias.length} vias` : tr('Click two opposite corners')}</span>
-    {:else}<span class="hint">{tr`Via ${pcb.rules.via} mm, hole ${pcb.rules.drill} mm`}</span>{/if}
+    {:else}<span class="hint">{tr`Via ${tool.viaKind?.d ?? pcb.rules.via} mm, hole ${tool.viaKind?.h ?? pcb.rules.drill} mm`}</span>{/if}
   {:else if tool.tool === 'zone'}
     <span class="hint">{tr('Click the corners, then the first one again')}</span>
     <button onclick={() => tool.addZone()}>{tr('Fill the whole board')}</button>
   {:else if tool.tool === 'text'}
     <label>{tr('Layer')}
-      <select bind:value={tool.textLayer} data-text-layer>{#each TEXT_LAYERS(pcb) as l}<option value={l}>{tr(l === 'FS' || l === 'BS' ? PRINT_NAMES[l] : LAYER_NAMES[l])}</option>{/each}</select>
+      <select bind:value={tool.textLayer} data-text-layer>{#each TEXT_LAYERS(pcb) as l}<option value={l}>{layerName(pcb, l)}</option>{/each}</select>
     </label>
     <label>{tr('Height')}
       <select bind:value={tool.textSize}>{#each [0.8, 1, 1.5, 2, 3, 5, 8] as s}<option value={s}>{s} mm</option>{/each}</select>
@@ -140,8 +152,8 @@
   </div>
   {#each tool.layers as l (l)}
     <div class="row" class:active={tool.active === l}>
-      <button class="eye" class:off={tool.hidden[l]} aria-pressed={!tool.hidden[l]} aria-label={tr`Show ${tr(LAYER_NAMES[l])}`} title={tool.hidden[l] ? tr('Show') : tr('Hide')} onclick={() => (tool.hidden[l] = !tool.hidden[l])}>{tool.hidden[l] ? '○' : '●'}</button>
-      <button class="name" aria-pressed={tool.active === l} data-layer-button={l} title={tr('The active layer: new tracks go there (PgUp, PgDn)')} onclick={() => tool.setLayer(l)}><i style:background={LAYER_COLORS[l]}></i>{tr(LAYER_NAMES[l])}</button>
+      <button class="eye" class:off={tool.hidden[l]} aria-pressed={!tool.hidden[l]} aria-label={tr`Show ${layerName(pcb, l)}`} title={tool.hidden[l] ? tr('Show') : tr('Hide')} onclick={() => (tool.hidden[l] = !tool.hidden[l])}>{tool.hidden[l] ? '○' : '●'}</button>
+      <button class="name" aria-pressed={tool.active === l} data-layer-button={l} title={tr('The active layer: new tracks go there (PgUp, PgDn)')} onclick={() => tool.setLayer(l)}><i style:background={LAYER_COLORS[l]}></i>{layerName(pcb, l)}</button>
     </div>
   {/each}
   <label title={tr('Ctrl+H')}>{tr('Other layers')}

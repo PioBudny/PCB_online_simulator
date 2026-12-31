@@ -8,10 +8,10 @@ import { footprintOf } from './footprints';
 import { gap, outline, toSeg } from './geom';
 import type { Plan } from './router';
 import { Space } from './search';
-import { classOf, layersOf, mm, snap, type Net, type Via } from './types';
+import { classOf, layersOf, mm, snap, spanMask, type Net, type Span, type Via } from './types';
 
 /** Distances between the vias, their diameter and hole (mm); `stagger`: every other row is moved by half a step. */
-export type GridOptions = { x: number; y: number; d: number; h: number; stagger: boolean };
+export type GridOptions = { x: number; y: number; d: number; h: number; stagger: boolean } & Span;
 export type GridPlace = { box: [Pt, Pt]; net?: string } | { zone: string } | { part: string; pad: number };
 export type ViaGrid = { plan: Plan; net?: Net; why?: string };
 /** A board may not hold more of them (see share.ts), and nobody wants to wait for more. */
@@ -58,7 +58,7 @@ export function viaGrid(c: Circuit, at: GridPlace, o: GridOptions): ViaGrid {
   const old = viasIn(c, ring, net?.id), gone = new Set(old), rest: Circuit = old.length ? { ...c, pcb: { ...b, vias: b.vias.filter((v) => !gone.has(v)) } } : c;
   const cu = copperOf(rest), own = net ? nodesOf(cu, net.id) : new Set<string>();
   if (ref) own.add(cu.node.get(ref) ?? '');
-  const space = new Space(rest, own), [d, h, sx, sy] = [snap(mm(o.d)), snap(mm(o.h)), mm(o.x), mm(o.y)], r = d / 2, fills = cu.areas.filter((a) => own.has(a.node));
+  const space = new Space(rest, own), [d, h, sx, sy] = [snap(mm(o.d)), snap(mm(o.h)), mm(o.x), mm(o.y)], r = d / 2, span = spanMask(o), fills = cu.areas.filter((a) => own.has(a.node) && a.layer & span);
   const [xs, ys] = [ring.map((p) => p.x), ring.map((p) => p.y)], [x0, x1, y0, y1] = [Math.min(...xs) + r, Math.max(...xs) - r, Math.min(...ys) + r, Math.max(...ys) - r];
   if (x1 < x0 - 1e-6 || y1 < y0 - 1e-6) return { plan, net, why: tr('The place is smaller than one via.') };
   const nx = Math.floor((x1 - x0) / sx + 1e-6) + 1, ny = Math.floor((y1 - y0) / sy + 1e-6) + 1;
@@ -71,11 +71,11 @@ export function viaGrid(c: Circuit, at: GridPlace, o: GridOptions): ViaGrid {
     const from = (x0 + x1) / 2 - (width + (o.stagger && x1 - x0 - width >= sx / 2 - 1e-6 ? sx / 2 : 0)) / 2 + (odd ? sx / 2 : 0);
     for (let i = 0; i < n; i++) {
       const p = { x: snap(from + i * sx), y: snap((y0 + y1) / 2 - ((ny - 1) * sy) / 2 + j * sy) };
-      if (!within(ring, p, r) || pads.some((x) => gap({ pts: [p], r }, x) < mm(0.1)) || space.viaHits(p, d, h)?.length !== 0) continue;
+      if (!within(ring, p, r) || pads.some((x) => gap({ pts: [p], r }, x) < mm(0.1)) || space.viaHits(p, d, h, span)?.length !== 0) continue;
       spots.push({ p, on: new Set(fills.filter((a) => covers(a.fill, p)).map((a) => a.layer)).size + (ref ? 1 : 0) });
     }
   }
-  const two = spots.filter((s) => s.on > 1), vias = (two.length && !ref ? two : spots).map(({ p }) => ({ ...p, d, h, ...(net && { net: net.id }) }));
+  const two = spots.filter((s) => s.on > 1), vias = (two.length && !ref ? two : spots).map(({ p }) => ({ ...p, d, h, ...(net && { net: net.id }), ...(o.from && o.to && { from: o.from, to: o.to }) }));
   if (vias.length > MOST_VIAS) return { plan, net, why: tr`That would be more than ${MOST_VIAS} vias: choose a larger distance.` };
   if (!vias.length) return { plan, net, why: tr('No room for vias here.') };
   return { plan: { ...plan, ok: true, vias, remove: old.map((v) => v.id) }, net };

@@ -4,7 +4,8 @@ import type { Circuit, Pt } from '../circuit';
 import { copperOf, partsOn, type Copper, type Item } from './copper';
 import { edgeOf, type Edge } from './edge';
 import { Index, boxOf, dist, dogleg, gap, inside, pathLength, straighten, toSeg, type Box, type Shape } from './geom';
-import { BIT, mm, snap, type Layer, type Pcb } from './types';
+import { holesMeet } from './stack';
+import { ALL, BIT, mm, snap, type Layer, type Pcb, type Span } from './types';
 
 /** What a track must keep away from: everything that is not of its own nodes. */
 export class Space {
@@ -79,12 +80,12 @@ export class Space {
     const s = { pts: [a, b], r: w / 2 };
     return this.onBoard(s) && !this.hits(s, bit).length;
   }
-  /** A via fits here: clear of foreign copper on every layer, and its hole off every other hole. */
-  viaHits(p: Pt, d: number, h: number): Item[] | null {
+  /** A via fits here: clear of foreign copper on the layers it joins, and its hole off every other hole. */
+  viaHits(p: Pt, d: number, h: number, mask = ALL): Item[] | null {
     const s: Shape = { pts: [p], r: d / 2 };
     if (!this.onBoard(s)) return null;
-    const out = this.hits(s, 15);
-    for (const x of this.index.near(boxOf(s), mm(this.b.rules.holes))) if (x.hole && this.has(x) && !out.includes(x) && dist(x.c, p) - x.hole / 2 - h / 2 < mm(this.b.rules.holes) - 1e-4) out.push(x);
+    const out = this.hits(s, mask);
+    for (const x of this.index.near(boxOf(s), mm(this.b.rules.holes))) if (x.hole && holesMeet(x.mask, mask) && this.has(x) && !out.includes(x) && dist(x.c, p) - x.hole / 2 - h / 2 < mm(this.b.rules.holes) - 1e-4) out.push(x);
     return out;
   }
 }
@@ -100,11 +101,13 @@ const away = (p: Pt, s: Shape) => {
 
 export type Stop = { p: Pt; mask: number };
 export type Leg = { layer: Layer; pts: Pt[] };
-export type Found = { legs: Leg[]; vias: Pt[]; end: Stop };
+/** A kind of via the search may use: its size, the layers it joins (also as bits) and what a change of the layer costs. */
+export type ViaChoice = { d: number; h: number; cost: number; mask: number } & Span;
+export type Found = { legs: Leg[]; vias: (Pt & { d: number; h: number } & Span)[]; end: Stop };
 export type SearchOptions = {
   w: number;
-  /** Layers it may use; more than one: with vias at this extra cost (pitches). */
-  layers: Layer[]; via?: { d: number; h: number; cost: number };
+  /** Layers it may use; more than one: with these vias. */
+  layers: Layer[]; vias?: ViaChoice[];
   /** Copper that can be crossed at a price (tracks that would be pushed away or ripped up). */
   soft?: (x: Item) => number;
   /** Tracks run along x on odd layers and along y on even ones where that costs nothing much. */
@@ -128,7 +131,7 @@ export function search(space: Space, from: Stop[], to: Stop[], o: SearchOptions)
   const cell = (p: Pt) => { const i = Math.round(p.x / s) - i0, j = Math.round(p.y / s) - j0; return i < 0 || j < 0 || i >= nx || j >= ny ? -1 : j * nx + i; };
 
   // What is in the way of a track's middle, per layer, and of a via's.
-  const hard = new Uint8Array(n * L), soft = o.soft ? new Float32Array(n * L) : null, viaHard = o.via && L > 1 ? new Uint8Array(n) : null, viaSoft = soft && viaHard ? new Float32Array(n) : null;
+  const hard = new Uint8Array(n * L), soft = o.soft ? new Float32Array(n * L) : null, kinds = L > 1 ? (o.vias ?? []).map((v) => ({ ...v, hard: new Uint8Array(n), soft: soft && new Float32Array(n) })) : [];
   const each = (x: Shape & Box, R: number, f: (k: number) => void) => {
     // A step past a round end comes a little nearer than its two ends are.
     const D = x.r + R, r = D > 0 ? Math.sqrt(D * D + (s * s) / 2) - x.r : R;
@@ -136,19 +139,19 @@ export function search(space: Space, from: Stop[], to: Stop[], o: SearchOptions)
     const c0 = Math.max(0, Math.ceil((x.y0 - r) / s) - j0), c1 = Math.min(ny - 1, Math.floor((x.y1 + r) / s) - j0);
     for (let j = c0; j <= c1; j++) for (let i = a0; i <= a1; i++) { const k = j * nx + i; if (away({ x: (i + i0) * s, y: (j + j0) * s }, x) < r - 1e-6) f(k); }
   };
-  const far = Math.max(space.clear, space.cu.most) + Math.max(o.w, o.via?.d ?? 0) / 2;
+  const far = Math.max(space.clear, space.cu.most) + Math.max(o.w, ...kinds.map((v) => v.d)) / 2;
   const box = { x0: i0 * s, y0: j0 * s, x1: i1 * s, y1: j1 * s };
   for (const x of space.index.near(box, far)) {
     if (!space.has(x)) continue;
-    const need = space.need(x), R = need + o.w / 2, V = o.via ? need + o.via.d / 2 : 0;
+    const need = space.need(x), R = need + o.w / 2;
     const mine = space.mine(x);
-    if (viaHard && x.hole) each({ ...x, pts: [x.c], r: x.hole / 2, x0: x.c.x - x.hole / 2, x1: x.c.x + x.hole / 2, y0: x.c.y - x.hole / 2, y1: x.c.y + x.hole / 2 }, mm(b.rules.holes) + o.via!.h / 2, (k) => (viaHard[k] = 1));
+    for (const v of kinds) if (x.hole && holesMeet(x.mask, v.mask)) each({ ...x, pts: [x.c], r: x.hole / 2, x0: x.c.x - x.hole / 2, x1: x.c.x + x.hole / 2, y0: x.c.y - x.hole / 2, y1: x.c.y + x.hole / 2 }, mm(b.rules.holes) + v.h / 2, (k) => (v.hard[k] = 1));
     // No via in a pad of the own net: solder would run down its hole.
-    if (viaHard && mine && x.kind === 'pad') each(x, o.via!.d / 2, (k) => (viaHard[k] = 1));
+    if (mine && x.kind === 'pad') for (const v of kinds) if (x.mask & v.mask) each(x, v.d / 2, (k) => (v.hard[k] = 1));
     if (mine) continue;
     const price = soft && o.soft!(x);
     for (let l = 0; l < L; l++) if (x.mask & BIT[o.layers[l]]) each(x, R, price ? (k) => (soft![l * n + k] += price) : (k) => (hard[l * n + k] = 1));
-    if (viaHard) each(x, V, price ? (k) => (viaSoft![k] += price * 2) : (k) => (viaHard[k] = 1));
+    for (const v of kinds) if (x.mask & v.mask) each(x, need + v.d / 2, price ? (k) => (v.soft![k] += price * 2) : (k) => (v.hard[k] = 1));
   }
   const rim = (r: number, f: (k: number) => void) => {
     const e = space.edge + r - 1e-6;
@@ -161,7 +164,7 @@ export function search(space: Space, from: Stop[], to: Stop[], o: SearchOptions)
     for (const x of space.rim.sides) each(x, e, f);
   };
   rim(o.w / 2, (k) => { for (let l = 0; l < L; l++) hard[l * n + k] = 1; });
-  if (viaHard) rim(o.via!.d / 2, (k) => (viaHard[k] = 1));
+  for (const v of kinds) rim(v.d / 2, (k) => (v.hard[k] = 1));
 
   const goal = new Map<number, Stop>();
   let g = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
@@ -205,27 +208,34 @@ export function search(space: Space, from: Stop[], to: Stop[], o: SearchOptions)
       const nc = cost[u] + step + turn + (soft ? soft[v] * s : 0);
       if (nc < cost[v] - 1e-6) { cost[v] = nc; prev[v] = u; dir[v] = d; heap.push(nc + h(q), v); }
     }
-    if (viaHard && !viaHard[k]) for (let z = 0; z < L; z++) {
+    for (const via of kinds) if (!via.hard[k] && via.mask & BIT[o.layers[l]]) for (let z = 0; z < L; z++) {
       const v = z * n + k;
-      if (z === l || done[v] || hard[v]) continue;
-      const nc = cost[u] + o.via!.cost + (viaSoft ? viaSoft[k] * s : 0);
+      if (z === l || done[v] || hard[v] || !(via.mask & BIT[o.layers[z]])) continue;
+      const nc = cost[u] + via.cost + (via.soft ? via.soft[k] * s : 0);
       if (nc < cost[v] - 1e-6) { cost[v] = nc; prev[v] = u; dir[v] = -1; heap.push(nc + h(k), v); }
     }
   }
   if (hit < 0) return null;
 
   // Back along the path, one leg per layer.
-  const end = goal.get(hit)!, legs: Leg[] = [], vias: Pt[] = [];
+  const end = goal.get(hit)!, legs: Leg[] = [], vias: Pt[] = [], by: (typeof kinds)[0][] = [];
   let u = hit, pts: Pt[] = [end.p, at(u % n)];
   for (; prev[u] >= 0; u = prev[u]) {
     const p = prev[u], [lu, lp] = [Math.floor(u / n), Math.floor(p / n)];
-    if (lu !== lp) { legs.push({ layer: o.layers[lu], pts }); vias.push(at(u % n)); pts = [at(u % n)]; }
+    if (lu !== lp) { 
+      const k = u % n, fits = kinds.filter((v) => !v.hard[k] && v.mask & BIT[o.layers[lu]] && v.mask & BIT[o.layers[lp]]), worth = (v: (typeof kinds)[0]) => v.cost + (v.soft ? v.soft[k] * s : 0);
+      by.push(fits.reduce((a, v) => (worth(v) < worth(a) ? v : a)));
+      legs.push({ layer: o.layers[lu], pts });
+      vias.push(at(k));
+      pts = [at(k)];
+    }
     else pts.push(at(p % n));
   }
   pts.push(start.get(u)!.p);
   legs.push({ layer: o.layers[Math.floor(u / n)], pts });
   legs.reverse();
   vias.reverse();
+  by.reverse();
   legs.forEach((q) => q.pts.reverse());
   const raw = legs.map((q) => q.pts);
   const lay = (leg: Leg, pts: Pt[]) => {
@@ -241,13 +251,13 @@ export function search(space: Space, from: Stop[], to: Stop[], o: SearchOptions)
     let best = lay(legs[k], raw[k]).pts.length + lay(legs[k + 1], raw[k + 1]).pts.length;
     for (const x of xs) for (const y of ys) {
       const at = { x, y }, a = [...raw[k].slice(0, -1), at], b = [at, ...raw[k + 1].slice(1)];
-      if ((x === v.x && y === v.y) || (!o.soft && space.viaHits(at, o.via!.d, o.via!.h)?.length !== 0)) continue;
+      if ((x === v.x && y === v.y) || (!o.soft && space.viaHits(at, by[k].d, by[k].h, by[k].mask)?.length !== 0)) continue;
       const [m, n] = [lay(legs[k], a), lay(legs[k + 1], b)];
       if (m.pts.length + n.pts.length < best && [m, n].every((l) => l.pts.slice(1).every((e, i) => l.ok(l.pts[i], e)))) (best = m.pts.length + n.pts.length), (vias[k] = at), (raw[k] = a), (raw[k + 1] = b);
     }
   });
   legs.forEach((leg, k) => (leg.pts = lay(leg, raw[k]).pts));
-  return { legs: legs.filter((q) => q.pts.length > 1), vias: vias.map((p) => ({ x: snap(p.x), y: snap(p.y) })), end };
+  return { legs: legs.filter((q) => q.pts.length > 1), vias: vias.map((p, k) => ({ x: snap(p.x), y: snap(p.y), d: by[k].d, h: by[k].h, ...(by[k].from && by[k].to && { from: by[k].from, to: by[k].to }) })), end };
 }
 
 /** Smallest first. */

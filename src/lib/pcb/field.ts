@@ -7,9 +7,9 @@ import type { Result } from '../simulate';
 import { copperOf, covers, trackFlows, type Copper } from './copper';
 import { currents, padFlows } from './drop';
 import { at, dist, outline } from './geom';
-import { depths } from './length';
+import { depths, stackOf } from './stack';
 import { cover, gridOf, ringsOf, type Grid } from './raster';
-import { BIT, LAYERS, layersOf, mm, stackOf, toMm, type Layer } from './types';
+import { BIT, LAYERS, isInner, layersOf, mm, toMm, type Layer } from './types';
 
 /** `x`, `y`: along the board (y down), `z`: out of its top; µT or V/m, for each cell of the grid. */
 export type Field = { grid: Grid; x: Float32Array; y: Float32Array; z: Float32Array; max: number };
@@ -90,7 +90,7 @@ export function piecesOf(c: Circuit, r: Result, o: { fast: boolean; below: boole
 }
 /** The height of the plane over the top copper (mm; negative: under the board). */
 const level = (c: Circuit, v: View) => (v.below ? -(bottom(c) + v.height) : v.height);
-const bottom = (c: Circuit) => { const s = stackOf(c.pcb!); return depths(c.pcb!).B || 2 * s.pre + s.core; };
+const bottom = (c: Circuit) => depths(c.pcb!).B!;
 /** The plane that is looked at: its cells and its height over the top copper (mm). */
 export const planeOf = (c: Circuit, v: View) => ({ grid: cells(c), z: level(c, v) });
 
@@ -111,9 +111,9 @@ const spaces = new WeakMap<Copper, Space3>();
 function space(c: Circuit, cu: Copper): Space3 {
   const known = spaces.get(cu);
   if (known) return known;
-  const b = c.pcb!, grid = cells(c), s = toMm(grid.s), nx = grid.nx + 2 * RIM, ny = grid.ny + 2 * RIM, deep = depths(b), T = bottom(c), er = stackOf(b).er, copper = layersOf(b);
+  const b = c.pcb!, grid = cells(c), s = toMm(grid.s), nx = grid.nx + 2 * RIM, ny = grid.ny + 2 * RIM, deep = depths(b), T = bottom(c), copper = layersOf(b);
   const at0: [number, Layer | null][] = [...AIR].reverse().map((z): [number, null] => [z, null]);
-  const inside: [number, Layer | null][] = [[0, copper.includes('F') ? 'F' : null], ...copper.filter((l) => l === '1' || l === '2').map((l): [number, Layer] => [-(deep[l] ?? T / 2), l]), [-T, 'B']];
+  const inside: [number, Layer | null][] = [[0, copper.includes('F') ? 'F' : null], ...copper.filter(isInner).map((l): [number, Layer] => [-(deep[l] ?? T / 2), l]), [-T, 'B']];
   for (const [k, l] of inside.entries()) {
     // The middle of the board between two layers far apart.
     if (k && inside[k - 1][0] - l[0] > 0.8) at0.push([(inside[k - 1][0] + l[0]) / 2, null]);
@@ -136,10 +136,11 @@ function space(c: Circuit, cu: Copper): Space3 {
     }
   });
   const all = held.length, gx = new Float32Array(all), gy = new Float32Array(all), gz = new Float32Array(all), inv = new Float32Array(all);
-  const rough = (h: number) => h < 0 && h > -T; // In the board, and not in the air.
+  // The permittivity at a height: that of the insulation there, 1 in the air.
+  const { gaps } = stackOf(b), er = (h: number) => { let top = 0; for (const g of gaps) { if (h < top && h > top - g.h) return g.er; top -= g.h; } return 1; };
   for (let k = 0; k < z.length; k++) {
     // Along a level: half of what lies over it and half of what lies under.
-    const up = k ? z[k - 1] - z[k] : 0, down = k + 1 < z.length ? z[k] - z[k + 1] : 0, over = rough(z[k] + up / 2) ? er : 1, under = rough(z[k] - down / 2) ? er : 1;
+    const up = k ? z[k - 1] - z[k] : 0, down = k + 1 < z.length ? z[k] - z[k + 1] : 0, over = er(z[k] + up / 2), under = er(z[k] - down / 2);
     const onBoard = (i: number, j: number) => i >= RIM && j >= RIM && i < nx - RIM && j < ny - RIM;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const p = k * size + j * nx + i, d = onBoard(i, j), g = (up * (d ? over : 1) + down * (d ? under : 1)) / 2;

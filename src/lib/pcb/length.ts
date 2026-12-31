@@ -6,13 +6,8 @@ import { dist } from './geom';
 import { pairsOf } from './pair';
 import type { Line, Plan } from './router';
 import { Space } from './search';
-import { BIT, classOf, mm, snap, stackOf, toMm, type Pcb } from './types';
-
-/** Depth of each copper layer from the top (mm). */
-export function depths(b: Pcb): Partial<Record<string, number>> {
-  const s = stackOf(b);
-  return b.layers === 4 ? { F: 0, '1': s.pre, '2': s.pre + s.core, B: 2 * s.pre + s.core } : { F: 0, B: s.core };
-}
+import { depths } from './stack';
+import { BIT, classOf, mm, snap, toMm, type Pcb } from './types';
 
 export type NetLength = { id: string; name: string; mm: number; vias: number; tracks: number };
 const kept = new WeakMap<Pcb, NetLength[]>();

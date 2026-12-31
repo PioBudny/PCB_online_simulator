@@ -246,3 +246,15 @@ test('a placed wire end drags to another pad; dropped off the pads it goes back;
   await page.keyboard.press('Control+z');
   await expect.poll(place).toEqual(['10', '4']);
 });
+
+test('a new empty board while current flows in the old one: no errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  await menu(page, 'Circuits', 'LED with resistor');
+  await expect(page.locator('.flow').first()).toBeAttached();
+  await menu(page, 'File', 'New (empty)');
+  await expect(page.locator('[data-part]')).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+});

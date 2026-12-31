@@ -9,7 +9,8 @@ import { addParts, validatePart } from '../partfile';
 import type { LandSpec, PartFile } from '../partfile/format';
 import { drc } from '../pcb/drc';
 import { inside } from '../pcb/geom';
-import { emptyPcb, mm, RULES, snap, toMm, type BoardText, type Cut, type Layer, type NetClass, type PadEdit, type Pcb, type Rules, type Stack } from '../pcb/types';
+import { cleanSpan } from '../pcb/stack';
+import { emptyPcb, LAYERS, mm, RULES, snap, toMm, type BoardText, type Cut, type Layer, type NetClass, type PadEdit, type Pcb, type Rules, type Stack } from '../pcb/types';
 import { match } from './match';
 
 export type RawPad = { num: string; /** what its pin does ("K", "B"), when the file says */ role?: string; net: string; x: number; y: number; w: number; h: number; /** degrees, counterclockwise on the screen */ rot: number; shape: 'round' | 'rect' | 'oval'; drill?: number; /** which outside a pad without a hole is on */ back: boolean; join?: 'solid' };
@@ -23,7 +24,7 @@ export type RawBoard = {
   layers: string[];
   parts: RawPart[];
   tracks: { layer: string; w: number; a: Pt; b: Pt }[];
-  vias: { x: number; y: number; d: number; h: number; net: string }[];
+  vias: { x: number; y: number; d: number; h: number; net: string; /** the first and last layer of a blind or buried one */ span?: [string, string] }[];
   zones: { layer: string; pts: Pt[]; net: string; top: number }[];
   /** Lines of the board's edge (outline and openings), in any order. */
   edge: Pt[][];
@@ -188,13 +189,13 @@ export function build(raw: RawBoard): Made {
   if (toMm(200) < Math.max(size.w, size.h)) throw new Error(tr('The board is larger than 508 mm: the simulator takes no boards of that size.'));
   const at = (p: Pt): Pt => ({ x: snap(mm(p.x - o.x)), y: snap(mm(p.y - o.y)) });
 
-  // Copper layers: up to four. Of more inner ones, the two with the most copper.
+  // Copper layers: up to eight. Of more inner ones, the six with the most copper.
   const count = (l: string) => raw.tracks.filter((t) => t.layer === l).length + raw.zones.filter((z) => z.layer === l).length * 50;
-  const names = raw.layers.length ? raw.layers : ['F', 'B'], inner = names.slice(1, -1), keep = inner.length > 2 ? [...inner].sort((a, b) => count(b) - count(a)).slice(0, 2) : inner;
+  const names = raw.layers.length ? raw.layers : ['F', 'B'], inner = names.slice(1, -1), keep = inner.length > 6 ? [...inner].sort((a, b) => count(b) - count(a)).slice(0, 6) : inner;
   const kept = inner.filter((l) => keep.includes(l)), layerOf = new Map<string, Layer>([[names[0], 'F'], [names[names.length - 1], 'B']]);
-  kept.forEach((l, k) => layerOf.set(l, k ? '2' : '1'));
-  if (inner.length > 2) notes.push(tr`The board has ${names.length} copper layers, the simulator up to 4: ${inner.filter((l) => !keep.includes(l)).join(', ')} left out, so some connections are missing.`);
-  const b: Pcb = { ...emptyPcb(Math.max(2, snap(mm(size.w))), Math.max(2, snap(mm(size.h))), inner.length ? 4 : 2) };
+  kept.forEach((l, k) => layerOf.set(l, LAYERS[k + 1]));
+  if (inner.length > 6) notes.push(tr`The board has ${names.length} copper layers, the simulator up to 8: ${inner.filter((l) => !keep.includes(l)).join(', ')} left out, so some connections are missing.`);
+  const b: Pcb = { ...emptyPcb(Math.max(2, snap(mm(size.w))), Math.max(2, snap(mm(size.h))), inner.length > 4 ? 8 : inner.length > 2 ? 6 : inner.length ? 4 : 2) };
 
   // A plain rectangle needs no corners of its own.
   const slim = thin(ring, MOST.corners);
@@ -257,7 +258,12 @@ export function build(raw: RawBoard): Made {
   // Copper.
   const list = raw.tracks.filter((t) => layerOf.has(t.layer) && (t.a.x !== t.b.x || t.a.y !== t.b.y));
   b.tracks = list.slice(0, MOST.tracks).map((t, k) => ({ id: `t${k + 1}`, layer: layerOf.get(t.layer)!, w: snap(mm(Math.max(0.03, Math.min(20, t.w)))), a: at(t.a), b: at(t.b) }));
-  b.vias = raw.vias.slice(0, MOST.vias).map((v, k) => ({ id: `v${k + 1}`, ...at(v), d: snap(mm(v.d)), h: snap(mm(Math.min(v.h, v.d * 0.9))), ...(net(v.net) && { net: net(v.net)!.id }) }));
+  // A blind via that ends on a layer left out ends on the next one inside its span.
+  const spanOf = (v: RawBoard['vias'][0]) => {
+    const l = v.span && names.slice(names.indexOf(v.span[0]), names.indexOf(v.span[1]) + 1).filter((x) => layerOf.has(x));
+    return l && l.length > 1 ? cleanSpan(b, { from: layerOf.get(l[0]), to: layerOf.get(l[l.length - 1]) }) : {};
+  };
+  b.vias = raw.vias.slice(0, MOST.vias).map((v, k) => ({ id: `v${k + 1}`, ...at(v), ...spanOf(v), d: snap(mm(v.d)), h: snap(mm(Math.min(v.h, v.d * 0.9))), ...(net(v.net) && { net: net(v.net)!.id }) }));
   const areas = raw.zones.filter((z) => layerOf.has(z.layer) && z.pts.length > 2 && areaOf(z.pts) > 0.01);
   const tops = [...new Set(areas.map((z) => z.top))].sort((p, q) => p - q);
   b.zones = areas.slice(0, MOST.zones).map((z, k) => ({ id: `z${k + 1}`, layer: layerOf.get(z.layer)!, pts: thin(z.pts, 400).map(at), net: net(z.net)?.id ?? '', ...(tops.length > 1 && tops.indexOf(z.top) && { top: tops.indexOf(z.top) }) }));
@@ -288,7 +294,7 @@ export function build(raw: RawBoard): Made {
     b.classes = own;
     raw.classes.filter((c) => c !== first).slice(0, 20).forEach((c, k) => c.nets.forEach((n) => { const q = nets.get(n); if (q) q.cls = `k${k + 1}`; }));
   }
-  if (raw.stack) b.stack = raw.stack;
+  if (raw.stack && raw.stack.cu.length === b.layers) b.stack = raw.stack;
   // A net of one pad joins nothing.
   const used = new Set([...b.zones.map((z) => z.net), ...b.vias.map((v) => v.net)]);
   b.nets = [...nets.values()].filter((n) => n.pins.length > 1 || used.has(n.id)).slice(0, 2000);

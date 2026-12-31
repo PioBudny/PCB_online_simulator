@@ -28,6 +28,7 @@
   import FabDialog from './components/FabDialog.svelte';
   import SyncDialog from './components/SyncDialog.svelte';
   import ImpedanceDialog from './components/ImpedanceDialog.svelte';
+  import StackDialog from './components/StackDialog.svelte';
   import HistoryDialog from './components/HistoryDialog.svelte';
   import { open as openVersion } from './lib/versions';
   import { MAX_PANES, MAX_TRACES, defaultSpan, exists, newPane } from './lib/scopes';
@@ -77,10 +78,14 @@
   let fabOpen = $state(false);
   let syncOpen = $state(false);
   let ohmsOpen = $state(false);
+  let stackOpen = $state(false);
+  let stackTab = $state<'stack' | 'vias'>('stack');
   let historyOpen = $state(false);
   /** The view on the stage (2D, 3D board or schematic); the schematic view also has its own keys and actions. */
   let board = $state<{ resetView(): void; cancel(): boolean | void; gridAt(x: number, y: number): Pt | null; spot?(type: string, at?: Pt | null): Place | undefined; key?(e: KeyboardEvent): boolean; focus?(id: string, at?: Pt): void; rotate?(): void; remove?(): void; exportPicture?(): Picture; exportPng?(): string | undefined }>();
   const onedit = (id: string, x: number, y: number) => {
+    // The layer stack has a large window of its own.
+    if (id === 'stack' || id === 'vias') return (stackTab = id), (stackOpen = true), (editing = null), undefined;
     // A part whose window is pinned already: that one comes to the front (it may be a tab behind another).
     if (pinned.some((w) => w.id === id && w.sch === schematic)) return (raise(`part:${id}`), (editing = null));
     editing = { id, x, y };
@@ -398,6 +403,7 @@
         { label: tr('Track lengths…'), action: () => onBoard(() => onedit('lengths', innerWidth / 2 - 120, 90)) },
         { label: tr('Interference (EMC)…'), action: () => onBoard(() => ((settings.showEmc = true), onedit('emc', innerWidth / 2 - 120, 90))) },
         { label: tr('Constraints and DRC…'), action: () => onBoard(() => onedit('rules', innerWidth / 2 - 180, 90)) },
+        { label: tr('Layer stack and vias…'), action: () => ((stackTab = 'stack'), (stackOpen = true)) },
         { label: tr('Track impedance…'), action: () => (ohmsOpen = true) },
         { label: tr('Size, layers and design rules…'), action: () => onBoard(() => onedit('board', innerWidth / 2 - 120, 90)) },
       ],
@@ -553,7 +559,8 @@
 <BomDialog bind:open={bomOpen} circuit={() => plain} name={files.name} tell={files.tell} />
 <HistoryDialog bind:open={historyOpen} circuit={copy} restore={(v) => files.load(openVersion(v), v.name)} />
 <FabDialog bind:open={fabOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => ((settings.view = '2d'), (settings.showRules = true))} />
-<ImpedanceDialog bind:open={ohmsOpen} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} />
+<ImpedanceDialog bind:open={ohmsOpen} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} onstack={() => ((stackTab = 'stack'), (stackOpen = true))} />
+<StackDialog bind:open={stackOpen} bind:tab={stackTab} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} chosen={tool.viaType} onuse={(id) => ((tool.viaType = id), tool.tool !== 'route' && tool.pick('via'), (stackOpen = false))} onohms={() => (ohmsOpen = true)} />
 <SyncDialog bind:open={syncOpen} doc={() => $state.snapshot(doc) as Doc}
   show={(part, where) => (where === 'sch' ? (settings.view = 'sch') : (settings.view = settings.layer), tick().then(() => (selected = part)))}
   put={(c, route, text) => onBoard(() => (snapshot(), (doc.pcb = c), route ? tool.autorun() : files.tell(text)))} />

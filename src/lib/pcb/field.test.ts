@@ -3,7 +3,8 @@ import type { Circuit } from '../circuit';
 import { emptyResult } from '../simulate';
 import { copperOf } from './copper';
 import { electric, fieldLines, magneticOf, type Field, type Piece } from './field';
-import { emptyPcb, mm, stackOf, type Pcb } from './types';
+import { stackOf } from './stack';
+import { emptyPcb, mm, type Pcb } from './types';
 
 const grid = { s: mm(1), nx: 41, ny: 31 }, mid = 15 * 41 + 20, at = { x: mm(20.5), y: mm(15.5) };
 const size = (f: Field, k: number) => Math.hypot(f.x[k], f.y[k], f.z[k]);
@@ -71,5 +72,5 @@ test('copper at 0 V on the near side keeps the field of the far side away', () =
   r.v[cu.node.get('J2.2')!] = 10;
   const top = electric(c, r, { height: 1, below: false }), k = Math.floor(2 / top.grid.s) * top.grid.nx + Math.floor(14 / top.grid.s);
   // Between the areas it would be 10 V over the thickness of the board.
-  expect(size(top, k)).toBeLessThan((10 / stackOf(c.pcb!).pre / 1e-3) * 0.08);
+  expect(size(top, k)).toBeLessThan((10 / stackOf(c.pcb!).gaps[0].h / 1e-3) * 0.08);
 });

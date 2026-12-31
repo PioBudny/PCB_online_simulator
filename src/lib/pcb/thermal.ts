@@ -9,11 +9,12 @@ import { edgeOf } from './edge';
 import { footprintOf, offBoard } from './footprints';
 import { outline } from './geom';
 import { cover, gridOf, Network, ringsOf, type Grid } from './raster';
-import { BIT, layersOf, stackOf, toMm } from './types';
+import { copperThick, materialOf, stackOf } from './stack';
+import { BIT, layersOf, toMm } from './types';
 
-/** Heat conductivity along the board of glass fibre and of copper (W per m and K); still air with radiation takes this much
+/** Heat conductivity of copper (W per m and K; that of the insulation is in stack.ts); still air with radiation takes this much
  *  from each m² of surface and K. */
-const FR4 = 0.8, COPPER = 390, AIR = 10;
+const COPPER = 390, AIR = 10;
 /** From a part into the board: through a soldered mm² of a pad, through a wire leg in its hole (W/K). */
 const PAD = 0.015, LEG = 0.012;
 
@@ -46,7 +47,7 @@ function build(c: Circuit): Model {
   if (edge.plain) on.fill(1);
   else { cover(grid, [edge.ring], (k) => (on[k] = 1)); for (const r of cut) cover(grid, [r], (k) => (on[k] = 0)); }
   for (const l of layersOf(b)) {
-    const thick = (l === '1' || l === '2' ? stack.inner : stack.cu) / 1000;
+    const thick = copperThick(b, l) / 1000;
     // Finer than the cells: a cell half covered conducts half.
     const f: Grid = { s: s / 3, nx: nx * 3, ny: ny * 3 }, fine = new Uint8Array(f.nx * f.ny);
     for (const x of cu.items) if (x.mask & BIT[l]) cover(f, [outline(x, 0, 12)], (k) => (fine[k] = 1));
@@ -57,8 +58,8 @@ function build(c: Circuit): Model {
   let n = 0;
   for (let k = 0; k < N; k++) if (on[k]) cells[k] = n++;
   const board = c.parts.filter((p) => !offBoard(p.type)), parts = new Map(board.map((p, k) => [p.id, n + k]));
-  const net = new Network(n + board.length), total = (stack.core + (b.layers === 4 ? 2 * stack.pre : 0)) / 1000;
-  const g = (k: number) => FR4 * total + COPPER * metal[k];
+  const net = new Network(n + board.length), along = stack.gaps.reduce((a, q) => a + (materialOf(q).k * q.h) / 1000, 0);
+  const g = (k: number) => along + COPPER * metal[k];
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i;
     if (cells[k] < 0) continue;

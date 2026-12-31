@@ -7,7 +7,7 @@ import { dist, same, straighten } from './geom';
 import { family } from './ratsnest';
 import type { Line, Plan } from './router';
 import { Space, search } from './search';
-import { BIT, classOf, mm, snap, type Layer, type Net, type Pcb } from './types';
+import { ALL, BIT, classOf, mm, snap, type Layer, type Net, type Pcb } from './types';
 
 export type Pair = { p: Net; n: Net; name: string };
 const ENDS = [['+', '-'], ['+', '−'], ['P', 'N'], ['P', 'M'], ['H', 'L']];
@@ -120,7 +120,7 @@ function check(c: Circuit, cu: Copper, st: PairState, d: { p: Line[]; n: Line[];
   for (const k of [0, 1] as const) {
     const own = new Set(refs.flatMap((r) => (r[k] && cu.node.get(r[k]) ? [...family(cu, cu.node.get(r[k])!)] : []))), s = new Space(c, own), [mine, other] = k ? [d.n, d.p] : [d.p, d.n];
     for (const l of other) s.add({ pts: [l.a, l.b], r: l.w / 2 }, BIT[l.layer], '+other');
-    for (const v of d.vias) s.add({ pts: [v[1 - k]], r: z.via.d / 2 }, 15, '+other', z.via.h);
+    for (const v of d.vias) s.add({ pts: [v[1 - k]], r: z.via.d / 2 }, ALL, '+other', z.via.h);
     s.clear = Math.min(s.clear, 2 * z.o - z.w + 1e-4);
     for (const l of mine) { const x = { pts: [l.a, l.b], r: l.w / 2 }; on &&= s.onBoard(x); s.hits(x, BIT[l.layer]).forEach((h) => hits.add(h)); }
     for (const v of d.vias) { const h = s.viaHits(v[k], z.via.d, z.via.h); if (!h) on = false; else h.forEach((x) => hits.add(x)); }
@@ -148,7 +148,7 @@ export function pairPlan(c: Circuit, st: PairState, to: Pt, target: PairEnd | nu
       const from = last ? last.pts.at(-1)! : plus(mid(st.start), across(st.start, side), leadOf(st.start, z) + more);
       const goal = target ? plus(mid(target), across(target, side), -leadOf(target, z) - more) : to;
       const f = search(space, [{ p: from, mask: BIT[st.layer] }], [{ p: goal, mask: target ? target.mask : BIT[st.layer] }], {
-        w: W, layers: target ? layers : [st.layer], margin: target ? 12 : 6, ...(target && layers.length > 1 && { via: { d: 2 * z.vo + z.via.d, h: z.via.h, cost: 14 } }),
+        w: W, layers: target ? layers : [st.layer], margin: target ? 12 : 6, ...(target && layers.length > 1 && { vias: [{ d: 2 * z.vo + z.via.d, h: z.via.h, cost: 14, mask: ALL }] }),
       });
       if (!f) continue;
       const legs = joined(st.legs, f.legs.map((l, k) => ({ layer: l.layer, pts: [...(k ? [] : [from]), ...l.pts, ...(k === f.legs.length - 1 ? [goal] : [])] })));

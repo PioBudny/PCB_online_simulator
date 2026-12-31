@@ -4,19 +4,16 @@
   import { tr } from '../lib/i18n';
   import Dialog from './Dialog.svelte';
   import { cutOf, impedance, widthFor } from '../lib/pcb/impedance';
-  import { LAYER_NAMES, classesOf, layersOf, stackOf, type Layer, type NetClass, type Pcb, type Stack } from '../lib/pcb/types';
+  import { layerName } from '../lib/pcb/layers';
+  import { classesOf, layersOf, type Layer, type NetClass, type Pcb } from '../lib/pcb/types';
 
-  let { open = $bindable(), pcb, change }: { open: boolean; pcb: Pcb; change: (f: (b: Pcb) => void) => void } = $props();
+  let { open = $bindable(), pcb, change, onstack }: { open: boolean; pcb: Pcb; onstack: () => void; change: (f: (b: Pcb) => void) => void } = $props();
   let kind = $state<'single' | 'pair'>('single'), chosen = $state<Layer>('F'), w = $state(0.35), gap = $state(0.2), ground = $state(false), side = $state(0.3), mask = $state(true), want = $state(50), cls = $state('');
   const layer = $derived(layersOf(pcb).includes(chosen) ? chosen : layersOf(pcb)[0]);
-  const stack = $derived(stackOf(pcb));
   const cut = $derived(cutOf(pcb, layer, { w, mask, ...(kind === 'pair' ? { gap } : {}), ...(ground ? { side } : {}) }));
   const q = $derived(open ? impedance(cut) : null);
   let found = $state<number | null | undefined>();
   $effect(() => { void cut; void want; found = undefined; });
-  const STACK: [keyof Stack, string, number, number][] = $derived([
-    ['cu', 'Outer copper', 0.005, 0.3], ...(pcb.layers === 4 ? [['inner', 'Inner copper', 0.005, 0.3], ['pre', 'Under the outer layers', 0.03, 4], ['core', 'In the middle', 0.03, 4]] as [keyof Stack, string, number, number][] : [['core', 'Board', 0.03, 4]] as [keyof Stack, string, number, number][]), ['er', 'Permittivity', 1, 15],
-  ]);
   const num = (e: Event, lo: number, hi: number, set: (v: number) => void, old: number) => {
     const el = e.currentTarget as HTMLInputElement, v = parseFloat(el.value.replace(',', '.'));
     if (v >= lo && v <= hi) set(v); else el.value = String(old);
@@ -57,7 +54,7 @@
   </svg>
   <div class="grid">
     <label>{tr('Tracks')} <select bind:value={kind} data-z-kind onchange={() => (want = kind === 'pair' ? 100 : 50)}><option value="single">{tr('One track')}</option><option value="pair">{tr('Differential pair')}</option></select></label>
-    <label>{tr('Layer')} <select value={layer} data-z-layer onchange={(e) => (chosen = e.currentTarget.value as Layer)}>{#each layersOf(pcb) as l}<option value={l}>{tr(LAYER_NAMES[l])}</option>{/each}</select></label>
+    <label>{tr('Layer')} <select value={layer} data-z-layer onchange={(e) => (chosen = e.currentTarget.value as Layer)}>{#each layersOf(pcb) as l}<option value={l}>{layerName(pcb, l)}</option>{/each}</select></label>
     <label>{tr('Width')} <span><input type="text" inputmode="decimal" value={r3(w)} data-z-width onchange={(e) => num(e, 0.05, 20, (v) => (w = v), r3(w))} /> mm</span></label>
     {#if kind === 'pair'}<label>{tr('Gap')} <span><input type="text" inputmode="decimal" value={gap} data-z-gap onchange={(e) => num(e, 0.05, 10, (v) => (gap = v), gap)} /> mm</span></label>{/if}
     <label class="check"><input type="checkbox" bind:checked={ground} /> {tr('Ground copper beside it')}</label>
@@ -79,15 +76,7 @@
     {#if kind === 'single'}<label>{tr('Class')} <select bind:value={cls} data-z-class>{#each classesOf(pcb) as c (c.id)}<option value={c.id}>{className(c)}</option>{/each}</select></label>{/if}
     <button class="primary" data-z-use onclick={use}>{kind === 'pair' ? tr`Lay pairs ${r3(w)} mm wide, ${gap} mm apart` : tr`New tracks of the class ${r3(w)} mm wide`}</button>
   </div>
-  <details>
-    <summary>{tr('What the board is built of')}</summary>
-    <div class="grid">
-      {#each STACK as [k, name, lo, hi] (k)}
-        <label>{tr(name)} <span><input type="text" inputmode="decimal" value={stack[k]} data-stack={k} onchange={(e) => num(e, lo, hi, (v) => change((b) => (b.stack = { ...stackOf(b), [k]: v })), stack[k])} /> {k === 'er' ? '' : 'mm'}</span></label>
-      {/each}
-    </div>
-    {#if pcb.stack}<button onclick={() => change((b) => delete b.stack)}>{tr('As usual again')}</button>{/if}
-  </details>
+  <button data-z-stack onclick={() => { open = false; onstack(); }}>{tr('What the board is built of…')}</button>
 </Dialog>
 
 <style>
@@ -106,7 +95,5 @@
   .result span { color: var(--muted); font-size: 0.82rem; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; margin: 0.4rem 0; font-size: 0.86rem; }
   .warn { color: var(--warn); }
-  details { margin-top: 0.6rem; font-size: 0.86rem; }
-  summary { cursor: pointer; margin-bottom: 0.3rem; }
   .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 </style>

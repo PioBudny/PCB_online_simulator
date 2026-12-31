@@ -3,20 +3,33 @@
 // the rules are in millimetres, as in the data sheets of board makers.
 import type { Pt } from '../circuit';
 
-/** Copper layers from the top: front, the two inner ones of a 4-layer board, back. */
-export type Layer = 'F' | '1' | '2' | 'B';
-export const LAYERS: Layer[] = ['F', '1', '2', 'B'];
+/** Copper layers from the top: front, the inner ones, back. */
+export type Layer = 'F' | '1' | '2' | '3' | '4' | '5' | '6' | 'B';
+export const LAYERS: Layer[] = ['F', '1', '2', '3', '4', '5', '6', 'B'];
 /** A layer as a bit, for sets of layers (a plated hole is on all of them). */
-export const BIT: Record<Layer, number> = { F: 1, '1': 2, '2': 4, B: 8 };
-export const ALL = 15;
+export const BIT: Record<Layer, number> = { F: 1, '1': 2, '2': 4, '3': 8, '4': 16, '5': 32, '6': 64, B: 128 };
+export const ALL = 255;
 /** The colors KiCad draws the copper layers in. */
-export const LAYER_COLORS: Record<Layer, string> = { F: '#c83434', '1': '#7fc87f', '2': '#ce7d2c', B: '#4d7fc4' };
-export const LAYER_NAMES: Record<Layer, string> = { F: 'Top copper', '1': 'Inner copper 1', '2': 'Inner copper 2', B: 'Bottom copper' };
+export const LAYER_COLORS: Record<Layer, string> = { F: '#c83434', '1': '#7fc87f', '2': '#ce7d2c', '3': '#4fcbcb', '4': '#db628b', '5': '#a7a5c6', '6': '#28ccd9', B: '#4d7fc4' };
+export const LAYER_NAMES: Record<Layer, string> = { F: 'Top copper', '1': 'Inner copper 1', '2': 'Inner copper 2', '3': 'Inner copper 3', '4': 'Inner copper 4', '5': 'Inner copper 5', '6': 'Inner copper 6', B: 'Bottom copper' };
+export const isInner = (l: Layer) => l !== 'F' && l !== 'B';
 
 export type Track = { id: string; layer: Layer; w: number; a: Pt; b: Pt };
 /** `d` = outer diameter, `h` = hole. */
 /** `net`: set for a via that joins copper areas and touches nothing else (stitching, guard tracks), so that they fill up to it. */
-export type Via = Pt & { id: string; d: number; h: number; net?: string };
+/** `from`, `to`: the layers a blind or buried via joins; without them it goes through the whole board. */
+export type Via = Pt & { id: string; d: number; h: number; net?: string } & Span;
+export type Span = { from?: Layer; to?: Layer };
+/** The layers (bits) from one to another; all of them for a through via. */
+export function spanMask(v: Span): number {
+  if (!v.from || !v.to) return ALL;
+  const [i, j] = [LAYERS.indexOf(v.from), LAYERS.indexOf(v.to)].sort((a, b) => a - b);
+  let m = 0;
+  for (let k = i; k <= j; k++) m |= BIT[LAYERS[k]];
+  return m;
+}
+/** A via with a name, to be chosen again: diameter and hole (mm), what it joins; `auto`: the autorouter may use it. */
+export type ViaType = { id: string; name: string; d: number; h: number; auto?: boolean } & Span;
 /** A copper area ("pour"): fills its outline on one layer, keeping clear of every other net. */
 export type Zone = { id: string; layer: Layer; pts: Pt[]; net: string; top?: number };
 /** Pins that should be connected (from a "connect" line, the schematic or a loaded example); `cls`: its class (see
@@ -32,14 +45,14 @@ export type NetClass = {
 /** The distance nets of two classes keep from each other (mm), when it is more than either asks for by itself. */
 export type Between = { a: string; b: string; clear: number };
 /** What the design rule check looks for (drc.ts). */
-export type Rule = 'short' | 'clearance' | 'width' | 'ring' | 'drill' | 'holes' | 'edge' | 'missing' | 'overlap' | 'outside' | 'dangling' | 'silk' | 'angle' | 'length' | 'vias' | 'skew';
+export type Rule = 'short' | 'clearance' | 'width' | 'ring' | 'drill' | 'holes' | 'edge' | 'missing' | 'overlap' | 'outside' | 'dangling' | 'silk' | 'angle' | 'length' | 'vias' | 'skew' | 'deep';
 export type Weight = 'error' | 'warning' | 'off';
 /** Every check: how much it counts, and its name in the window of the rules. */
 export const CHECKS: Record<Rule, [Weight, string]> = {
   short: ['error', 'Shorts between nets'], clearance: ['error', 'Copper too near'], width: ['error', 'Tracks too thin'], ring: ['error', 'Copper round holes'],
   drill: ['error', 'Holes too small'], holes: ['error', 'Holes too near'], edge: ['warning', 'Copper at the edge'], missing: ['warning', 'Connections not laid'],
   overlap: ['warning', 'Parts too near'], outside: ['error', 'Pads off the board'], dangling: ['warning', 'Loose ends'], silk: ['warning', 'Print on pads'],
-  angle: ['off', 'Sharp bends of tracks'], length: ['error', 'Nets too long'], vias: ['warning', 'Too many vias'], skew: ['error', 'Pairs of uneven length'],
+  angle: ['off', 'Sharp bends of tracks'], length: ['error', 'Nets too long'], vias: ['warning', 'Too many vias'], skew: ['error', 'Pairs of uneven length'], deep: ['warning', 'Holes too deep'],
 };
 export const RULE_LIST = Object.keys(CHECKS) as Rule[];
 /** An opening in the board: a round hole (one point), a slot (two) or a cut-out (three and more). `r`: radius of the hole
@@ -49,9 +62,11 @@ export type Cut = { id: string; pts: Pt[]; r: number };
 export type TextLayer = 'FS' | 'BS' | Layer;
 /** `size`: height of its capitals, `w`: thickness of its lines (mm); `rot` in degrees, clockwise. */
 export type BoardText = Pt & { id: string; text: string; size: number; w: number; rot: number; layer: TextLayer };
-/** What the board is built of (mm): copper outside and inside, the insulation under the outer layers, the middle of a
- *  4-layer board, and the insulation's permittivity. */
-export type Stack = { cu: number; inner: number; pre: number; core: number; er: number };
+/** A sheet of insulation: thickness (mm), permittivity, material (stack.ts), hard core or prepreg that glues. */
+export type Sheet = { h: number; er: number; mat: string; kind: 'core' | 'prepreg' };
+/** What the board is built of, from the top: thickness of each copper layer (mm), the insulation between them (under the
+ *  only copper of a one-sided board), color of the solder mask, finish of the pads. */
+export type Stack = { cu: number[]; gaps: Sheet[]; mask?: string; finish?: string };
 /** A pad changed by hand (in the part's own directions, pitches): its shape, size, place and hole; `join`: how a copper
  *  area meets it; `turn`: degrees clockwise (parts of imported boards that lie askew). */
 export type PadEdit = { x?: number; y?: number; w?: number; h?: number; shape?: 'round' | 'rect' | 'oval'; drill?: number; join?: 'solid' | 'none'; turn?: number };
@@ -69,8 +84,10 @@ export type Rules = {
 };
 /** `w` × `h`: the box the board fills. `shape`: its corners when it is no plain rectangle, `round`: radius of its corners. */
 export type Pcb = {
-  w: number; h: number; layers: 1 | 2 | 4; tracks: Track[]; vias: Via[]; zones: Zone[]; nets: Net[]; rules: Rules;
+  w: number; h: number; layers: 1 | 2 | 4 | 6 | 8; tracks: Track[]; vias: Via[]; zones: Zone[]; nets: Net[]; rules: Rules;
   shape?: Pt[]; round?: number; cuts?: Cut[]; texts?: BoardText[]; classes?: NetClass[]; stack?: Stack;
+  /** Names given to copper layers; ready kinds of vias. */
+  names?: Partial<Record<Layer, string>>; viaTypes?: ViaType[];
   /** Differential pairs: width of the two tracks and the gap between them (mm). */
   pair?: { w: number; gap: number };
   /** Constraints between classes; how much each check counts where it is not the usual; findings accepted as they are. */
@@ -97,7 +114,7 @@ export const PRESETS: { id: string; name: string; rules: Rules }[] = [
 /** A new board: 80 × 60 mm on the 2.54 mm grid. */
 export const emptyPcb = (w = 32, h = 24, layers: Pcb['layers'] = 2): Pcb => ({ w, h, layers, tracks: [], vias: [], zones: [], nets: [], rules: { ...RULES } });
 /** The copper layers a board has, from the top. A one-sided board has its copper at the bottom. */
-export const layersOf = (b: { layers: number }): Layer[] => (b.layers === 1 ? ['B'] : b.layers === 2 ? ['F', 'B'] : LAYERS);
+export const layersOf = (b: { layers: number }): Layer[] => (b.layers === 1 ? ['B'] : [...LAYERS.slice(0, b.layers - 1), 'B']);
 export const maskOf = (b: { layers: number }) => layersOf(b).reduce((m, l) => m | BIT[l], 0);
 
 /** The next free id with a prefix: t1, t2… */
@@ -125,7 +142,5 @@ export function classesOf(b: Pcb): NetClass[] {
 }
 export const classOf = (b: Pcb, net?: Net): NetClass => { const l = classesOf(b); return (net?.cls && l.find((c) => c.id === net.cls)) || l[0]; };
 
-/** Usual boards 1.6 mm thick: two layers, and the common 4-layer build of JLCPCB (JLC04161H-7628). */
-export const stackOf = (b: Pcb): Stack => b.stack ?? (b.layers === 4 ? { cu: 0.035, inner: 0.0152, pre: 0.2104, core: 1.065, er: 4.4 } : { cu: 0.035, inner: 0.035, pre: 1.53, core: 1.53, er: 4.5 });
 export const TEXT_LAYERS = (b: { layers: number }): TextLayer[] => ['FS', 'BS', ...layersOf(b)];
 export const PRINT_NAMES: Record<'FS' | 'BS', string> = { FS: 'Top print', BS: 'Bottom print' };

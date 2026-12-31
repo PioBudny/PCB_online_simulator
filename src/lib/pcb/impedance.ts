@@ -1,12 +1,13 @@
 // Impedance of tracks: the electric field in a cut across the board is worked out on a grid (finite volumes), once with the
 // board's insulation and once with air in its place. The two capacitances give the impedance and the speed of a signal.
 // Only a half is worked out: the middle is a mirror of a single track, and at 0 V between the tracks of a pair.
-import { stackOf, type Layer, type Pcb } from './types';
+import { stackOf } from './stack';
+import { layersOf, type Layer, type Pcb } from './types';
 
 /** A cut across the board, sizes in mm. `below`, `above`: insulation to the ground planes; no `above`: a track outside, with
  *  air over it. `gap`: to the other track of a pair; `side`: to ground copper beside the tracks on the same layer; `mask`:
  *  thickness of the solder mask over an outer track. */
-export type Cut = { w: number; t: number; below: number; above?: number; er: number; gap?: number; side?: number; mask?: number };
+export type Cut = { w: number; t: number; below: number; above?: number; er: number; /** of the insulation above, when it is another one */ over?: number; gap?: number; side?: number; mask?: number };
 export type Impedance = {
   /** Of a single track; of one track of a pair driven the opposite way. */
   z: number;
@@ -46,7 +47,7 @@ function capacitances(c: Cut): [number, number] {
   // Cells between the lines: which insulation.
   const er = (x: number, y: number) => {
     if (y < 0) return c.er;
-    if (c.above !== undefined) return c.er;
+    if (c.above !== undefined) return c.over ?? c.er;
     if (!mask) return 1;
     // The mask covers the board and runs over the copper.
     const copper = (x > x0 && x < x1) || (side !== undefined && x > side), near = x > x0 - mask && x < x1 + mask;
@@ -139,7 +140,8 @@ export function widthFor(c: Cut, ohms: number, lo = 0.05, hi = 12): number | nul
 
 /** The cut through a track of a layer over (and under) the next layers, taken as whole ground planes. */
 export function cutOf(b: Pcb, layer: Layer, o: { w: number; gap?: number; side?: number; mask?: boolean }): Cut {
-  const s = stackOf(b), inner = layer === '1' || layer === '2', more = { ...(o.gap !== undefined && { gap: o.gap }), ...(o.side !== undefined && { side: o.side }) };
-  if (inner) return { w: o.w, t: s.inner, below: s.core, above: s.pre, er: s.er, ...more };
-  return { w: o.w, t: s.cu, below: b.layers === 4 ? s.pre : s.core, er: s.er, ...(o.mask !== false && { mask: 0.02 }), ...more };
+  const { cu, gaps } = stackOf(b), l = layersOf(b), k = l.indexOf(layer), more = { ...(o.gap !== undefined && { gap: o.gap }), ...(o.side !== undefined && { side: o.side }) };
+  if (k > 0 && k < l.length - 1) return { w: o.w, t: cu[k], below: gaps[k].h, above: gaps[k - 1].h, er: gaps[k].er, over: gaps[k - 1].er, ...more };
+  const under = gaps[k ? k - 1 : 0];
+  return { w: o.w, t: cu[Math.max(0, k)], below: under.h, er: under.er, ...(o.mask !== false && { mask: 0.02 }), ...more };
 }

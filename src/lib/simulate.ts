@@ -9,7 +9,7 @@ import { FPGA_PINS } from './parts/fpga';
 import { ReplReader, engineElement, isMcuKind, ready, type McuKind } from './mcu';
 import { pinPositions, transformOf, type Circuit, type End, type PartInst, type Pt } from './circuit';
 import { nodesOf, type Nodes } from './nodes';
-import { SQUARE, copperOf, trackFlows, type Copper, type Piece } from './pcb/copper';
+import { copperOf, trackFlows, type Copper, type Piece } from './pcb/copper';
 import { PART } from './parts';
 import type { Trigger, View } from './parts/types';
 import { DEVICE_PINS, VARIADIC } from './engine/devices';
@@ -24,7 +24,7 @@ import { GATE_SHOWN, SHOWN, STAGES, oscillators, type Oscillator } from './cryst
  *  `transform` places a part's own flow path (local units) on the board. */
 export type Segment = { d: string; i: number; transform?: string; wire?: string; part?: string; el?: number; track?: string };
 /** Resistance of a piece of track (Ω). */
-const resistance = (p: Piece) => (SQUARE * Math.hypot(p.a.x - p.b.x, p.a.y - p.b.y)) / p.w;
+const resistance = (p: Piece) => (p.sq * Math.hypot(p.a.x - p.b.x, p.a.y - p.b.y)) / p.w;
 const line = (a: Pt, b: Pt) => `M${a.x} ${a.y} L${b.x} ${b.y}`;
 
 export type Result = {

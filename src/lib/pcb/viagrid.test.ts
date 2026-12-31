@@ -5,7 +5,7 @@ import { drc } from './drc';
 import { footprintOf } from './footprints';
 import { dist, gap } from './geom';
 import { apply } from './router';
-import { emptyPcb, mm, toMm, type Pcb } from './types';
+import { BIT, emptyPcb, mm, toMm, type Pcb } from './types';
 import { gridOptions, MOST_VIAS, viaGrid, viasIn } from './viagrid';
 
 const whole = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 16 }, { x: 0, y: 16 }];
@@ -68,7 +68,7 @@ test('in the heat pad of a chip: small vias that stay inside it and join the cop
   for (const v of plan.vias) expect(gap({ pts: [v], r: v.d / 2 }, shape)).toBeLessThan(0);
   for (const v of plan.vias) for (const w of plan.vias) if (v !== w) expect(dist(v, w)).toBeGreaterThan(v.d);
   const after = with_(c, plan), cu = copperOf(after);
-  expect(cu.areas.some((a) => a.layer === 8 && a.node === cu.node.get(`Q1.${pads[k].pin}`))).toBe(true);
+  expect(cu.areas.some((a) => a.layer === BIT.B && a.node === cu.node.get(`Q1.${pads[k].pin}`))).toBe(true);
   expect(drc(after).filter((v) => v.severity === 'error')).toEqual([]);
 });
 

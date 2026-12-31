@@ -220,3 +220,37 @@ test('field lines: magnetic and electric, at another height, and from below', as
   await page.keyboard.press('q');
   await expect(page.locator('[data-map]')).toHaveCount(0);
 });
+
+test('layer stack: more layers, another build, names; own vias are kept in the browser and used while drawing', async ({ page }) => {
+  await board(page);
+  await menu(page, 'Board', 'Layer stack and vias');
+  const win = page.getByRole('dialog', { name: 'Layer stack and vias' });
+  await win.locator('[data-stack-layers]').selectOption('4');
+  await win.locator('[data-stack-build]').selectOption({ label: '1.6 mm, prepreg 3313 (thin)' });
+  await expect(win.locator('[data-stack-total]')).toHaveText('1.57 mm');
+  await win.locator('[data-layer-name="1"]').fill('Ground');
+  await win.locator('[data-layer-name="1"]').press('Tab');
+  await win.locator('[data-copper="F"]').selectOption('0.07');
+  await expect(win.locator('[data-stack-build]')).toHaveValue('');
+  await win.locator('[data-vias-tab]').click();
+  await win.locator('[data-via-ready]').selectOption({ label: 'Blind, top (0.5 / 0.2 mm)' });
+  await expect(win.locator('[data-via-type="Blind, top"]')).toContainText('blind');
+  await win.locator('[data-via-save]').click();
+  await win.locator('[data-via-use]').click();
+  await expect(page.locator('[data-layer-button="1"]')).toHaveText('Ground');
+  // The via tool has it in hand.
+  await clickAt(page, 6, 10);
+  await expect(page.locator('.half[data-span="F1"]')).toHaveCount(2);
+  // A track goes down to the layer the via reaches.
+  await page.keyboard.press('x');
+  await clickAt(page, 6, 10);
+  await clickAt(page, 9, 12);
+  await page.keyboard.press('v');
+  await expect(page.locator('[data-layer-button="1"]')).toHaveAttribute('aria-pressed', 'true');
+  // On another board the saved one is offered again.
+  await board(page, { layers: 4, vias: [] });
+  await menu(page, 'Board', 'Layer stack and vias');
+  await win.locator('[data-vias-tab]').click();
+  await win.locator('[data-via-ready]').selectOption('saved:0');
+  await expect(win.locator('[data-via-type="Blind, top"]')).toBeVisible();
+});

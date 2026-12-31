@@ -16,12 +16,13 @@ import { lightLook } from './parts/light';
 import { PAINT } from './parts/pcb';
 import { viewOf, type Result, type Segment } from './simulate';
 import { Flow, MIN_FLOW, dotGap, dotGaps, flowKeys } from './editor';
-import { THICK as BOARD, area, badgeSpot, bodies, type Body, type Rect } from './place';
+import { THICK as BOARD, setThick, area, badgeSpot, bodies, type Body, type Rect } from './place';
 import { copperKey, itemsOf } from './pcb/copper';
 import { edgeOf } from './pcb/edge';
 import { footprintOf, offBoard, solidsOf } from './pcb/footprints';
-import { MASK, paintBoard } from './pcb/paint';
-import { emptyPcb } from './pcb/types';
+import { paintBoard } from './pcb/paint';
+import { thickness } from './pcb/stack';
+import { emptyPcb, mm } from './pcb/types';
 import { burnt } from './messages';
 import { hiddenPins, pinLabels, pinsOnlyHides } from './pins';
 import type { Quality3d } from './settings';
@@ -863,7 +864,8 @@ export class Scene3D {
   /** Builds the board (only when its size changed) and paints it (when anything on it changed): a slab on four spacers,
    *  its two sides painted. True when it was built anew. */
   private setBoard(c: Circuit): boolean {
-    const b = c.pcb!, key = JSON.stringify([b.w, b.h, b.shape, b.round, b.cuts]);
+    const b = c.pcb!, thick = mm(Math.min(4, Math.max(0.1, thickness(b)))), key = JSON.stringify([b.w, b.h, b.shape, b.round, b.cuts, thick]);
+    setThick(thick);
     const anew = key !== this.boardKey;
     if (anew) {
       this.boardKey = key;
@@ -1196,9 +1198,9 @@ export class Scene3D {
         });
       }
       want.set(inst.id, {
-        key: wait ? old!.key : JSON.stringify([inst.x, inst.y, inst.rot, inst.side, inst.fp, solids, bad, lift.dy, lift.dz]),
+        key: wait ? old!.key : JSON.stringify([inst.x, inst.y, inst.rot, inst.side && BOARD, inst.fp, solids, bad, lift.dy, lift.dz]),
         base,
-        pose: JSON.stringify([inst.type, inst.fp, inst.side, inst.x, inst.y, inst.rot, bad, lift.dy, lift.dz]),
+        pose: JSON.stringify([inst.type, inst.fp, inst.side && BOARD, inst.x, inst.y, inst.rot, bad, lift.dy, lift.dz]),
         solids,
         group: this.parts,
         make: () => {
@@ -1206,7 +1208,7 @@ export class Scene3D {
           const pieces = planPieces(solids).map(makePiece);
           for (const p of pieces) g.add(p.obj);
           g.userData.pieces = pieces;
-          g.userData.pose = JSON.stringify([inst.type, inst.fp, inst.side, inst.x, inst.y, inst.rot, bad, lift.dy, lift.dz]);
+          g.userData.pose = JSON.stringify([inst.type, inst.fp, inst.side && BOARD, inst.x, inst.y, inst.rot, bad, lift.dy, lift.dz]);
           g.position.set(inst.x, inst.side ? -BOARD : lift.dz, inst.y + lift.dy);
           // On the bottom: turned over (left and right change places), then turned like any part.
           g.rotation.set(0, (-inst.rot * Math.PI) / 2, inst.side ? Math.PI : 0, 'YXZ');

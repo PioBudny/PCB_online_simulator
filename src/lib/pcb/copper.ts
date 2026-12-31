@@ -7,7 +7,8 @@ import { footprintOf, offBoard, type Pad } from './footprints';
 import { Index, at, boxOf, dist, gap, inside, segSeg, toSeg, type Box, type Shape } from './geom';
 import { edgeOf } from './edge';
 import { textLines } from './strokes';
-import { ALL, BIT, classOf, maskOf, mm, type Net, type Pcb } from './types';
+import { squares } from './stack';
+import { ALL, BIT, classOf, maskOf, mm, spanMask, type Net, type Pcb } from './types';
 import { fillZone, type Fill } from './zones';
 
 export type Item = Shape & Box & {
@@ -27,7 +28,7 @@ export type Item = Shape & Box & {
 /** A filled area: its zone and layer (a bit), islands that reach something of their net, and the node each belongs to. */
 export type Area = { id: string; fill: Fill; node: string; layer: number };
 /** A piece of track between two joints. */
-export type Piece = { track: string; w: number; mask: number; a: Pt; b: Pt; u: number; v: number };
+export type Piece = { track: string; w: number; mask: number; a: Pt; b: Pt; u: number; v: number; /** Ω of a square of this layer's copper */ sq: number };
 
 export type Copper = {
   items: Item[];
@@ -46,6 +47,8 @@ export type Copper = {
   clear: Map<string, number>; usual: number; most: number;
   /** What two nodes keep from each other because their classes say so (0: nothing). */
   between(a: string, b: string): number;
+  /** Resistance of a square of copper on a layer (a bit), Ω. */
+  square(mask: number): number;
   /** For the currents, worked out when first asked for. */
   meshes?: Mesh[];
 };
@@ -91,7 +94,7 @@ export function itemsOf(c: Circuit): Item[] {
     footprintOf(inst).pads.forEach((p, k) => add({ kind: 'pad', ref: `${inst.id}.${p.pin}`, mask: p.drill ? ALL : p.far && b.layers > 1 ? BIT.F + BIT.B - own : own, ...padShape(inst, p), c: toBoard(inst, p.x, p.y), hole: p.drill, pad: k, join: p.join }));
   }
   for (const t of b.tracks) if (BIT[t.layer] & all) add({ kind: 'track', ref: t.id, mask: BIT[t.layer], pts: [t.a, t.b], r: t.w / 2, c: at(t.a, t.b, 0.5) });
-  for (const v of b.vias) add({ kind: 'via', ref: v.id, mask: ALL, pts: [{ x: v.x, y: v.y }], r: v.d / 2, c: { x: v.x, y: v.y }, hole: v.h });
+  for (const v of b.vias) add({ kind: 'via', ref: v.id, mask: b.layers === 1 ? ALL : spanMask(v), pts: [{ x: v.x, y: v.y }], r: v.d / 2, c: { x: v.x, y: v.y }, hole: v.h });
   for (const t of b.texts ?? []) if (t.layer.length === 1 && BIT[t.layer as 'F'] & all) {
     for (const l of textLines(t)) for (let k = 1; k < l.length; k++) add({ kind: 'text', ref: t.id, mask: BIT[t.layer as 'F'], pts: [l[k - 1], l[k]], r: mm(t.w) / 2, c: at(l[k - 1], l[k], 0.5) });
   }
@@ -192,7 +195,7 @@ function connect(c: Circuit): Copper {
     if (n) (nets.get(name) ?? nets.set(name, new Set()).get(name)!).add(n);
   }
   const clear = new Map([...nets].map(([name, ids]): [string, number] => [name, keep(ids)]).filter(([, d]) => Math.abs(d - usual) > 1e-6));
-  return { items, index, node, clear, usual, most: Math.max(usual, ...clear.values(), ...(b.between ?? []).map((k) => mm(k.clear))), between: (p, q) => (far ? farther(nets.get(p) ?? [], nets.get(q) ?? []) : 0), members, areas: areas.map((a) => ({ id: a.id, fill: a.fill, layer: a.layer, node: names.get(u.find(a.root))! })), nets, want };
+  return { items, index, node, clear, square: squares(b), usual, most: Math.max(usual, ...clear.values(), ...(b.between ?? []).map((k) => mm(k.clear))), between: (p, q) => (far ? farther(nets.get(p) ?? [], nets.get(q) ?? []) : 0), members, areas: areas.map((a) => ({ id: a.id, fill: a.fill, layer: a.layer, node: names.get(u.find(a.root))! })), nets, want };
 }
 
 /** The distance the classes of two nets ask for between them (pitches). */
@@ -277,7 +280,7 @@ function meshesOf(cu: Copper): Mesh[] {
       for (let k = 1; k < l.length; k++) {
         const [p, q] = [l[k - 1], l[k]];
         const [a, b] = [at(t.pts[0], t.pts[1], joints[p].t), at(t.pts[0], t.pts[1], joints[q].t)];
-        if (dist(a, b) > 1e-6) pieces.push({ track: t.ref, w: 2 * t.r, mask: t.mask, a, b, u: -1, v: -1, ...{ p, q } } as Piece & { p: number; q: number });
+        if (dist(a, b) > 1e-6) pieces.push({ track: t.ref, w: 2 * t.r, mask: t.mask, a, b, u: -1, v: -1, sq: cu.square(t.mask), ...{ p, q } } as Piece & { p: number; q: number });
       }
     }
     for (let j = u.up.length; j < joints.length; j++) u.up.push(j);
@@ -296,7 +299,7 @@ function solve(n: number, pieces: Piece[]): Float64Array | null {
   const a = new Float64Array(m * m), inv = new Float64Array(m * m);
   for (let i = 0; i < m; i++) inv[i * m + i] = 1;
   for (const p of pieces) {
-    const g = p.w / (SQUARE * dist(p.a, p.b));
+    const g = p.w / (p.sq * dist(p.a, p.b));
     for (const [x, y] of [[p.u, p.v], [p.v, p.u]]) if (x < m) { a[x * m + x] += g; if (y < m) a[x * m + y] -= g; }
   }
   // Gauss–Jordan; a joint nothing leads to (all its pieces short-circuited) gets a small leak instead of a zero pivot.
@@ -328,7 +331,7 @@ export function trackFlows(cu: Copper, into: Record<string, number>): Flow[] {
     // What is left of the solver's rounding is no current.
     const tiny = Math.max(1e-7, most * 1e-4);
     for (const p of pieces) {
-      const i = ((v[p.u] - v[p.v]) * p.w) / (SQUARE * dist(p.a, p.b));
+      const i = ((v[p.u] - v[p.v]) * p.w) / (p.sq * dist(p.a, p.b));
       out.push({ ...p, i: Math.abs(i) > tiny ? i : 0 });
     }
   }

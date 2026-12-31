@@ -8,15 +8,15 @@ import type { Circuit, Pt } from '../circuit';
 import { copperOf, type Copper, type Item } from './copper';
 import { at, dist, dogleg, gap, same, straighten, toSeg, type Shape } from './geom';
 import { airwires, anchor, family, foreign } from './ratsnest';
-import { Space, search, stops } from './search';
-import { BIT, classOf, layersOf, mm, nextId, snap, type Layer, type Pcb, type Track } from './types';
+import { Space, search, stops, type ViaChoice } from './search';
+import { BIT, LAYERS, classOf, layersOf, mm, nextId, snap, spanMask, type Layer, type Pcb, type Span, type Track } from './types';
 
 export type Line = { layer: Layer; w: number; a: Pt; b: Pt };
 export type Plan = {
   /** Nothing breaks a rule. */
   ok: boolean;
   add: Line[];
-  vias: { x: number; y: number; d: number; h: number; net?: string }[];
+  vias: ({ x: number; y: number; d: number; h: number; net?: string } & Span)[];
   /** Other tracks laid anew to make room. */
   moved: Line[];
   /** Ids of tracks and vias that go. */
@@ -93,7 +93,7 @@ function joint(cu: Copper, p: Pt, x: Item) {
 }
 
 const byId = (cu: Copper, id: string) => cu.items.find((x) => x.kind !== 'pad' && x.ref === id);
-const layerOf = (mask: number): Layer => (mask === BIT.F ? 'F' : mask === BIT['1'] ? '1' : mask === BIT['2'] ? '2' : 'B');
+const layerOf = (mask: number): Layer => LAYERS.find((l) => BIT[l] === mask) ?? 'B';
 
 /** The chain a track belongs to, or null when something is joined to the middle of one of its tracks. */
 export function chainOf(cu: Copper, id: string): Chain | null {
@@ -170,8 +170,10 @@ function shove(c: Circuit, cu: Copper, space: Space, path: Line[], node: string,
 
 // ---- the drawing tool ----
 
+/** Size of a via (pitches) and what it joins. */
+export type ViaSize = { d: number; h: number } & Span;
 export type From = { p: Pt; layer: Layer; w: number; node?: string };
-export type RouteOptions = { mode: Mode; diagonal: boolean; via: { d: number; h: number }; join?: boolean };
+export type RouteOptions = { mode: Mode; diagonal: boolean; via: ViaSize; join?: boolean };
 
 /** Nodes a track from `node` to a place may touch: its own, those of its net, and what it ends on. */
 function ownOf(cu: Copper, node: string | undefined, target?: string, join = false) {
@@ -225,13 +227,16 @@ function settle(c: Circuit, cu: Copper, space: Space, layer: Layer, w: number, w
 }
 
 /** A via where the track is now. */
-export function viaPlan(c: Circuit, p: Pt, node: string | undefined, via: { d: number; h: number }): Plan {
-  const cu = copperOf(c), space = new Space(c, ownOf(cu, node)), hits = space.viaHits(p, via.d, via.h);
+export function viaPlan(c: Circuit, p: Pt, node: string | undefined, via: ViaSize): Plan {
+  const cu = copperOf(c), space = new Space(c, ownOf(cu, node)), hits = space.viaHits(p, via.d, via.h, spanMask(via));
   return { ...none(p), ok: hits !== null && !hits.length, hits: hits ?? [], vias: [{ x: p.x, y: p.y, ...via }] };
 }
 
+/** Vias for a search: a change of the layer costs about as much as a detour of 7 pitches, one more for a dearer via that does
+ *  not go through. */
+export const kindsOf = (l: ViaSize[], cost = 7): ViaChoice[] => l.map((v) => ({ ...v, mask: spanMask(v), cost: v.from && v.to ? cost + 1 : cost }));
 /** The rest of a connection, through as many layers as it takes: to `target`, or to the nearest pin still missing. */
-export function finish(c: Circuit, from: From, target: Item | undefined, o: { via: { d: number; h: number }; join?: boolean }): Plan | null {
+export function finish(c: Circuit, from: From, target: Item | undefined, o: { via: ViaSize; vias?: ViaSize[]; join?: boolean }): Plan | null {
   const cu = copperOf(c);
   let goal: Item[] = [];
   if (target) goal = target.kind === 'track' ? [target] : [target];
@@ -245,8 +250,8 @@ export function finish(c: Circuit, from: From, target: Item | undefined, o: { vi
   const space = new Space(c, ownOf(cu, from.node, target && cu.node.get(target.ref), o.join));
   const layers = layersOf(c.pcb!), start = [{ p: from.p, mask: BIT[from.layer] }], to = stops(goal);
   for (const margin of [6, 1000]) {
-    const f = search(space, start, to, { w: from.w, layers, via: { ...o.via, cost: 7 }, margin });
-    if (f) return { ...none(f.end.p), add: f.legs.flatMap((l) => lines(l.layer, from.w, l.pts)), vias: f.vias.map((v) => ({ ...v, ...o.via })) };
+    const f = search(space, start, to, { w: from.w, layers, vias: kindsOf(o.vias ?? [o.via]), margin });
+    if (f) return { ...none(f.end.p), add: f.legs.flatMap((l) => lines(l.layer, from.w, l.pts)), vias: f.vias };
   }
   return null;
 }
@@ -329,8 +334,8 @@ export function dragVia(c: Circuit, id: string, to: Pt): Plan | null {
   const remove = [id, ...tied.map((t) => t.id)];
   const gone = { ...c, pcb: { ...c.pcb!, tracks: c.pcb!.tracks.filter((t) => !remove.includes(t.id)), vias: c.pcb!.vias.filter((x) => x.id !== id) } };
   const cu2 = copperOf(gone), space = new Space(gone, ownAfter(cu, cu2, node));
-  const hits = new Set(space.viaHits(to, v.d, v.h) ?? []), add: Line[] = [];
-  let ok = space.viaHits(to, v.d, v.h) !== null;
+  const span = spanMask(v), hits = new Set(space.viaHits(to, v.d, v.h, span) ?? []), add: Line[] = [];
+  let ok = space.viaHits(to, v.d, v.h, span) !== null;
   for (const t of tied) {
     if ([t.a, t.b].every((e) => dist(e, v) < v.d / 2 - 1e-3)) continue; // all of it is under the via
     const far = dist(t.a, v) < v.d / 2 - 1e-3 ? t.b : t.a, bit = BIT[t.layer];
@@ -340,7 +345,7 @@ export function dragVia(c: Circuit, id: string, to: Pt): Plan | null {
     add.push(...lines(t.layer, t.w, way));
     ok &&= lines(t.layer, t.w, way).every((l) => space.onBoard(shape(l.a, l.b, t.w)));
   }
-  return { ...none(to), ok: ok && !hits.size, hits: [...hits], add, vias: [{ x: snap(to.x), y: snap(to.y), d: v.d, h: v.h, ...(v.net && { net: v.net }) }], remove };
+  return { ...none(to), ok: ok && !hits.size, hits: [...hits], add, vias: [{ x: snap(to.x), y: snap(to.y), d: v.d, h: v.h, ...(v.net && { net: v.net }), ...(v.from && v.to && { from: v.from, to: v.to }) }], remove };
 }
 
 /** Tracks that end on the pads of parts, by which end: what follows when the parts are moved. */
@@ -388,10 +393,10 @@ export function follow(before: Circuit, now: Circuit, ties: Tie[], careful: bool
     if (good) { put(good); continue; }
     const cls = classOf(rest.pcb!, rest.pcb!.nets.find((n) => old.nets.get(node)?.has(n.id))), via = { d: snap(mm(cls.via)), h: snap(mm(cls.drill)) };
     const mask = (ref?: string) => (ref ? (padAt(bare, ref)?.mask ?? bit) : bit);
-    const f = search(space, [{ p: a, mask: mask(tie.a) }], [{ p: b, mask: mask(tie.b) }], { w: t.w, layers: layersOf(rest.pcb!), via: { ...via, cost: 7 }, margin: 12 });
+    const f = search(space, [{ p: a, mask: mask(tie.a) }], [{ p: b, mask: mask(tie.b) }], { w: t.w, layers: layersOf(rest.pcb!), vias: kindsOf([via]), margin: 12 });
     if (!f) { lost++; continue; }
     for (const l of f.legs) put(l.pts, l.layer);
-    for (const v of f.vias) rest.pcb!.vias.push({ id: nextId([...rest.pcb!.vias, ...before.pcb!.vias], 'v'), ...v, ...via });
+    for (const v of f.vias) rest.pcb!.vias.push({ id: nextId([...rest.pcb!.vias, ...before.pcb!.vias], 'v'), ...v });
   }
   return { tracks: rest.pcb!.tracks, vias: rest.pcb!.vias, lost };
 }

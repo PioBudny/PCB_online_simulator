@@ -7,17 +7,17 @@ import { cutRing, edgeOf } from './edge';
 import { offBoard } from './footprints';
 import { outline } from './geom';
 import { strokesOf, textLines } from './strokes';
+import { finishOf, maskOfStack } from './stack';
 import { BIT, layersOf, mm } from './types';
 
-export const MASK = '#155a39';
-const COVERED = '#33a06a', POUR = '#1d7347', GOLD = '#d9b45c', HOLE = '#141a18';
+const HOLE = '#141a18';
 
 /** Paints one side ('F': seen from above; 'B': the bottom, in the same coordinates, its texts mirrored). */
 export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 'B', px: number, colors?: Map<string, string>) {
-  const b = c.pcb!, cu = copperOf(c), bit = BIT[side], has = layersOf(b).includes(side);
+  const b = c.pcb!, cu = copperOf(c), bit = BIT[side], has = layersOf(b).includes(side), look = maskOfStack(b), GOLD = finishOf(b).color, COVERED = look.over;
   const color = (ref: string, usual: string) => { const n = cu.node.get(ref); return (n && colors?.get(n)) ?? usual; };
   g.setTransform(px, 0, 0, px, 0, 0);
-  g.fillStyle = MASK;
+  g.fillStyle = look.color;
   g.clearRect(0, 0, b.w, b.h);
   // Nothing outside the outline and in the openings: the 3D board has its shape from the same lines.
   const rim = edgeOf(b), run = (l: { x: number; y: number }[]) => l.forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
@@ -29,7 +29,7 @@ export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 
     for (const a of cu.areas) if (a.layer & bit) {
       g.beginPath();
       for (const ring of [a.fill.outer, ...a.fill.holes]) ring.forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))), g.closePath();
-      g.fillStyle = colors?.get(a.node) ?? POUR;
+      g.fillStyle = colors?.get(a.node) ?? look.pour;
       g.globalAlpha = colors?.has(a.node) ? 0.55 : 1;
       g.fill('evenodd');
       g.globalAlpha = 1;
@@ -44,13 +44,13 @@ export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 
     }
     for (const t of b.texts ?? []) if (t.layer === side) { g.beginPath(); textLines(t).forEach(run); g.lineWidth = mm(t.w); g.strokeStyle = COVERED; g.stroke(); }
   }
-  for (const x of cu.items) if (x.kind !== 'track' && x.kind !== 'text' && (x.mask & bit || x.hole)) {
+  for (const x of cu.items) if (x.kind !== 'track' && x.kind !== 'text' && x.mask & bit) {
     if (has || x.kind === 'pad') {
       g.beginPath();
       outline(x).forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
       g.closePath();
       g.fillStyle = color(x.ref, x.kind === 'pad' ? GOLD : COVERED);
-      if (x.mask & bit) g.fill();
+      g.fill();
     }
     if (x.hole) {
       g.beginPath();
@@ -60,7 +60,7 @@ export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 
     }
   }
   // The print: where each part goes, and its name.
-  g.strokeStyle = g.fillStyle = '#e8eee9';
+  g.strokeStyle = g.fillStyle = look.print;
   g.lineWidth = 0.06;
   for (const p of c.parts) {
     if (offBoard(p.type) || (p.side === 'b') !== (side === 'B')) continue;
