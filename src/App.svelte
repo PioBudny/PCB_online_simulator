@@ -38,7 +38,7 @@
   import { decode, WIRE_COLORS } from './lib/share';
   import { emptyDoc, type Circuit, type Doc, type Pt } from './lib/circuit';
   import { placeNew, nearestFree } from './lib/place';
-  import { EXAMPLES, example, starter } from './lib/examples';
+  import { EXAMPLES, example, isExample } from './lib/examples';
   import { linkIsOld, restoreAutosave } from './lib/files';
   import { FileActions, hasFiles } from './lib/file-actions.svelte';
   import { si } from './lib/parts/format';
@@ -400,10 +400,13 @@
     { label: tr('Help'), items: [{ label: tr('How to use…'), key: 'F1', action: () => (helpOpen = true) }] },
   ]);
 
-  /** Puts a ready circuit in place of what is shown: the board or the schematic; the other one stays. */
+  /** Puts a ready circuit in place of what is shown: the board or the schematic. The other one gets the same circuit
+   *  only when nothing of the visitor's own is there: it is empty, or a ready circuit that was not changed. */
   async function openExample(name: string) {
-    const view = schematic ? 'sch' : 'pcb', c = await example(name, view);
-    files.load({ ...copy(), [view]: c }, 'board');
+    const [view, other] = schematic ? (['sch', 'pcb'] as const) : (['pcb', 'sch'] as const), next = copy();
+    next[view] = await example(name, view);
+    if (!next[other].parts.length || (await isExample(next[other], other))) next[other] = await example(name, other).catch(() => emptyDoc()[other]);
+    files.load(next, 'board');
     tick().then(() => board?.resetView());
   }
   /** Does something on the 2D board, which is shown first. */

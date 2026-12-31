@@ -28,7 +28,7 @@
     const y = Math.min(...all.map((r) => r.y0)) - 1;
     const box = [x, y, Math.max(...all.map((r) => r.x1)) + 1 - x, Math.max(...all.map((r) => r.y1)) + 1 - y].join(' ');
     const kinds = new Map<string, number>();
-    for (const p of [...parts, ...d.sch.parts.filter((q) => PART[q.type])]) kinds.set(nameOf(PART[p.type]), (kinds.get(nameOf(PART[p.type])) ?? 0) + 1);
+    for (const p of parts.length ? parts : d.sch.parts.filter((q) => PART[q.type])) kinds.set(nameOf(PART[p.type]), (kinds.get(nameOf(PART[p.type])) ?? 0) + 1);
     const text = [...kinds].map(([name, n]) => (n > 1 ? `${n} × ${name}` : name)).join(', ') || tr('An empty board');
     return { v, boards, areas, wires: c.wires, tracks: c.pcb?.tracks ?? [], box, text };
   }

@@ -2666,6 +2666,7 @@ export const texts: Record<string, string> = {
   '{0} is {1} from the edge of the board: {2} is needed.': '{0}: do krawędzi płytki jest {1}, a potrzeba {2}.',
   'single-sided': 'jednostronna',
   '4 layers': '4 warstwy',
+  'Project': 'Projekt',
 };
 
 /** Texts put together from pieces (pin names, parts lists): the first pattern that fits is used, and the pieces that

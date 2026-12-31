@@ -14,9 +14,9 @@ test('the Program window moves by its title, and a part window joins it as a tab
   await page.goto('/');
   await addPart(page, 'Raspberry Pi Pico');
   await addPart(page, 'Resistor');
-  await page.locator('[data-part="pico1"]').click({ button: 'right' });
+  await page.locator('[data-part="A1"]').click({ button: 'right' });
   await page.getByRole('button', { name: 'Program…' }).click();
-  const program = page.getByRole('region', { name: 'Program of pico1' });
+  const program = page.getByRole('region', { name: 'Program of A1' });
   const title = program.locator('header h2');
   await drag(page, title, 200, 100);
   const moved = (await program.boundingBox())!;
@@ -27,21 +27,21 @@ test('the Program window moves by its title, and a part window joins it as a tab
   expect((await program.boundingBox())!.x).toBe(0);
 
   // A part window, dropped on the title of the Program window, becomes its tab (and stays open).
-  await page.locator('[data-part="resistor1"]').click({ button: 'right' });
+  await page.locator('[data-part="R1"]').click({ button: 'right' });
   const part = page.locator('.inspector');
   const onto = (await title.boundingBox())!;
   await drag(page, part.locator('header h2'), onto.x + 10, onto.y + 5);
   await expect(part.getByRole('tab')).toHaveCount(2);
   await expect(program).toBeHidden();
-  await part.getByRole('tab', { name: /pico1/ }).click();
+  await part.getByRole('tab', { name: /A1/ }).click();
   await expect(program).toBeVisible();
   await expect(part).toBeHidden();
 
   // A tab pulled away is its own window again.
-  await drag(page, program.getByRole('tab', { name: /resistor1/ }), 900, 300);
+  await drag(page, program.getByRole('tab', { name: /R1/ }), 900, 300);
   await expect(part).toBeVisible();
   await expect(program).toBeVisible();
-  await expect(page.getByRole('tab', { name: /resistor1/ })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /R1/ })).toHaveCount(0);
 });
 
 test('a dialog moves by its title', async ({ page }) => {
@@ -58,16 +58,16 @@ test('minimized windows become bars in the bottom right corner and come back whe
   await page.goto('/');
   await addPart(page, 'Raspberry Pi Pico');
   await addPart(page, 'Resistor');
-  await page.locator('[data-part="pico1"]').click({ button: 'right' });
+  await page.locator('[data-part="A1"]').click({ button: 'right' });
   await page.getByRole('button', { name: 'Program…' }).click();
-  const program = page.getByRole('region', { name: 'Program of pico1' });
+  const program = page.getByRole('region', { name: 'Program of A1' });
   await drag(page, program.locator('header h2'), 300, 150);
   const before = (await program.boundingBox())!;
   await program.getByRole('button', { name: 'Minimize' }).click();
   await expect(program).toBeHidden();
 
   // A part window that was not pinned stays (minimized) after clicks elsewhere.
-  await page.locator('[data-part="resistor1"]').click({ button: 'right' });
+  await page.locator('[data-part="R1"]').click({ button: 'right' });
   const part = page.locator('.inspector');
   await part.getByRole('button', { name: 'Minimize' }).click();
   await expect(part).toBeHidden();
@@ -80,12 +80,12 @@ test('minimized windows become bars in the bottom right corner and come back whe
   expect(stage.y + stage.height - (b.y + b.height)).toBeLessThan(20);
 
   await page.locator('.stage').click({ position: { x: 20, y: 200 } });
-  await bars.filter({ hasText: 'pico1' }).click();
+  await bars.filter({ hasText: 'A1' }).click();
   await expect(program).toBeVisible();
   const after = (await program.boundingBox())!;
   expect(after.x).toBeCloseTo(before.x, 0);
   expect(after.y).toBeCloseTo(before.y, 0);
-  await bars.filter({ hasText: 'resistor1' }).click();
+  await bars.filter({ hasText: 'R1' }).click();
   await expect(part).toBeVisible();
   await expect(page.locator('.win-dock')).toHaveCount(0);
 });

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { hole, menu } from './helpers';
+import { menu } from './helpers';
 
 /** A server of the built site that can be stopped (the shared preview server must stay up). Playwright's offline
  *  emulation and request routing also block the service worker's kept copies, so they cannot stand for "no internet". */
@@ -39,11 +39,11 @@ test('the page opens and simulates without internet after one visit', async ({ p
 
   site.stop();
   await page.reload();
-  await expect(hole(page, 1, 0)).toBeVisible();
+  await expect(page.locator('[data-board]')).toBeVisible();
   await menu(page, 'Circuits', 'Transistor switch');
   await page.keyboard.press('v');
   // The 3D view comes from the kept copy too (slow in CI: WebGL in software).
-  await expect(page.getByLabel('Breadboard 3D')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByLabel('Board in 3D')).toBeVisible({ timeout: 30_000 });
 });
 
 test('the background is chosen in Options and kept', async ({ page }) => {

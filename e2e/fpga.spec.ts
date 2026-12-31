@@ -5,9 +5,9 @@ import { menu, addPart } from './helpers';
 test('FPGA: a circuit from the menu, its program in both languages, errors and pins', async ({ page }) => {
   await page.goto('/');
   await menu(page, 'Circuits', 'TinyFPGA BX: button switches');
-  await page.locator('[data-part="fpga"]').click({ button: 'right' });
+  await page.locator('[data-part="A1"]').click({ button: 'right' });
   await page.getByRole('button', { name: 'Program…' }).click();
-  const win = page.getByRole('region', { name: 'Program of fpga' });
+  const win = page.getByRole('region', { name: 'Program of A1' });
   const code = win.getByLabel('SystemVerilog design');
   await expect(code).toHaveValue(/module toggle/);
   await expect(win.getByLabel('Pin of btn_n')).toHaveValue('PIN_15');
@@ -37,8 +37,8 @@ test('FPGA: a circuit from the menu, its program in both languages, errors and p
   await expect(win.getByLabel('Pin of btn_n')).toHaveValue('PIN_14');
 });
 
-test('FPGA: from the components panel, plugged into the board', async ({ page }) => {
+test('FPGA: from the components panel, onto the board', async ({ page }) => {
   await page.goto('/');
   await addPart(page, 'TinyFPGA BX');
-  await expect(page.locator('[data-part="fpga1"]')).toBeVisible();
+  await expect(page.locator('[data-part="A1"]')).toBeVisible();
 });

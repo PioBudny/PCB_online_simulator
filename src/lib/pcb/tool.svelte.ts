@@ -231,9 +231,9 @@ export class BoardTool {
   private lay(end = false, join = false) {
     const r = this.routing!, plan = this.plan, target = this.mouse.item, mode = this.host.settings().routeMode;
     if (!plan) return;
-    if (!plan.ok && mode !== 'mark') return this.host.tell(this.why(plan), true);
     const cu = copperOf(this.bare), to = target && cu.node.get(target.ref);
     if (to && r.from.node && !join && mode !== 'mark' && foreign(cu, r.from.node, to)) return this.host.tell(tr('That pad belongs to another net. Hold Shift to join them all the same.'), true);
+    if (!plan.ok && mode !== 'mark') return this.host.tell(this.why(plan), true);
     if (!plan.add.length) { if (end) this.endRoute(); return; }
     r.back.push({ pcb: this.pcb, from: { ...r.from, layer: this.active } });
     const ids = this.put(plan, r.first);
@@ -304,6 +304,7 @@ export class BoardTool {
   }
 
   putVia() {
+    if (this.layers.length < 2) return this.host.tell(tr('This board has copper on one side only.'), true);
     const plan = this.plan;
     if (!plan) return;
     if (this.mouse.item?.kind === 'pad') return this.host.tell(tr('A pad with a hole joins all layers already.'), true);

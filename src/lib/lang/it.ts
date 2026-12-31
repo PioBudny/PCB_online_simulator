@@ -2665,6 +2665,7 @@ export const texts: Record<string, string> = {
   '{0} is {1} from the edge of the board: {2} is needed.': '{0} è a {1} dal bordo della scheda: servono {2}.',
   'single-sided': 'una faccia',
   '4 layers': '4 strati',
+  'Project': 'Progetto',
 };
 
 /** Texts put together from pieces (see pl.ts). */

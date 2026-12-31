@@ -1,22 +1,26 @@
 import { test, expect } from '@playwright/test';
-import { hole, menu, panel } from './helpers';
-import lz from 'lz-string';
-import { part, wire, withBattery } from '../src/lib/examples';
-import { buildPart, typeOf, validatePart } from '../src/lib/partfile';
+import { at, inspector, menu, openDoc, panel, track } from './helpers';
+import type { PartInst } from '../src/lib/circuit';
+import { addParts, typeOf, validatePart } from '../src/lib/partfile';
+import { bodyBox, footprintOf } from '../src/lib/pcb/footprints';
 
 const SAMPLE = 'samples/parts/1n5819.part.json';
+/** The designator the imported diode gets. */
+const ID = 'D2';
 
 test('import a part file, place it, it conducts; the saved circuit carries the part and opens where it is not imported', async ({ page }, info) => {
   await page.addInitScript(() => delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker);
   // File windows are caught from the start: switched on only as Ctrl+O is pressed, the catching is sometimes too late.
   page.on('filechooser', () => {});
-  // Battery, 330 Ω from column 4 (row C) to column 8, LED in columns 12–13 (row E), its cathode to −. The gap from
-  // column 8 to column 12 is where the diode goes.
-  const c = withBattery({
-    parts: [part('r', 'resistor', 3, 5, { resistance: 330 }), part('d', 'led', 11, 7)],
-    wires: [wire('w1', 2, 0, 3, 3, 'red'), wire('w2', 12, 3, 13, 1, 'black')],
+  // A 9 V battery, 330 Ω and an LED on cables. The gap between R1 and D1 is where the diode goes.
+  const end = (on: string, pad = true) => ({ x: 0, y: 0, on, ...(pad && { pad }) });
+  await openDoc(page, {
+    parts: [
+      { id: 'BT1', type: 'battery', x: 0, y: -3, rot: 0, p: {} },
+      { id: 'R1', type: 'resistor', x: 3, y: 5, rot: 0, p: { resistance: 330 } }, { id: 'D1', type: 'led', x: 15, y: 5, rot: 0, p: {} },
+    ],
+    wires: [{ id: 'w1', a: end('BT1.pos', false), b: end('R1.a'), color: '#d33' }, { id: 'w2', a: end('D1.k'), b: end('BT1.neg', false), color: '#111' }],
   });
-  await page.goto('/#' + lz.compressToEncodedURIComponent(JSON.stringify(c)));
   await expect(page.locator('[data-part]')).toHaveCount(3);
 
   // File → Import part…: the part is in the Imported group, the window says what its model leaves out.
@@ -30,32 +34,36 @@ test('import a part file, place it, it conducts; the saved circuit carries the p
   await expect(entry).toBeVisible();
   await expect(panel(page).getByRole('button', { name: 'Imported' })).toBeVisible();
 
-  // Dropped with its anode in column 8 (row B): the LED lights through it.
-  await entry.dragTo(hole(page, 7, 4));
-  const diode = page.locator('[data-part="1n5819-1"]');
-  await expect(diode).toHaveAttribute('transform', /translate\(7 4\)/);
-  await page.locator('[data-part="d"]').click({ button: 'right' });
-  await expect(page.locator('.inspector')).toContainText(/Current through\s*2\d(\.\d)? mA/);
+  // Dropped into the gap and joined with two tracks: the LED lights through it.
+  const [x, y] = await at(page, 9, 9), stage = (await page.getByRole('application', { name: 'Board' }).boundingBox())!;
+  await entry.dragTo(page.getByRole('application', { name: 'Board' }), { targetPosition: { x: x - stage.x, y: y - stage.y } });
+  const diode = page.locator(`[data-part="${ID}"]`);
+  await expect(diode).toHaveAttribute('transform', /translate\(9 9\)/);
+  await track(page, 'R1.b', `${ID}.a`);
+  await track(page, `${ID}.k`, 'D1.a');
+  await page.locator('[data-part="D1"]').click({ button: 'right' });
+  await expect(inspector(page)).toContainText(/Current through\s*2\d(\.\d)? mA/);
   await page.keyboard.press('Escape');
 
-  // On the schematic too.
+  // On the schematic too: a circuit of its own, with the same parts to pick from.
   await page.keyboard.press('p');
-  await expect(page.locator('[data-sym="1n5819-1"]')).toBeVisible();
+  await entry.click();
+  await expect(page.locator(`[data-sym="D1"]`)).toBeVisible();
   await page.keyboard.press('p');
 
-  // Saved as a circuit file: the part file goes with it.
+  // Saved as a project file: the part file goes with it.
   await page.keyboard.press('Control+s');
   const dialog = page.getByRole('dialog', { name: 'Save' });
-  await dialog.getByRole('radio', { name: /Circuit/ }).check();
+  await dialog.getByRole('radio', { name: /Project/ }).check();
   await dialog.getByLabel('File name').fill('schottky');
   const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Save', exact: true }).click()]);
-  const file = info.outputPath('schottky.circuit.json');
+  const file = info.outputPath('schottky.pcb.json');
   await download.saveAs(file);
 
   // Elsewhere: an empty board, no imported parts in this browser.
-  await menu(page, 'File', 'New (empty board)');
+  await menu(page, 'File', 'New (empty)');
   await page.waitForTimeout(800);
-  await page.evaluate(() => localStorage.removeItem('breadboard-parts'));
+  await page.evaluate(() => localStorage.removeItem('pcb-parts'));
   await page.goto('/');
   await expect(panel(page)).toBeVisible(); // the page has started: before that it has no parts and hears no keys
   await expect(page.locator('[data-part]')).toHaveCount(0);
@@ -63,9 +71,9 @@ test('import a part file, place it, it conducts; the saved circuit carries the p
   const [open] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+o')]);
   await open.setFiles(file);
   await expect(page.locator('[data-part]')).toHaveCount(4);
-  await expect(page.locator('[data-part="1n5819-1"]')).toHaveAttribute('transform', /translate\(7 4\)/);
-  await page.locator('[data-part="d"]').click({ button: 'right' });
-  await expect(page.locator('.inspector')).toContainText(/Current through\s*2\d(\.\d)? mA/);
+  await expect(page.locator(`[data-part="${ID}"]`)).toHaveAttribute('transform', /translate\(9 9\)/);
+  await page.locator('[data-part="D1"]').click({ button: 'right' });
+  await expect(inspector(page)).toContainText(/Current through\s*2\d(\.\d)? mA/);
   await page.keyboard.press('Escape');
 
   // The link has the part too. Right click → Remove part type: out of the panel, the part on the board stays.
@@ -75,7 +83,7 @@ test('import a part file, place it, it conducts; the saved circuit carries the p
   await panel(page).getByRole('button', { name: '1N5819 (SPICE model)', exact: true }).click({ button: 'right' });
   await page.getByRole('dialog', { name: 'Pinout of 1N5819 (SPICE model)' }).getByRole('button', { name: 'Remove part type' }).click();
   await expect(panel(page).getByRole('button', { name: '1N5819 (SPICE model)', exact: true })).toHaveCount(0);
-  await expect(page.locator('[data-part="1n5819-1"]')).toBeVisible();
+  await expect(page.locator(`[data-part="${ID}"]`)).toBeVisible();
 });
 
 test('a SPICE library dropped on the page adds its models; an imported part stays in the panel after a reload', async ({ page }) => {
@@ -104,7 +112,8 @@ test('imported bodies: each preset\'s box covers its 2D drawing, and no more; a 
     body: { preset, ...look }, model: { elements: [{ kind: 'resistor', pins: ['p1', 'p2'], params: { resistance: 1000 } }] },
   }));
   const parts = files.map((f, k) => ({ id: `p${k}`, type: typeOf(f), x: k * 30, y: 60, rot: 0, p: {} }));
-  await page.goto('/#' + lz.compressToEncodedURIComponent(JSON.stringify({ parts, wires: [], lib: files })));
+  addParts(files, false); // for bodyBox below
+  await openDoc(page, { parts }, { lib: files });
   await expect(page.locator('[data-part]')).toHaveCount(parts.length);
   const drawn = await page.evaluate(() =>
     [...document.querySelectorAll<SVGGElement>('[data-part] > g')].map((g) => {
@@ -129,13 +138,15 @@ test('imported bodies: each preset\'s box covers its 2D drawing, and no more; a 
   );
   for (const { id, box } of drawn) {
     const k = +id.slice(1);
-    const want = buildPart(files[k]).box as number[];
+    const want = bodyBox(parts[k] as PartInst);
     const name = `${presets[k][0]} ${JSON.stringify(presets[k][2])}: drawn ${box.map((v) => v.toFixed(2))}, box ${want}`;
     expect(box[0], name).toBeLessThan(box[2]);
-    for (const j of [0, 1]) expect(want[j], name).toBeLessThanOrEqual(box[j] + 0.06);
-    for (const j of [2, 3]) expect(want[j], name).toBeGreaterThanOrEqual(box[j] - 0.06);
-    for (const j of [0, 1]) expect(want[j], name).toBeGreaterThanOrEqual(box[j] - 0.4);
-    for (const j of [2, 3]) expect(want[j], name).toBeLessThanOrEqual(box[j] + 0.4);
+    for (const j of [0, 1]) expect.soft(want[j], name).toBeLessThanOrEqual(box[j] + 0.06);
+    for (const j of [2, 3]) expect.soft(want[j], name).toBeGreaterThanOrEqual(box[j] - 0.06);
+    const pads = footprintOf(parts[k]).pads; // the box holds them too
+    const most = [Math.min(box[0], ...pads.map((p) => p.x - p.w / 2)), Math.min(box[1], ...pads.map((p) => p.y - p.h / 2)), Math.max(box[2], ...pads.map((p) => p.x + p.w / 2)), Math.max(box[3], ...pads.map((p) => p.y + p.h / 2))];
+    for (const j of [0, 1]) expect.soft(want[j], name).toBeGreaterThanOrEqual(most[j] - 0.4);
+    for (const j of [2, 3]) expect.soft(want[j], name).toBeLessThanOrEqual(most[j] + 0.4);
   }
 });
 

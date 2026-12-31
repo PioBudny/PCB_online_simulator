@@ -20,7 +20,10 @@ export const SPAN = 5 * 60_000;
 const blank = (c: Circuit) => !c.parts.length && !c.wires.length && !c.pcb?.tracks.length && !c.pcb?.zones.length && !c.sch?.power.length;
 const isEmpty = (d: Doc) => blank(d.pcb) && blank(d.sch);
 /** What makes a different version: not the scope panes. */
-const contents = (d: Doc) => JSON.stringify([d.pcb.parts, d.pcb.wires, d.pcb.pcb, d.sch.parts, d.sch.sch]);
+const contents = (d: Doc) => JSON.stringify([d.pcb.parts, d.pcb.wires, d.pcb.pcb, d.sch.parts, d.sch.sch], sorted);
+/** Fields in the order of their names: a circuit read from a link has them in another order. */
+const sorted = (_: string, v: unknown) =>
+  v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v;
 
 /** A short key of a circuit's contents (their length and an FNV-1a hash). */
 export function keyOf(c: Doc) {

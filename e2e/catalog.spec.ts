@@ -10,7 +10,7 @@ test('components search finds a part number; the part window changes its model a
   // The groups are hidden while searching.
   await expect(panel(page).getByRole('button', { name: 'Semiconductors' })).toBeHidden();
   await hit.click();
-  const part = page.locator('[data-part="diode1"]');
+  const part = page.locator('[data-part="D1"]');
   await expect(part).toBeVisible();
 
   await part.click({ button: 'right' });

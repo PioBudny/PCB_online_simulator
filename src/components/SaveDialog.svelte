@@ -27,7 +27,7 @@
   });
 
   const choices = $derived<[SaveFormat, string, string][]>([
-    ['circuit', tr('Circuit'), tr('opens again here (File → Open, Ctrl+O)')],
+    ['circuit', tr('Project'), tr('opens again here (File → Open, Ctrl+O)')],
     ['png', tr('PNG picture'), view],
     ['svg', tr('SVG picture'), noSvg ? tr('not for the 3D view') : tr`${view} (scalable)`],
     ['cir', tr('SPICE netlist'), tr('for other circuit simulators')],

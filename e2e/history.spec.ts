@@ -15,31 +15,31 @@ test('version history: the autosave comes back, and an older version can be open
   await addPart(page, 'LED');
   await page.goto('about:blank');
   await page.goto('/');
-  await expect(part('led1')).toBeVisible();
+  await expect(part('D1')).toBeVisible();
 
   // An example that was only looked at is not a version; a changed one is, with how it was opened.
   await menu(page, 'Circuits', 'LED with resistor');
-  await expect(part('d')).toBeVisible();
+  await expect(part('R1')).toBeVisible();
   await menu(page, 'File', 'Version history');
   await expect(rows).toHaveCount(1);
   await dialog.getByRole('button', { name: 'Close' }).click();
   await addPart(page, 'LED');
-  await expect(part('led1')).toBeVisible();
-  await menu(page, 'File', 'New (empty board)');
-  await expect(part('d')).toBeHidden();
+  await expect(part('D2')).toBeVisible();
+  await menu(page, 'File', 'New (empty)');
+  await expect(part('R1')).toBeHidden();
   await menu(page, 'File', 'Version history');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('2 × LED');
 
   await rows.nth(0).getByRole('button').click();
   await expect(dialog).toBeHidden();
-  await expect(part('led1')).toBeVisible();
+  await expect(part('D2')).toBeVisible();
   await menu(page, 'File', 'Version history');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('Open now');
   await dialog.getByRole('button', { name: 'Close' }).click();
   await page.keyboard.press('Control+z');
-  await expect(part('d')).toBeHidden();
+  await expect(part('R1')).toBeHidden();
 });
 
 test('a page loaded again before its link has followed the last change keeps the change', async ({ page }) => {
@@ -47,7 +47,7 @@ test('a page loaded again before its link has followed the last change keeps the
   await expect(page).toHaveURL(/#./);
   await page.evaluate(() => (history.replaceState = () => {})); // (the link stays behind)
   await addPart(page, 'LED');
-  await expect(page.locator('[data-part="led1"]')).toBeVisible();
+  await expect(page.locator('[data-part="D1"]')).toBeVisible();
   await page.reload();
-  await expect(page.locator('[data-part="led1"]')).toBeVisible();
+  await expect(page.locator('[data-part="D1"]')).toBeVisible();
 });

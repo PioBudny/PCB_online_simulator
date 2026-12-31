@@ -221,7 +221,8 @@ export class FileActions {
   async exportImage(kind: 'png' | 'svg') {
     try {
       const pic = await this.page.picture(kind);
-      if (pic) download(`${this.name}-${this.page.viewName()}.${kind}`, await blobOf(pic, SAVE_FORMATS[kind].type));
+      const view = this.page.viewName();
+      if (pic) download(`${this.name === view ? view : `${this.name}-${view}`}.${kind}`, await blobOf(pic, SAVE_FORMATS[kind].type));
     } catch (e) {
       console.error(e);
       this.tell(tr('The picture could not be made.'), true);

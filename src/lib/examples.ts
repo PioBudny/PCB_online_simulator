@@ -21,6 +21,15 @@ export async function example(name: string, view: 'pcb' | 'sch'): Promise<Circui
   if (!c) throw new Error(`no example ${name}`);
   return whole(c);
 }
+/** Is this circuit one of the ready ones, as it was opened? */
+export async function isExample(c: Circuit, view: 'pcb' | 'sch'): Promise<boolean> {
+  const key = (x: Circuit) => JSON.stringify([
+    x.parts.map((p) => [p.id, p.type, p.x, p.y, p.rot, p.side, p.fp, Object.entries(p.p).sort(([a], [b]) => (a < b ? -1 : 1))]),
+    x.wires.map((w) => [w.a.on, w.b.on, w.color]), x.pcb && [x.pcb.w, x.pcb.h, x.pcb.tracks, x.pcb.vias, x.pcb.zones.length], x.sch && [x.sch.at, x.sch.wires],
+  ]);
+  const mine = key(c);
+  return (await get()).some((e) => e[view]?.parts.length === c.parts.length && key(whole(e[view]!)) === mine);
+}
 /** What the first visit starts with: an NE555 blinker whose speed a knob sets. */
 export async function starter(): Promise<Doc> {
   const name = 'NE555 LED blinker with a speed knob (potentiometer)';
