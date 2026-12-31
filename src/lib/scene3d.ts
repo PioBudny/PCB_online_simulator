@@ -312,8 +312,8 @@ function allPinMarks(c: Circuit, list: PartInst[]) {
 }
 
 /** The light of a lit lamp: a soft glow in the air around it and a colored spot on the board under it. Neither is
- *  picked by the mouse nor casts shadows. The board is brighter than the screen can show, so added light
- *  would not show on it: the light also tints what is under it (multiplies it by the lamp's color).
+ *  picked by the mouse nor casts shadows. The board is dark, so its spot is added light: a tint
+ *  (which multiplies by the lamp's color) would leave a burnt-looking stain on it.
  *  `userData.restyle` changes its color, brightness and place in place. */
 let haloTexture: THREE.CanvasTexture | undefined;
 type Halo = Extract<Solid, { halo: number }>;
@@ -330,7 +330,7 @@ function halo(s: Halo) {
     return o;
   });
   const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const floor = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ ...tint, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+  const floor = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ ...add, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
   floor.renderOrder = -1; // under the lamp: drawn before the see-through lens over it
   const restyle = ([s]: Solid[]) => {
     const h = s as Halo;
@@ -342,7 +342,7 @@ function halo(s: Halo) {
       o.position.copy(V(...h.at));
     }
     floor.material.color.set(h.color);
-    floor.material.opacity = 0.7 * glow;
+    floor.material.opacity = 0.6 * glow;
     floor.scale.setScalar(h.halo * 2.8);
     floor.position.copy(V(h.at[0], h.at[1], 0.03));
   };
