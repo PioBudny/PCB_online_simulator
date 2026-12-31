@@ -548,7 +548,7 @@
   /* In the schematic the layer buttons show which board view V or P goes back to. */
   .layers.dim button.on { background: var(--hover); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
   .failed { color: var(--error); font-size: 0.8rem; }
-  .notice { font-size: 0.8rem; color: var(--muted); max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .notice { font-size: 0.8rem; color: var(--muted); max-width: 40vw; min-width: 4rem; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .time { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 5.5rem; text-align: right; }
   .slider { display: flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; color: var(--muted); }
   /* Shorter in a narrow window, so that the buttons after them stay on it in every language. */

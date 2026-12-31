@@ -42,7 +42,7 @@ export function wireGroups(s: Schematic): string[][] {
   return [...by.values()].map((g) => [...g].sort());
 }
 
-/** Text beside a symbol: the part's value (or its name), on a side without pins. `box` is the space it takes. */
+/** Text beside a symbol: the part's designator and value (or its name), on a side without pins. `box` is the space it takes. */
 export type Caption = { ref: string; text: string; x: number; y: number; anchor: 'start' | 'middle' | 'end'; box: Box };
 const CHAR = 0.4;
 export function captions(c: Circuit, list: SymAt[]): Caption[] {
@@ -51,7 +51,7 @@ export function captions(c: Circuit, list: SymAt[]): Caption[] {
     const inst = c.parts.find((p) => p.id === ref);
     if (!inst || sym.center) continue;
     const def = PART[inst.type];
-    const text = tr(def.label(inst.p)) || nameOf(def);
+    const text = `${ref} ${tr(def.label(inst.p)) || nameOf(def)}`;
     const [x0, y0, x1, y1] = extent(sym, at);
     const dirs = Object.values(sym.pins).map(([, , dx, dy]) => dirWorld(at, dx, dy));
     const w = text.length * CHAR;
@@ -61,6 +61,13 @@ export function captions(c: Circuit, list: SymAt[]): Caption[] {
       out.push({ ref, text, x: (x0 + x1) / 2, y, anchor: 'middle', box: [(x0 + x1) / 2 - w / 2, y - 0.6, (x0 + x1) / 2 + w / 2, y + 0.1] });
     } else {
       const right = !dirs.some((d) => d.x > 0);
+      if (!right && dirs.some((d) => d.x < 0)) {
+        // Pins on both sides (a chip): under the body, right of the pins at the bottom (its ground).
+        const body = boxWorld(at, sym.body), low = Object.values(sym.pins).filter(([, , dx, dy]) => dirWorld(at, dx, dy).y > 0).map(([px, py]) => toWorld(at, px, py).x);
+        const x = low.length ? Math.max(...low) + 0.6 : body[0], y = body[3] + 0.7;
+        out.push({ ref, text, x, y, anchor: 'start', box: [x, y - 0.6, x + w, y + 0.1] });
+        continue;
+      }
       const x = right ? x1 + 0.45 : x0 - 0.45;
       const y = (y0 + y1) / 2 + 0.25;
       out.push({ ref, text, x, y, anchor: right ? 'start' : 'end', box: [right ? x : x - w, y - 0.6, right ? x + w : x, y + 0.1] });
@@ -74,7 +81,7 @@ const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const BEND = 2;
 const CROSS = 3;
 /** How many times the wires are drawn again when a net finds no way. */
-const TRIES = 5;
+const TRIES = 12;
 
 /** Binary heap of [cost, state]. */
 class Heap {
@@ -113,16 +120,20 @@ class Heap {
 /** The wires of the schematic. Nets are drawn one after another, so one that comes late can find its pin closed in by
  *  the others: then all is drawn again with that net first, and the drawing with the fewest nets left over is kept. */
 export function route(c: Circuit, s: Schematic): Group[] {
-  const first: number[] = [];
+  let first: number[] = [];
+  const seen = new Set<string>(['']);
   let best: Group[] = [];
   let left = Infinity;
   for (let k = 0; k < TRIES; k++) {
     const out = attempt(c, s, first);
     const failed = out.flatMap((g, i) => (g.branches.some((b) => b.air) ? [i] : []));
     if (failed.length < left) (best = out), (left = failed.length);
-    const more = failed.filter((i) => !first.includes(i));
-    if (!more.length) break;
-    first.unshift(...more);
+    if (!failed.length) break;
+    // An order that was tried already: the other way round.
+    first = [...failed, ...first.filter((i) => !failed.includes(i))];
+    if (seen.has(`${first}`)) first.reverse();
+    if (seen.has(`${first}`)) break;
+    seen.add(`${first}`);
   }
   return best;
 }
@@ -169,6 +180,9 @@ function attempt(c: Circuit, s: Schematic, first: number[]): Group[] {
   const groups = wireGroups(s)
     .map((g) => g.filter((r) => pins.has(r)))
     .filter((g) => g.length > 1);
+  // The place in front of a pin with a wire: other wires may take it, but pay, so that they do not close the pin in.
+  const front = new Map<string, number>();
+  groups.forEach((g, i) => { for (const r of g) { const { p, d } = pins.get(r)!; front.set(K(p.x + d.x, p.y + d.y), i); } });
   const span = (g: string[]) => {
     const ps = g.map((r) => pins.get(r)!.p);
     return Math.max(...ps.map((p) => p.x)) - Math.min(...ps.map((p) => p.x)) + Math.max(...ps.map((p) => p.y)) - Math.min(...ps.map((p) => p.y));
@@ -275,7 +289,7 @@ function attempt(c: Circuit, s: Schematic, first: number[]): Group[] {
           const perpendicular = t && (nd % 2 === 0 ? t.v !== undefined && t.v !== gi : t.h !== undefined && t.h !== gi);
           const along = t && (nd % 2 === 0 ? t.h !== undefined && t.h !== gi : t.v !== undefined && t.v !== gi);
           if (along) continue;
-          let c2 = cost + 1 + (dir !== 4 && dir !== nd ? BEND : 0) + (perpendicular ? CROSS : 0) + (soft.has(nk) ? 2 : 0);
+          let c2 = cost + 1 + (dir !== 4 && dir !== nd ? BEND : 0) + (perpendicular ? CROSS : 0) + (soft.has(nk) ? 2 : 0) + ((front.get(nk) ?? gi) !== gi ? 20 : 0);
           if (st === s0 && (dx !== out.x || dy !== out.y)) c2 += 0.5;
           const ns = idx(nx, ny, nd);
           if (c2 < dist[ns]) {

@@ -524,7 +524,11 @@ export class BoardTool {
   flip(id: string) {
     const p = this.host.plain().parts.find((q) => q.id === id);
     if (!p || offBoard(p.type)) return;
-    if (!this.change(id, { side: p.side ? undefined : 'b' })) this.host.tell(tr('There is no room for it on the other side.'), true);
+    // Mirrored left to right about the middle of its pads, as KiCad does: the pads stay where they are, as far as they can.
+    const next: PartInst = { ...p, side: p.side ? undefined : 'b', rot: (4 - p.rot) % 4 };
+    const mid = (q: PartInst) => { const l = pinPositions(q); return { x: (Math.min(...l.map((a) => a.x)) + Math.max(...l.map((a) => a.x))) / 2, y: (Math.min(...l.map((a) => a.y)) + Math.max(...l.map((a) => a.y))) / 2 }; };
+    const [a, b] = [mid(p), mid(next)];
+    if (!this.change(id, { side: next.side, rot: next.rot, x: snap(p.x + a.x - b.x), y: snap(p.y + a.y - b.y) })) this.host.tell(tr('There is no room for it on the other side.'), true);
   }
 
   /** Moves what is selected by grid steps (the arrow keys). */

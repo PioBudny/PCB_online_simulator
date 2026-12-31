@@ -89,8 +89,8 @@
 
 <style>
   .menubar { display: flex; background: var(--bar); border-bottom: 1px solid var(--line); font-size: 0.9rem; }
-  .menu { position: relative; }
-  .right { margin-left: auto; display: flex; align-items: center; gap: 0.4rem; padding: 0 0.5rem; }
+  .menu { position: relative; flex: none; }
+  .right { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: 0.4rem; padding: 0 0.5rem; }
   button { border: none; background: none; border-radius: 0; padding: 0.35rem 0.75rem; }
   .menu > button.active, .menu > button:hover { background: var(--hover); }
   .items { position: absolute; z-index: 20; top: 100%; left: 0; min-width: 13rem; background: var(--surface); border: 1px solid var(--control-line); box-shadow: 0 4px 12px var(--shadow); display: flex; flex-direction: column; }
