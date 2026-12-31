@@ -109,8 +109,8 @@ function build(c: Circuit, cu: Copper, node: string): Model {
   return model;
 }
 
-/** The voltage lost along a net's copper, or null when it has no copper that carries anything. `ref`: one of its pads. */
-export function dropMap(c: Circuit, ref: string, into: Record<string, number>): DropMap | null {
+/** The voltages in a net's copper (V, against the pad `from`), or null when nothing flows in it. */
+function solved(c: Circuit, ref: string, into: Record<string, number>) {
   const cu = copperOf(c), node = cu.node.get(ref);
   if (!node) return null;
   const m = build(c, cu, node), flow = new Float64Array(m.net.n);
@@ -122,7 +122,41 @@ export function dropMap(c: Circuit, ref: string, into: Record<string, number>): 
   m.net.leak.fill(0);
   m.net.leak[zero] = 1e3;
   flow[zero] -= flow.reduce((a, x) => a + x, 0);
-  const x = m.net.solve(flow, m.last, 1e-7), v = (n: number) => Math.abs(x[n] - x[zero]);
+  const x = m.net.solve(flow, m.last, 1e-7);
+  return { m, from, v: (n: number) => x[n] - x[zero] };
+}
+
+/** The current that flows from place to place in a net's copper areas and tracks (A): what makes the magnetic field. */
+export function currents(c: Circuit, ref: string, into: Record<string, number>): { layer: Layer; w: number; a: Pt; b: Pt; i: number }[] {
+  const s = solved(c, ref, into);
+  if (!s) return [];
+  const { m, v } = s, { nx, ny, s: size } = m.grid, out = m.bits.map((q) => ({ layer: q.layer, w: q.w, a: q.a, b: q.b, i: ((v(q.u) - v(q.v)) * q.w) / (SQUARE * dist(q.a, q.b)) }));
+  const by = new Map<Layer, Float64Array>();
+  for (const q of m.cells) (by.get(q.layer) ?? by.set(q.layer, new Float64Array(nx * ny).fill(NaN)).get(q.layer)!)[q.k] = v(q.n);
+  // The cells in blocks: the current of each as one piece across it.
+  const f = Math.max(1, Math.round(mm(1.2) / size)), wide = f * size;
+  for (const [layer, u] of by) for (let j0 = 0; j0 < ny; j0 += f) for (let i0 = 0; i0 < nx; i0 += f) {
+    let [x, y] = [0, 0];
+    for (let j = j0; j < Math.min(ny, j0 + f); j++) for (let i = i0; i < Math.min(nx, i0 + f); i++) {
+      const k = j * nx + i;
+      if (Number.isNaN(u[k])) continue;
+      if (i + 1 < nx && !Number.isNaN(u[k + 1])) x += (u[k] - u[k + 1]) / SQUARE;
+      if (j + 1 < ny && !Number.isNaN(u[k + nx])) y += (u[k] - u[k + nx]) / SQUARE;
+    }
+    // Current times way: as a piece of wire as long as the block.
+    const l = Math.hypot(x, y);
+    if (!l) continue;
+    const p = { x: (i0 + f / 2) * size, y: (j0 + f / 2) * size }, dx = (x / l) * (wide / 2), dy = (y / l) * (wide / 2);
+    out.push({ layer, w: wide, a: { x: p.x - dx, y: p.y - dy }, b: { x: p.x + dx, y: p.y + dy }, i: (l * size) / wide });
+  }
+  return out;
+}
+
+/** The voltage lost along a net's copper, or null when it has no copper that carries anything. `ref`: one of its pads. */
+export function dropMap(c: Circuit, ref: string, into: Record<string, number>): DropMap | null {
+  const s = solved(c, ref, into);
+  if (!s) return null;
+  const { m, from } = s, v = (n: number) => Math.abs(s.v(n));
   const areas = new Map<Layer, Float64Array>();
   let max = 0;
   for (const q of m.cells) { const a = areas.get(q.layer) ?? areas.set(q.layer, new Float64Array(m.grid.nx * m.grid.ny).fill(NaN)).get(q.layer)!; a[q.k] = v(q.n); max = Math.max(max, a[q.k]); }

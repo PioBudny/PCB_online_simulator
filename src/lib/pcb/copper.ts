@@ -44,6 +44,8 @@ export type Copper = {
   /** Distance (pitches) a node keeps from others by the classes of its nets, where it is not the board's usual one; the
    *  usual and the largest one. */
   clear: Map<string, number>; usual: number; most: number;
+  /** What two nodes keep from each other because their classes say so (0: nothing). */
+  between(a: string, b: string): number;
   /** For the currents, worked out when first asked for. */
   meshes?: Mesh[];
 };
@@ -106,7 +108,7 @@ export const partsOn = (cu: Copper, nodes: Iterable<string>) => new Set([...node
 /** The distance two pieces of copper must keep (pitches): the larger one of their classes. Only the usual one to a pad of a
  *  part the other net is joined to as well: there the part itself sets how far apart its pads are. */
 export function apart(cu: Copper, x: Item, y: Item) {
-  const [a, b] = [cu.node.get(x.ref)!, cu.node.get(y.ref)!], d = Math.max(cu.clear.get(a) ?? cu.usual, cu.clear.get(b) ?? cu.usual);
+  const [a, b] = [cu.node.get(x.ref)!, cu.node.get(y.ref)!], d = Math.max(cu.clear.get(a) ?? cu.usual, cu.clear.get(b) ?? cu.usual, cu.between(a, b));
   if (d <= cu.usual || (x.kind !== 'pad' && y.kind !== 'pad')) return d;
   const shares = (pad: Item, other: string) => pad.kind === 'pad' && cu.members.get(other)!.some((q) => q.kind === 'pad' && partOf(q.ref) === partOf(pad.ref));
   return shares(x, b) || shares(y, a) ? cu.usual : d;
@@ -152,6 +154,7 @@ function connect(c: Circuit): Copper {
   const areas: { id: string; fill: Fill; root: number; layer: number; net: string }[] = [];
   const r = b.rules, usual = mm(r.clear), byId = new Map(b.nets.map((n) => [n.id, mm(classOf(b, n).clear)]));
   const keep = (ids?: Iterable<string>) => { const l = [...(ids ?? [])].map((id) => byId.get(id) ?? usual); return l.length ? Math.max(...l) : usual; };
+  const far = betweenOf(b), farther = (p: Iterable<string>, q: Iterable<string>) => { let d = 0; if (far) for (const x of p) for (const y of q) d = Math.max(d, far(x, y)); return d; };
   for (const z of [...b.zones].sort((p, q) => (q.top ?? 0) - (p.top ?? 0))) {
     const bit = BIT[z.layer];
     if (!(bit & maskOf(b)) || z.pts.length < 3) continue;
@@ -162,9 +165,9 @@ function connect(c: Circuit): Copper {
       if (nets.get(u.find(x.k))?.has(z.net) && x.join !== 'none') {
         mine.push(x);
         if (x.kind === 'pad' && x.join !== 'solid') own.push(x);
-      } else foreign.push({ shape: x, gap: x.kind === 'pad' && parts.has(partOf(x.ref)) ? Math.max(usual, mm(0.2)) : Math.max(wide, keep(nets.get(u.find(x.k)))) });
+      } else foreign.push({ shape: x, gap: x.kind === 'pad' && parts.has(partOf(x.ref)) ? Math.max(usual, mm(0.2)) : Math.max(wide, keep(nets.get(u.find(x.k))), farther([z.net], nets.get(u.find(x.k)) ?? [])) });
     }
-    const before = areas.filter((a) => a.layer === bit && !(z.net && a.net === z.net)).map((a) => ({ fill: a.fill, gap: Math.max(wide, keep([a.net])) }));
+    const before = areas.filter((a) => a.layer === bit && !(z.net && a.net === z.net)).map((a) => ({ fill: a.fill, gap: Math.max(wide, keep([a.net]), farther([z.net], [a.net])) }));
     const kin = areas.filter((a) => a.layer === bit && z.net && a.net === z.net);
     for (const fill of fillZone({ zone: z.pts, board: edgeOf(b), edge: mm(r.edge), foreign, own, before, thermal: mm(0.4), spoke: mm(Math.max(0.5, r.min)), least: mm(r.min) })) {
       const on = (p: Pt) => inside(p, fill.outer) && !fill.holes.some((h) => inside(p, h));
@@ -189,7 +192,17 @@ function connect(c: Circuit): Copper {
     if (n) (nets.get(name) ?? nets.set(name, new Set()).get(name)!).add(n);
   }
   const clear = new Map([...nets].map(([name, ids]): [string, number] => [name, keep(ids)]).filter(([, d]) => Math.abs(d - usual) > 1e-6));
-  return { items, index, node, clear, usual, most: Math.max(usual, ...clear.values()), members, areas: areas.map((a) => ({ id: a.id, fill: a.fill, layer: a.layer, node: names.get(u.find(a.root))! })), nets, want };
+  return { items, index, node, clear, usual, most: Math.max(usual, ...clear.values(), ...(b.between ?? []).map((k) => mm(k.clear))), between: (p, q) => (far ? farther(nets.get(p) ?? [], nets.get(q) ?? []) : 0), members, areas: areas.map((a) => ({ id: a.id, fill: a.fill, layer: a.layer, node: names.get(u.find(a.root))! })), nets, want };
+}
+
+/** The distance the classes of two nets ask for between them (pitches). */
+function betweenOf(b: Pcb) {
+  if (!b.between?.length) return null;
+  const cls = new Map(b.nets.map((n) => [n.id, n.cls ?? ''])), list = b.between;
+  return (p: string, q: string) => {
+    const [x, y] = [cls.get(p), cls.get(q)];
+    return x === undefined || y === undefined || p === q ? 0 : mm(list.reduce((d, k) => ((k.a === x && k.b === y) || (k.a === y && k.b === x) ? Math.max(d, k.clear) : d), 0));
+  };
 }
 
 /** Whether two islands lie over each other. */

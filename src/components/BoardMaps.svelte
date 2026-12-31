@@ -1,7 +1,7 @@
 <svelte:options namespace="svg" />
 
 <script lang="ts">
-  // The temperature map and the voltage-drop map in the 2D board's picture, over its copper.
+  // The temperature map, the voltage-drop map and the field with its lines in the 2D board's picture, over its copper.
   import { si } from '../lib/parts/format';
   import type { Circuit } from '../lib/circuit';
   import { area } from '../lib/place';
@@ -12,7 +12,14 @@
 
   /** `show`: the maps under the parts, or the values over them. */
   let { show, maps, circuit, path = '', layers = [] }: { show: 'maps' | 'values'; maps: Maps; circuit: Circuit; path?: string; layers?: Layer[] } = $props();
-  const heat = $derived(maps.heat), drop = $derived(maps.drop);
+  const heat = $derived(maps.heat), drop = $derived(maps.drop), field = $derived(maps.field);
+  const r3 = (x: number) => +x.toFixed(3);
+  /** All lines as one path, and an arrow in the middle of each. */
+  const lines = $derived(field?.lines.map((l) => `M${l.filter((_, k) => k % 2 === 0 || k === l.length - 1).map((p) => `${r3(p.x)} ${r3(p.y)}`).join('L')}`).join('') ?? '');
+  const arrows = $derived(field?.lines.map((l) => {
+    const k = l.length >> 1, [p, q] = [l[Math.max(0, k - 1)], l[Math.min(l.length - 1, k + 1)]], d = Math.hypot(q.x - p.x, q.y - p.y) || 1, u = { x: (q.x - p.x) / d, y: (q.y - p.y) / d }, a = field!.apart * 0.28, m = l[k];
+    return `M${r3(m.x + u.x * a)} ${r3(m.y + u.y * a)}L${r3(m.x - u.x * a - u.y * a * 0.8)} ${r3(m.y - u.y * a + u.x * a * 0.8)}L${r3(m.x - u.x * a + u.y * a * 0.8)} ${r3(m.y - u.y * a - u.x * a * 0.8)}Z`;
+  }).join('') ?? '');
   const hot = $derived(heat ? heat.parts.filter((p) => p.t > heat.ambient + 5).slice(0, 12) : []);
   /** The pads that lose the most, one for each place. */
   const worst = $derived.by(() => {
@@ -28,6 +35,12 @@
 {#if heat}
   <g class="map" clip-path="url(#map-clip)" data-map="heat">
     <image href={heat.url} width={heat.grid.nx * heat.grid.s} height={heat.grid.ny * heat.grid.s} preserveAspectRatio="none" />
+  </g>
+{/if}
+{#if field?.max}
+  <g class="map field" clip-path="url(#map-clip)" data-map={field.kind} data-lines={field.lines.length}>
+    <image href={field.url} width={field.w} height={field.h} preserveAspectRatio="none" />
+    <path class="shade" d={lines} stroke-width={field.apart * 0.16} /><path class="line" d={lines} stroke-width={field.apart * 0.07} /><path class="arrow" d={arrows} stroke-width={field.apart * 0.06} />
   </g>
 {/if}
 {#if drop}
@@ -59,6 +72,11 @@
 <style>
   .map { pointer-events: none; }
   .map image { opacity: 0.85; }
+  .field image { opacity: 0.72; }
+  .field path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+  .field .shade { stroke: #0007; }
+  .field .line { stroke: #fff; }
+  .field .arrow { fill: #fff; stroke: #000a; }
   .map .cells { image-rendering: pixelated; }
   .map line { stroke-linecap: round; }
   .tags { pointer-events: none; }

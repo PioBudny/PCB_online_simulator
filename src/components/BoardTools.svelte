@@ -4,7 +4,7 @@
   import { tr } from '../lib/i18n';
   import type { Settings } from '../lib/settings';
   import { LAYER_COLORS, LAYER_NAMES, PRINT_NAMES, TEXT_LAYERS, toMm } from '../lib/pcb/types';
-  import { GRIDS, ROUTE_MODES, SHAPES, TOOLS, WIDTHS, type BoardTool, type ToolName } from '../lib/pcb/tool.svelte';
+  import { GRIDS, ROUTE_MODES, SHAPES, STEPS, TOOLS, VIAS, WIDTHS, type BoardTool, type ToolName } from '../lib/pcb/tool.svelte';
   import { airwires } from '../lib/pcb/ratsnest';
   import type { Circuit } from '../lib/circuit';
 
@@ -75,7 +75,22 @@
     {:else}<span class="hint">{tr('Click a straight piece of the track that is too short')}</span>{/if}
     <button data-lengths onclick={() => tool.openWindow('lengths')}>{tr('All lengths…')}</button>
   {:else if tool.tool === 'via'}
-    <span class="hint">{tr`Via ${pcb.rules.via} mm, hole ${pcb.rules.drill} mm`}</span>
+    <label><select bind:value={tool.viaMode} data-via-mode aria-label={tr('What the via tool puts')} onchange={() => ((tool.corners = []), (tool.plan = null))}>
+      <option value="one">{tr('One via')}</option><option value="grid">{tr('Grid of vias')}</option>
+    </select></label>
+    {#if tool.viaMode === 'grid'}
+      <label title={tr('Distance between the vias, across and down')}>{tr('Every')}
+        <select bind:value={tool.gridStep.x} data-grid-x>{#each STEPS as s}<option value={s}>{s}</option>{/each}</select> ×
+        <select bind:value={tool.gridStep.y} data-grid-y aria-label={tr('Distance between the rows')}>{#each STEPS as s}<option value={s}>{s}</option>{/each}</select> mm</label>
+      <label title={tr('Every other row is moved by half the distance')}><input type="checkbox" bind:checked={tool.gridStep.stagger} data-grid-stagger style="width: auto" /> {tr('Staggered')}</label>
+      <label>{tr('Via')}
+        <select value={tool.gridVia ? `${tool.gridVia.d}/${tool.gridVia.h}` : ''} data-grid-via onchange={(e) => { const [d, h] = e.currentTarget.value.split('/').map(Number); tool.gridVia = d ? { d, h } : null; }}>
+          <option value="">{tr('as the net')}</option>{#each VIAS as [d, h]}<option value={`${d}/${h}`}>{d} / {h} mm</option>{/each}
+        </select></label>
+      <label>{tr('Net')}
+        <select bind:value={tool.gridNet} data-grid-net><option value="">{tr('of the copper there')}</option>{#each pcb.nets as n (n.id)}<option value={n.id}>{n.name}</option>{/each}</select></label>
+      <span class="hint" role="status">{tool.corners.length && tool.plan?.ok ? tr`${tool.plan.vias.length} vias` : tr('Click two opposite corners')}</span>
+    {:else}<span class="hint">{tr`Via ${pcb.rules.via} mm, hole ${pcb.rules.drill} mm`}</span>{/if}
   {:else if tool.tool === 'zone'}
     <span class="hint">{tr('Click the corners, then the first one again')}</span>
     <button onclick={() => tool.addZone()}>{tr('Fill the whole board')}</button>

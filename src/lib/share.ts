@@ -5,7 +5,7 @@ import { emptyDoc, emptySch, syncEnds, terminal, type Circuit, type Doc, type En
 import { PART } from './parts';
 import { cutRing, edgeOf } from './pcb/edge';
 import { footprintOf, footprintsOf, offBoard } from './pcb/footprints';
-import { emptyPcb, layersOf, LAYERS, RULES, snap, TEXT_LAYERS, type BoardText, type Cut, type Layer, type Net, type NetClass, type PadEdit, type Pcb, type Rules, type Stack } from './pcb/types';
+import { emptyPcb, layersOf, LAYERS, RULE_LIST, RULES, snap, TEXT_LAYERS, type Between, type BoardText, type Cut, type Layer, type Net, type NetClass, type PadEdit, type Pcb, type Rules, type Stack } from './pcb/types';
 import type { Params } from './parts/types';
 import { cleanScopes } from './scopes';
 import { useLib, withLib } from './partfile';
@@ -124,7 +124,7 @@ export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
     seen.add(s);
     return s;
   };
-  const rules = Object.fromEntries(Object.entries(RULES).map(([k, v]) => [k, typeof b.rules?.[k as keyof Rules] === 'number' && b.rules[k as keyof Rules] >= 0.02 && b.rules[k as keyof Rules] <= 10 ? b.rules[k as keyof Rules] : v])) as Rules;
+  const rules = Object.fromEntries(Object.entries(RULES).map(([k, v]) => [k, typeof b.rules?.[k as keyof Rules] === 'number' && b.rules[k as keyof Rules] >= (/^(ring|edge|holes|silk|parts)$/.test(k) ? 0 : 0.02) && b.rules[k as keyof Rules] <= 20 ? b.rules[k as keyof Rules] : v])) as Rules;
   const pins = new Set(parts.flatMap((p) => PART[p.type].pins.map((q) => `${p.id}.${q.id}`)));
   const used = new Set<string>();
   const nets: Net[] = listOf<Net>(b.nets, 2000).map((n) => ({
@@ -137,9 +137,14 @@ export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
   const word = (v: unknown, max: number) => String(v ?? '').replace(/[^\p{L}\p{N}_+\-./ ()~#]/gu, '').slice(0, max);
   const within = (v: unknown, lo: number, hi: number, or: number) => (typeof v === 'number' && v >= lo && v <= hi ? v : or);
   const seenClass = new Set<string>();
-  const classes = listOf<NetClass>(b.classes, 50).map((k) => ({ id: name(k.id), name: word(k.name, 24), track: within(k.track, 0.05, 20, rules.track), clear: within(k.clear, 0.05, 20, rules.clear), via: within(k.via, 0.2, 10, rules.via), drill: within(k.drill, 0.1, 9, rules.drill) }))
+  const classes = listOf<NetClass>(b.classes, 50).map((k) => ({ id: name(k.id), name: word(k.name, 24), track: within(k.track, 0.05, 20, rules.track), clear: within(k.clear, 0.05, 20, rules.clear), via: within(k.via, 0.2, 10, rules.via), drill: within(k.drill, 0.1, 9, rules.drill),
+    ...Object.fromEntries(([['min', 0.02, 20], ['most', 0.1, 10000], ['vias', 0, 1000], ['skew', 0, 1000]] as const).flatMap(([f, lo, hi]) => (typeof k[f] === 'number' && k[f]! >= lo && k[f]! <= hi ? [[f, k[f]]] : []))) }))
     .filter((k) => k.id && k.name && !seenClass.has(k.id) && seenClass.add(k.id));
   for (const n of nets) if (n.cls && n.cls !== 'power' && n.cls !== 'hv' && !seenClass.has(n.cls)) delete n.cls;
+  const known = (id: unknown): id is string => id === '' || id === 'power' || id === 'hv' || seenClass.has(id as string);
+  const between = listOf<Between>(b.between, 100).filter((k) => known(k.a) && known(k.b)).map((k) => ({ a: k.a, b: k.b, clear: within(k.clear, 0.02, 50, rules.clear) }));
+  const checks = Object.fromEntries(RULE_LIST.flatMap((r) => { const v = b.checks?.[r]; return v === 'error' || v === 'warning' || v === 'off' ? [[r, v]] : []; }));
+  const waived = (Array.isArray(b.waived) ? b.waived : []).filter((s) => typeof s === 'string' && s.length < 120 && /^[a-z]+:[\p{L}\p{N}_+\-.,/~#]*$/u.test(s)).slice(0, 500);
   const w = size(b.w, base.w), h = size(b.h, base.h), corners = listOf<Pt>(b.shape, 400).filter(real).map((p) => ({ x: Math.min(w, Math.max(0, num(p.x))), y: Math.min(h, Math.max(0, num(p.y))) }));
   const shape = corners.length > 2 ? corners : undefined, round = within(b.round, 0.001, 100, 0);
   const cuts = listOf<Cut>(b.cuts, 300).map((k) => ({ id: id(k.id, 'c'), pts: listOf<Pt>(k.pts, 200).filter(real).map(pt), r: within(k.r, 0, 100, 0) })).filter((k) => k.pts.length && (k.pts.length > 2 || k.r > 0.01) && cutRing(k).length > 2);
@@ -150,7 +155,7 @@ export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
     tracks: listOf<Pcb['tracks'][0]>(b.tracks, 20000).filter((t) => LAYERS.includes(t.layer) && real(t.a) && real(t.b)).map((t) => ({ id: id(t.id, 't'), layer: layer(t.layer), w: width(t.w, 0.1), a: pt(t.a), b: pt(t.b) })).filter((t) => t.a.x !== t.b.x || t.a.y !== t.b.y),
     vias: listOf<Pcb['vias'][0]>(b.vias, 5000).filter(real).map((v) => { const d = width(v.d, 0.315); return { id: id(v.id, 'v'), ...pt(v), d, h: Math.min(width(v.h, 0.1575), snap(d * 0.9)), ...(typeof v.net === 'string' && v.net && { net: v.net.slice(0, 20) }) }; }),
     zones: listOf<Pcb['zones'][0]>(b.zones, 200).map((z) => ({ id: id(z.id, 'z'), layer: layer(z.layer), pts: listOf<Pt>(z.pts, 500).filter(real).map(pt), net: String(z.net ?? '').slice(0, 20), ...(int(z.top) && { top: int(z.top) }) })).filter((z) => z.pts.length > 2 && (kept.has(z.net) || (z.net = '', true))),
-    nets, rules, ...(shape && { shape }), ...(round && { round }), ...(cuts.length && { cuts }), ...(texts.length && { texts }), ...(classes.length && { classes }), ...(stack && { stack }), ...(b.pair && typeof b.pair === 'object' && { pair: { w: within(b.pair.w, 0.05, 5, rules.track), gap: within(b.pair.gap, 0.05, 5, Math.max(rules.clear, 0.2)) } }),
+    nets, rules, ...(shape && { shape }), ...(round && { round }), ...(cuts.length && { cuts }), ...(texts.length && { texts }), ...(classes.length && { classes }), ...(between.length && { between }), ...(Object.keys(checks).length && { checks }), ...(waived.length && { waived }), ...(stack && { stack }), ...(b.pair && typeof b.pair === 'object' && { pair: { w: within(b.pair.w, 0.05, 5, rules.track), gap: within(b.pair.gap, 0.05, 5, Math.max(rules.clear, 0.2)) } }),
   };
   // An outline that crosses itself into nothing is no board.
   if (edgeOf(board).ring.length < 3) delete board.shape;

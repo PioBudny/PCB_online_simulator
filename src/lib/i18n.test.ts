@@ -19,7 +19,7 @@ import { FIDELITY } from './parts/models';
 import { GROUPS } from './parts/types';
 import { EXAMPLES } from './examples-list';
 import { ROUTE_MODES, SHAPES, TOOLS } from './pcb/tool.svelte';
-import { classesOf, emptyPcb, LAYER_NAMES, PRESETS, PRINT_NAMES, RULE_FIELDS } from './pcb/types';
+import { CHECKS, classesOf, emptyPcb, LAYER_NAMES, PRESETS, PRINT_NAMES, RULE_FIELDS } from './pcb/types';
 import { fabFiles } from './pcb/fab';
 import { READY } from './testboard';
 
@@ -76,7 +76,7 @@ function tables(): Map<string, string> {
   add('backdrops', ...BACKDROPS.map((b) => b.label));
   add('overlays', ...OVERLAYS.flatMap((o) => [o.name, o.hint]));
   add('models', ...Object.values(FIDELITY).flatMap((f) => [f.label, f.tip]));
-  add('layers', ...Object.values(LAYER_NAMES), ...PRESETS.map((p) => p.name), ...RULE_FIELDS.map((f) => f[1]), ...Object.values(PRINT_NAMES), ...classesOf(emptyPcb(10, 10, 4)).slice(0, 3).map((c) => c.name));
+  add('layers', ...Object.values(LAYER_NAMES), ...PRESETS.map((p) => p.name), ...RULE_FIELDS.map((f) => f[1]), ...Object.values(CHECKS).map((k) => k[1]), ...Object.values(PRINT_NAMES), ...classesOf(emptyPcb(10, 10, 4)).slice(0, 3).map((c) => c.name));
   add('tools', ...TOOLS.flatMap((t) => [t.name, t.hint]), ...ROUTE_MODES.map((m) => m[1]), ...SHAPES.map((m) => m[1]));
   add('windows', 'Outer copper', 'Inner copper', 'Under the outer layers', 'In the middle', 'Board', 'Permittivity', 'Parts', 'Values', 'Connections', 'Program', 'Text', ...READY.flatMap((e) => fabFiles(e.circuit(), 'x').map((f) => f.what)));
   add('files', ...FILE_FORMATS.flatMap((f) => [f.title, f.what, f.how, ...f.notes, f.example.does]));

@@ -5,9 +5,9 @@ real current in a live simulation. No backend and no accounts: the whole project
 sister of a breadboard simulator and shares its parts, its engine and its overlays; the drawing tools follow KiCad and Altium.
 
 - **Board**: 1, 2 or 4 copper layers, tracks with 45° bends that push others aside or go around them, vias as you change the
-  layer, filled copper areas, an autorouter, automatic placement, missing connections, design rule check.
+  layer, filled copper areas, an autorouter, automatic placement, missing connections, design rule check with a list to go through, limits for classes of nets, grids of vias.
 - Any outline, holes, slots and cut-outs, own texts, pads changed by hand, net classes, differential pairs, meanders,
-  impedance, maps of the board's temperature and of voltage drops, hints against interference (EMC).
+  impedance, maps of the board's temperature and of voltage drops, field lines (magnetic and electric), hints against interference (EMC).
 - **Files**: imports KiCad (`.kicad_pcb`) and Altium (`.PcbDoc`) boards; makes Gerber, drill, position (pos) and parts list files.
 - **Schematic**: a circuit of its own beside the board, with its own simulation; compared with the board and carried over to it.
 - **3D view** of the finished board, both sides.
@@ -40,7 +40,8 @@ rules in millimeters.
 - `pcb/zones.ts`: fills a copper area, with gaps and thermal spokes. `pcb/drc.ts`: the design rule check.
 - `pcb/edge.ts`: outline, holes and cut-outs. `pcb/strokes.ts`: letters as strokes. `pcb/sync.ts`: schematic against board.
 - `pcb/pair.ts`, `pcb/length.ts` (meanders), `pcb/impedance.ts` (field in a cut across the board), `pcb/emc.ts` (hints, ground vias).
-- `pcb/thermal.ts` and `pcb/drop.ts`: the two maps, networks of conductances on a grid (`pcb/raster.ts`).
+- `pcb/thermal.ts` and `pcb/drop.ts`: the two maps, networks of conductances on a grid (`pcb/raster.ts`). `pcb/field.ts`: the field
+  over the board (Biot–Savart; a coarse grid of potentials) and its lines. `pcb/viagrid.ts`: grids of vias.
 - `pcb/fab.ts`: Gerber X2, Excellon drill, position and parts list files, in one ZIP (`zip.ts`).
 - `pcb/tool.svelte.ts`: the tools in hand; `components/Board.svelte` draws the board and tells the tool where the mouse is.
 - `pcb/paint.ts`: the board as it is made (mask, gold, print), for the 3D view (`scene3d.ts`).

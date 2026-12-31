@@ -17,6 +17,8 @@ import { groundOf, guard, stitch, type Stitch } from './emc';
 import { goalOf, lengthsOf, tune, type Goal } from './length';
 import { pairDims, pairEnd, pairOf, pairPlan, type PairPlan, type PairState } from './pair';
 import { airwires, declare, foreign, newNet, syncNets } from './ratsnest';
+import type { Violation } from './drc';
+import { gridOptions, viaGrid, zoneVias, type GridOptions, type GridPlace } from './viagrid';
 import { apply, dragTrack, dragVia, finish, follow, itemAt, loops, merge, route, snapAt, splitAt, tiesOf, viaPlan, type From, type Plan, type Tie } from './router';
 import { BIT, classOf, layersOf, mm, nextId, snap, toMm, type Cut, type Layer, type Net, type Pcb, type TextLayer } from './types';
 
@@ -36,6 +38,9 @@ export const TOOLS: { id: ToolName; name: string; key: string; hint: string }[] 
 ];
 /** What a track being drawn does about copper in its way. */
 export const ROUTE_MODES = [['push', 'Push others aside'], ['around', 'Walk around'], ['mark', 'Mark what is in the way']] as const;
+/** Distances and sizes for grids of vias (mm). */
+export const STEPS = [0.6, 0.8, 1, 1.27, 1.5, 2, 2.54, 3, 4, 5, 7.5, 10];
+export const VIAS = [[0.45, 0.2], [0.5, 0.3], [0.6, 0.3], [0.8, 0.4], [1, 0.5], [1.2, 0.6], [1.6, 0.8]] as const;
 /** What the shape tool makes. */
 export const SHAPES = [['hole', 'Round hole'], ['slot', 'Slot'], ['rect', 'Rectangular cut-out'], ['cut', 'Cut-out with any corners'], ['outline', 'Outline of the board']] as const;
 export type ShapeKind = (typeof SHAPES)[number][0];
@@ -189,7 +194,7 @@ export class BoardTool {
     if (this.picking) return (this.picking = null), true;
     if (this.routing) return this.endRoute(), true;
     if (this.pairing) return (this.pairing = this.plan = null), true;
-    if (this.corners.length) return (this.corners = []), true;
+    if (this.corners.length) return (this.corners = []), this.gridding && (this.plan = null), true;
     if (this.from) return (this.from = null), true;
     if (this.measured) return (this.measured = null), true;
     if (this.group.length) return (this.group = []), true;
@@ -207,7 +212,11 @@ export class BoardTool {
       this.replan(o.join);
     } else if (this.tool === 'pair') this.planPair(p);
     else if (this.tool === 'tune') this.planTune(p);
-    else if (this.tool === 'via') {
+    else if (this.gridding) {
+      this.mouse = { p: { x: round(p.x, this.grid), y: round(p.y, this.grid) } };
+      const [a] = this.corners;
+      this.plan = a && Math.abs(a.x - this.mouse.p.x) > 0.05 && Math.abs(a.y - this.mouse.p.y) > 0.05 ? this.planGrid({ box: [a, this.mouse.p], net: this.gridNet || undefined }).plan : null;
+    } else if (this.tool === 'via') {
       this.mouse = snapAt(this.bare, p, this.mask, this.grid);
       const cu = copperOf(this.bare), at = this.mouse.item, node = at && cu.node.get(at.ref);
       this.plan = at?.kind === 'pad' ? { ...viaPlan(this.bare, this.mouse.p, node, this.via), ok: false } : viaPlan(this.bare, this.mouse.p, node, this.via);
@@ -226,6 +235,7 @@ export class BoardTool {
       this.lay(o.end, o.join);
     } else if (this.tool === 'pair') this.pairClick(o.end);
     else if (this.tool === 'tune') this.putTune();
+    else if (this.gridding) o.end || this.gridClick();
     else if (this.tool === 'via') this.putVia();
     else if (this.tool === 'zone') this.corner(o.end);
     else if (this.tool === 'text') this.putText();
@@ -436,6 +446,50 @@ export class BoardTool {
     this.host.tell(tr`Guard tracks of ${gnd!.name} with ${plan.vias.length} vias put beside it.`);
   }
   show(p: Pt) { this.host.look(p); }
+  /** Goes to a finding of the design rule check and selects what it is about. */
+  inspect(v: Violation) {
+    this.show(v.at);
+    const c = this.host.plain(), b = c.pcb!, ref = v.refs[0], part = c.parts.find((p) => p.id === ref.split('.')[0]);
+    const id = [...b.tracks, ...b.vias].some((x) => x.id === ref) ? `t:${ref}` : b.texts?.some((x) => x.id === ref) ? `s:${ref}` : part?.id;
+    this.host.select(id ?? null);
+  }
+
+  // ---- grids of vias ----
+
+  /** The via tool puts one via, or a grid of them over a rectangle. */
+  viaMode = $state<'one' | 'grid'>('one');
+  gridStep = $state({ x: 2, y: 2, stagger: false });
+  /** Size of the grid's vias (mm; null: as in the class of the net), and their net (empty: that of the copper there). */
+  gridVia = $state<{ d: number; h: number } | null>(null);
+  gridNet = $state('');
+  private get gridding() { return this.tool === 'via' && this.viaMode === 'grid'; }
+  /** The grid over what is under the mouse, and why there is none. */
+  gridWhy = '';
+  private planGrid(at: GridPlace, own?: Partial<GridOptions>) {
+    const c = this.host.plain(), { plan, why, net } = viaGrid(c, at, { ...gridOptions(c, at, this.gridStep), ...this.gridVia, ...own });
+    this.gridWhy = why ?? '';
+    return { plan, net };
+  }
+  private gridClick() {
+    const [a] = this.corners, p = this.mouse.p;
+    if (!a) { if (this.layers.length < 2) return this.host.tell(tr('This board has copper on one side only.'), true); return void (this.corners = [p]); }
+    if (dist(a, p) < 1e-3) return;
+    if (this.putGrid({ box: [a, p], net: this.gridNet || undefined })) this.corners = [], this.plan = null;
+  }
+  /** Lays a grid of vias; false when there is no room. */
+  putGrid(at: GridPlace, own?: Partial<GridOptions>): boolean {
+    const { plan, net } = this.planGrid(at, own);
+    if (!plan.ok) return this.host.tell(this.gridWhy || tr('No room for vias here.'), true), false;
+    this.put(plan, true);
+    this.host.tell(net ? tr`Grid of ${plan.vias.length} vias of net ${net.name}.` : tr`Grid of ${plan.vias.length} vias.`);
+    return true;
+  }
+  /** Takes the vias of a copper area off again: those that no track needs. */
+  dropGrid(zone: string) {
+    const gone = zoneVias(this.host.plain(), zone);
+    if (gone.length) this.remove(gone.map((v) => `t:${v.id}`));
+    this.host.tell(tr`${gone.length} vias taken off.`);
+  }
 
   putVia() {
     if (this.layers.length < 2) return this.host.tell(tr('This board has copper on one side only.'), true);

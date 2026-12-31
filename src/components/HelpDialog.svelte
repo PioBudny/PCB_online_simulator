@@ -35,16 +35,18 @@
         <li>{@html tr('<b>Vias</b> (I) join all layers; on a track they split it. <b>Copper areas</b> (Z): click the corners, then the first one again; the area joins its net, usually ground, and keeps clear of everything else.')}</li>
         <li>{@html tr('<b>Connections</b> (N) say which pins belong together, before there is any copper: thin lines show what is still to be laid. Click a pin, then another one. A track does not end on a pad of another net, unless you hold Shift to join the two.')}</li>
         <li>{@html tr('<b>Autorouter:</b> Board → Lay all tracks draws every missing connection, with vias where it needs them. Tracks you drew stay. Undo takes the result back.')}</li>
-        <li>{@html tr('<b>Design rules:</b> Board → Size, layers and design rules… sets the number of layers (1, 2 or 4), the size, and the least widths and distances, also of real board makers. What breaks them is marked on the board and listed under ⚠.')}</li>
+        <li>{@html tr('<b>Design rules (DRC):</b> Board → Constraints and DRC… has the least widths, holes and distances (also those of real board makers), lists what breaks them, and goes to the place at a click. A finding can be accepted, and each check can count as an error, as a warning or not at all. The number of layers and the size are in Board → Size, layers and design rules….')}</li>
       </ul>
     </details>
     <details>
       <summary>{tr('Fast signals, heat and interference')}</summary>
       <ul>
-        <li>{@html tr('<b>Net classes</b> (Board → Size, layers and design rules…) give groups of nets their own width, distance and vias, for example for supplies or high voltage. The class of a net is in the window of the net.')}</li>
+        <li>{@html tr('<b>Net classes</b> (Board → Constraints and DRC…) give groups of nets their own width, distance and vias, and limits: the longest net, the most vias, how much a pair may differ. Two classes can keep a distance of their own, for example high voltage from signals.')}</li>
         <li>{@html tr('<b>Differential pairs</b> (D): two nets named like D+ and D−, or D_P and D_N, are drawn together, at an even distance. <b>Track length</b> (U): click a straight piece of track and meanders make up what it lacks; Board → Track lengths… lists every net and how much it lacks.')}</li>
         <li>{@html tr('<b>Impedance:</b> Board → Track impedance… works out the impedance of a track or a pair from the build of the board, finds the width for 50 Ω or 100 Ω, and puts it into the rules of a class.')}</li>
         <li>{@html tr('<b>Maps</b> in the Overlays list: board temperature (H) from the heat of the parts and tracks, and the voltage lost along one net (J). They are estimates for still air and direct current.')}</li>
+        <li>{@html tr('<b>Field lines</b> (Q) show the magnetic field of the currents in the copper, or the electric field between its voltages, at a chosen height over the board. “Fast signals” lets the return current flow right under each track, where a copper area lies there. It is an estimate of the near field: coils, cables and radiation are not in it.')}</li>
+        <li>{@html tr('<b>Grids of vias:</b> with the via tool (I) choose “Grid of vias”, a distance and two corners. The window of a copper area fills the whole area, and that of a pad puts small vias into it, which lead the heat of a chip to the other side. A grid laid again takes the place of the old one.')}</li>
         <li>{@html tr('<b>Interference (EMC):</b> the overlay (E) marks tracks without ground copper under them, layer changes without a ground via near, chips without a capacitor and more; Board → Interference (EMC)… lists them, puts ground vias along the edge and over the areas, and says what each hint means.')}</li>
       </ul>
     </details>

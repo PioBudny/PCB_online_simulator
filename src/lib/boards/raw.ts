@@ -281,6 +281,7 @@ export function build(raw: RawBoard): Made {
   b.rules = {
     ...RULES, track: first?.track || usual || RULES.track, power: Math.max(first?.track ?? 0, RULES.power), clear: first?.clear || RULES.clear,
     min: down(widths.reduce((m, w) => Math.min(m, w), RULES.min)), via: first?.via || vias[0]?.d || RULES.via, drill: first?.drill || vias[0]?.h || RULES.drill, ring: down(Math.max(0, Math.min(RULES.ring, ring0))),
+    hole: down([...vias.map((v) => v.h), ...raw.parts.flatMap((p) => p.pads.flatMap((q) => q.drill ?? []))].filter((x) => x > 0.04).reduce((m, x) => Math.min(m, x), RULES.hole)),
   };
   const own: NetClass[] = raw.classes.filter((c) => c !== first).slice(0, 20).map((c, k) => ({ id: `k${k + 1}`, name: plain(c.name, 24) || `Class ${k + 1}`, track: c.track || b.rules.track, clear: c.clear, via: c.via || b.rules.via, drill: c.drill || b.rules.drill }));
   if (own.length) {

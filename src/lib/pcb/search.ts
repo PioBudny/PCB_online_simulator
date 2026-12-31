@@ -35,9 +35,12 @@ export class Space {
     return l.length ? Math.max(...l) : this.cu.usual;
   }
   /** The distance to keep from a piece of copper. */
-  need(x: Item, clear = this.clear) {
+  need(x: Item, clear = this.clear, own = this.own) {
     if (this.cu.most > this.cu.usual && x.kind === 'pad' && this.beside.has(x.ref.slice(0, x.ref.lastIndexOf('.')))) return this.cu.usual;
-    return Math.max(clear, this.cu.clear.get(this.node.get(x.ref) ?? '') ?? this.cu.usual);
+    const node = this.node.get(x.ref) ?? '';
+    let d = Math.max(clear, this.cu.clear.get(node) ?? this.cu.usual);
+    if (this.b.between?.length) for (const n of own) d = Math.max(d, this.cu.between(n, node));
+    return d;
   }
   /** Parts its own nodes have pads of: their other pads are as near as the part makes them. */
   private parts?: Set<string>;
@@ -65,7 +68,7 @@ export class Space {
   /** Foreign copper nearer than the clearance to a shape. */
   hits(s: Shape, mask: number, own = this.own): Item[] {
     const out: Item[] = [], clear = own === this.own ? this.clear : this.keep(own);
-    for (const x of this.index.near(boxOf(s), Math.max(clear, this.cu.most))) if (x.mask & mask && this.has(x) && !own.has(this.node.get(x.ref) ?? '') && gap(s, x) < this.need(x, clear) - 1e-4) out.push(x);
+    for (const x of this.index.near(boxOf(s), Math.max(clear, this.cu.most))) if (x.mask & mask && this.has(x) && !own.has(this.node.get(x.ref) ?? '') && gap(s, x) < this.need(x, clear, own) - 1e-4) out.push(x);
     return out;
   }
   /** A shape keeps its distance from the board's edge. */

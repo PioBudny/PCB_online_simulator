@@ -13,18 +13,24 @@ function nameOf(c: Circuit, ref: string) {
   return net ?? ref;
 }
 export function violationText(c: Circuit, v: Violation): { text: string; fix: string } {
-  const [a, b] = v.refs.map((r) => nameOf(c, r)), net = (ref: string) => c.pcb!.nets.find((x) => x.pins.includes(ref))?.name ?? ref;
+  const [a, b] = v.refs.map((r) => nameOf(c, r)), id = (r: string) => c.pcb!.nets.find((x) => x.id === r)?.name ?? r, net = (ref: string) => c.pcb!.nets.find((x) => x.pins.includes(ref))?.name ?? ref;
   switch (v.rule) {
     case 'short': return { text: tr`Nets ${net(v.refs[0])} and ${net(v.refs[1])} are joined by copper (${a}, ${b}).`, fix: tr('Take off the track that joins them, or say that they are one net.') };
     case 'clearance': return { text: tr`${a} and ${b} are ${n(v.value)} apart: at least ${n(v.least)} is needed.`, fix: tr('Move one of them away.') };
     case 'width': return { text: tr`A track ${n(v.value)} wide: the least is ${n(v.least)}.`, fix: tr('Make it wider in its window.') };
-    case 'ring': return { text: tr`The copper ring of a via is ${n(v.value)}: the least is ${n(v.least)}.`, fix: tr('Make the via larger or its hole smaller.') };
+    case 'ring': return !v.refs[0].includes('.') ? { text: tr`The copper ring of a via is ${n(v.value)}: the least is ${n(v.least)}.`, fix: tr('Make the via larger or its hole smaller.') } : { text: tr`The copper round the hole of ${a} is ${n(v.value)}: the least is ${n(v.least)}.`, fix: tr('Make the pad larger or its hole smaller, in the window of the part.') };
+    case 'drill': return { text: tr`The hole of ${a} is ${n(v.value)}: the smallest is ${n(v.least)}.`, fix: tr('Make the hole larger.') };
     case 'holes': return { text: tr`Two holes are ${n(v.value)} apart: at least ${n(v.least)} is needed.`, fix: tr('Move the via away.') };
     case 'edge': return { text: tr`${a} is ${n(v.value)} from the edge of the board: ${n(v.least)} is needed.`, fix: tr('Move it inwards or make the board larger.') };
     case 'missing': return { text: tr`${v.refs[1]} and ${v.refs[2]} belong to net ${c.pcb!.nets.find((x) => x.id === v.refs[0])?.name ?? ''} but no copper joins them yet.`, fix: tr('Draw the track (X), or let the autorouter do it.') };
-    case 'overlap': return { text: tr`${a} and ${b} are on top of each other.`, fix: tr('Move one of them, or put it on the other side (F).') };
+    case 'overlap': return v.value ? { text: tr`${a} and ${b} are ${n(v.value)} apart: at least ${n(v.least)} is needed.`, fix: tr('Move one of them away.') } : { text: tr`${a} and ${b} are on top of each other.`, fix: tr('Move one of them, or put it on the other side (F).') };
     case 'outside': return { text: tr`${a} has pads outside the board.`, fix: tr('Move it onto the board or drag the edge of the board out.') };
     case 'dangling': return { text: tr`${a} ends without joining anything.`, fix: tr('Lead it to a pad or take it off.') };
+    case 'silk': return { text: v.value ? tr`${a} is ${n(v.value)} from pad ${b}: ${n(v.least)} is needed.` : tr`${a} lies on pad ${b}: solder does not hold there.`, fix: tr('Move the text away.') };
+    case 'angle': return { text: tr`Two tracks meet at ${Math.round(v.value ?? 0)}°: less than a right angle.`, fix: tr('Lead one of them round at 45°.') };
+    case 'length': return { text: tr`Net ${id(v.refs[0])} is ${n(v.value)} long: its class allows ${n(v.least)}.`, fix: tr('Lead it a shorter way.') };
+    case 'vias': return { text: tr`Net ${id(v.refs[0])} has ${v.value ?? 0} vias: its class allows ${v.least ?? 0}.`, fix: tr('Lead it with fewer changes of the layer.') };
+    case 'skew': return { text: tr`${id(v.refs[0])} and ${id(v.refs[1])} differ by ${n(v.value)} in length: their class allows ${n(v.least)}.`, fix: tr('Make the shorter one longer with meanders (U).') };
   }
 }
 

@@ -9,7 +9,7 @@
   import { trackLimit } from '../lib/overlays';
   import { MAX_SIDE } from '../lib/files';
   import { copperOf } from '../lib/pcb/copper';
-  import { LAYER_NAMES, PRESETS, PRINT_NAMES, RULE_FIELDS, TEXT_LAYERS, classesOf, layersOf, mm, snap, toMm, type Layer, type NetClass, type PadEdit, type Pcb, type TextLayer } from '../lib/pcb/types';
+  import { LAYER_NAMES, PRESETS, PRINT_NAMES, TEXT_LAYERS, classesOf, layersOf, mm, snap, toMm, type Layer, type NetClass, type PadEdit, type Pcb, type TextLayer } from '../lib/pcb/types';
   import { footprintOf } from '../lib/pcb/footprints';
   import { padShape } from '../lib/pcb/copper';
   import { outline } from '../lib/pcb/geom';
@@ -18,6 +18,8 @@
   import { pairsOf } from '../lib/pcb/pair';
   import { emc, emcText, groundOf } from '../lib/pcb/emc';
   import { collidingLayers, setLayers } from '../lib/pcb/layers';
+  import { gridOptions, zoneVias } from '../lib/pcb/viagrid';
+  import RulesPane from './RulesPane.svelte';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
 
   type Props = { circuit: Circuit; result: Result; id: string; tool: BoardTool; snapshot: () => void; title: Snippet<[text: string, small?: string]>; close: () => void };
@@ -38,6 +40,9 @@
   const pad = $derived(pads[k]);
   const plainPads = $derived(padOf?.part ? footprintOf({ type: padOf.part.type, fp: padOf.part.fp }).pads : []);
   let everyPad = $state(false);
+  /** Vias in the pad: their distance and hole (mm; null: what suits the board). */
+  let heatStep = $state<number | null>(null), heatHole = $state<number | null>(null);
+  const padGrid = $derived(gridOptions(plain, { part: padOf?.part?.id ?? '', pad: k }, tool.gridStep));
   /** Changes the chosen pad, or all of the part (size, shape and hole, not the place). */
   function editPads(change: PadEdit) {
     const part = padOf!.part!, next: Record<number, PadEdit> = structuredClone($state.snapshot(part.pads) ?? {}) as Record<number, PadEdit>;
@@ -54,26 +59,6 @@
     return { rings, box: `${Math.min(...xs) - m} ${Math.min(...ys) - m} ${Math.max(...xs) - Math.min(...xs) + 2 * m} ${Math.max(...ys) - Math.min(...ys) + 2 * m}` };
   });
   const layerName = (l: TextLayer) => tr(l === 'FS' || l === 'BS' ? PRINT_NAMES[l] : LAYER_NAMES[l]);
-  /** Changes a class of nets; the power class keeps its width in the design rules. */
-  function setClass(c: NetClass, change: Partial<NetClass>) {
-    snapshot();
-    if (c.id === 'power' && change.track) return void (pcb.rules.power = change.track);
-    const own = $state.snapshot(pcb.classes ?? []) as NetClass[];
-    pcb.classes = own.some((o) => o.id === c.id) ? own.map((o) => (o.id === c.id ? { ...o, ...change } : o)) : [...own, { ...c, ...change }];
-  }
-  function addClass() {
-    snapshot();
-    let n = 1;
-    while (pcb.classes?.some((c) => c.id === `k${n}`)) n++;
-    const { track, clear, via, drill } = pcb.rules;
-    pcb.classes = [...(pcb.classes ?? []), { id: `k${n}`, name: tr`Class ${n}`, track, clear, via, drill }];
-  }
-  function dropClass(c: NetClass) {
-    snapshot();
-    pcb.classes = pcb.classes!.filter((o) => o.id !== c.id);
-    if (!pcb.classes.length) delete pcb.classes;
-    if (c.id !== 'hv' && c.id !== 'power') for (const n of pcb.nets) if (n.cls === c.id) delete n.cls;
-  }
   /** One of the classes every board has. */
   const ready = (c: NetClass) => /^(|power|hv)$/.test(c.id);
   const className = (c: NetClass) => (ready(c) ? tr(c.name) : c.name);
@@ -92,11 +77,11 @@
   const volts = $derived(track || via ? result.v[copperOf(plain).node.get(what) ?? ''] : undefined);
 
   const preset = $derived(PRESETS.find((p) => JSON.stringify(p.rules) === JSON.stringify($state.snapshot(pcb.rules)))?.id ?? '');
-  /** A number field in mm: takes what is typed when it is within the range. */
-  function take(e: Event & { currentTarget: HTMLInputElement }, now: number, lo: number, hi: number, set: (mm: number) => void) {
+  /** A number field in mm: takes what is typed when it is within the range. `plainly`: it changes no circuit. */
+  function take(e: Event & { currentTarget: HTMLInputElement }, now: number, lo: number, hi: number, set: (mm: number) => void, plainly = false) {
     const v = parseFloat(e.currentTarget.value.replace(',', '.'));
     if (!(v >= lo && v <= hi)) return void (e.currentTarget.value = String(now));
-    if (Math.abs(v - now) > 1e-6) snapshot(), set(v);
+    if (Math.abs(v - now) > 1e-6) plainly || snapshot(), set(v);
   }
   const r2 = (x: number) => +x.toFixed(3);
   function changeLayers(n: Pcb['layers']) {
@@ -116,9 +101,9 @@
   const lost = $derived(([1, 2, 4] as const).map((n) => collidingLayers(pcb, n)));
 </script>
 
-{#snippet num(label: string, now: number, lo: number, hi: number, set: (mm: number) => void)}
+{#snippet num(label: string, now: number, lo: number, hi: number, set: (mm: number) => void, plainly = false)}
   <label class="field">{label}
-    <span><input type="text" inputmode="decimal" value={r2(now)} spellcheck="false" autocomplete="off" onchange={(e) => take(e, r2(now), lo, hi, set)} /> mm</span>
+    <span><input type="text" inputmode="decimal" value={r2(now)} spellcheck="false" autocomplete="off" onchange={(e) => take(e, r2(now), lo, hi, set, plainly)} /> mm</span>
   </label>
 {/snippet}
 {#snippet padNum(label: string, now: number, lo: number, hi: number, set: (pitches: number) => void)}
@@ -162,37 +147,16 @@
         {#each PRESETS as p}<option value={p.id}>{tr(p.name)}</option>{/each}
       </select>
     </label>
-    {#each RULE_FIELDS as [k, label, lo, hi] (k)}{@render num(tr(label), pcb.rules[k], lo, hi, (v) => (pcb.rules[k] = v))}{/each}
   </div>
   <div class="acts">
     <button onclick={() => tool.addCornerHoles()} title={tr('Holes of 3.2 mm for M3 screws, 4 mm from the edges')}>{tr('Holes in the corners')}</button>
     {#if pcb.shape}<button onclick={() => (snapshot(), delete pcb.shape)}>{tr('Plain rectangle again')}</button>{/if}
+    <button data-rules onclick={() => tool.openWindow('rules')}>{tr('Constraints and DRC…')}</button>
     <button data-classes onclick={() => tool.openWindow('classes')}>{tr('Net classes…')}</button>
   </div>
   <p class="pins">{tr`${pcb.tracks.length} tracks, ${pcb.vias.length} vias, ${pcb.zones.length} copper areas, ${pcb.nets.length} nets`}</p>
-{:else if id === 'classes'}
-  {@render title(tr('Net classes'))}
-  {#each classesOf(pcb) as c (c.id)}
-    <fieldset class="class" data-class={c.id}>
-      <legend>
-        {#if ready(c)}{className(c)}
-        {:else}<input type="text" value={c.name} maxlength="24" aria-label={tr('Name of the class')} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) setClass(c, { name: v }); else e.currentTarget.value = c.name; }} />{/if}
-        {#if pcb.classes?.some((o) => o.id === c.id)}<button class="x" title={ready(c) ? tr('As it was') : tr('Delete')} aria-label={ready(c) ? tr('As it was') : tr('Delete')} onclick={() => dropClass(c)}>{ready(c) ? '↺' : '×'}</button>{/if}
-      </legend>
-      {#if c.id}
-        <div class="grid">
-          {@render num(tr('Track'), c.track, pcb.rules.min, 20, (v) => setClass(c, { track: v }))}
-          {@render num(tr('Clearance'), c.clear, 0.05, 20, (v) => setClass(c, { clear: v }))}
-          {@render num(tr('Via'), c.via, c.drill + 0.05, 10, (v) => setClass(c, { via: v }))}
-          {@render num(tr('Hole'), c.drill, 0.1, c.via - 0.05, (v) => setClass(c, { drill: v }))}
-        </div>
-      {:else}<p class="pins">{tr('As in the design rules of the board')}</p>{/if}
-    </fieldset>
-  {/each}
-  <div class="acts"><button data-add-class onclick={addClass}>{tr('New class')}</button></div>
-  {#if pcb.nets.length}
-    <div class="nets">{#each pcb.nets as n (n.id)}<span title={n.pins.join(', ')}>{n.name}</span>{@render classField(n)}{/each}</div>
-  {/if}
+{:else if id === 'rules' || id === 'classes'}
+  <RulesPane {circuit} {plain} start={id === 'classes' ? 'classes' : 'errors'} {tool} {snapshot} {title} {num} {classField} />
 {:else if id === 'emc'}
   {@render title(tr('Interference (EMC)'))}
   {#if gnd}
@@ -281,6 +245,13 @@
   </div>
   <label class="check"><input type="checkbox" bind:checked={everyPad} /> {tr('Change all pads of the part (not their places)')}</label>
   {#if pad.drill && Math.min(pad.w, pad.h) - pad.drill < 2 * mm(pcb.rules.ring)}<p class="over">{tr('The copper round the hole is thinner than the design rules allow.')}</p>{/if}
+  {#if !pad.drill && pcb.layers > 1}
+    <div class="grid">
+      {@render num(tr('Vias every'), heatStep ?? padGrid.x, 0.3, 10, (v) => (heatStep = v), true)}
+      {@render num(tr('Hole'), heatHole ?? padGrid.h, 0.1, 2, (v) => (heatHole = v), true)}
+    </div>
+    <div class="acts"><button data-pad-grid title={tr('Vias inside the pad lead its heat to copper on the other side')} onclick={() => { const h = heatHole ?? padGrid.h, step = heatStep ?? padGrid.x; tool.putGrid({ part: padOf!.part!.id, pad: k }, { h, d: h + padGrid.d - padGrid.h, x: step, y: step }); }}>{tr('Vias in the pad')}</button></div>
+  {/if}
   <div class="acts">
     {#if padOf.part.pads}<button data-pads-reset onclick={resetPads}>{tr('As they were')}</button>{/if}
     <button onclick={() => tool.openWindow(padOf!.part!.id)}>{tr`Window of ${padOf.part.id}`}</button>
@@ -336,6 +307,17 @@
       <input type="number" min="0" max="99" value={zone.top ?? 0} onchange={(e) => { snapshot(); zone!.top = Math.max(0, Math.min(99, Math.round(+e.currentTarget.value) || 0)); }} />
     </label>
   </div>
+  {#if pcb.layers > 1}
+    <div class="grid">
+      {@render num(tr('Vias every'), tool.gridStep.x, 0.4, 50, (v) => (tool.gridStep.x = v), true)}
+      {@render num(tr('Rows every'), tool.gridStep.y, 0.4, 50, (v) => (tool.gridStep.y = v), true)}
+    </div>
+    <label class="check"><input type="checkbox" bind:checked={tool.gridStep.stagger} /> {tr('Staggered')}</label>
+    <div class="acts">
+      <button data-zone-grid title={tr('A grid of vias of its net inside the area; one laid again takes the place of the old one')} onclick={() => tool.putGrid({ zone: zone!.id })}>{tr('Fill with vias')}</button>
+      {#if zoneVias(plain, zone.id).length}<button data-zone-grid-off onclick={() => tool.dropGrid(zone!.id)}>{tr`Take ${zoneVias(plain, zone.id).length} vias off`}</button>{/if}
+    </div>
+  {/if}
   <div class="acts">
     <button onclick={() => { tool.picking = zone!.id; close(); }}>{tr('Pick the net on the board')}</button>
     <button onclick={() => (tool.remove([id]), close())}>{tr('Delete')}</button>
@@ -360,10 +342,6 @@
   .readout > span { color: var(--muted); }
   .over { color: var(--error); }
   .pins { margin: 0 0 0.4rem; font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; max-height: 6rem; overflow: auto; }
-  .class { margin: 0 0 0.4rem; padding: 0.1rem 0.45rem 0; border: 1px solid var(--control-line); border-radius: 6px; }
-  .class legend { display: flex; gap: 0.3rem; font-size: 0.8rem; font-weight: 600; }
-  .class legend input { width: 8rem; font-size: 0.8rem; }
-  .x { padding: 0 0.35rem; line-height: 1.2; }
   .lengths { width: 100%; border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
   .lengths th { font-weight: 500; text-align: left; color: var(--muted); }
   .lengths td, .lengths th { padding: 0.12rem 0.3rem; border-bottom: 1px solid var(--line); }
@@ -371,9 +349,6 @@
   .hints { list-style: none; margin: 0 0 0.4rem; padding: 0; max-height: 13rem; overflow: auto; font-size: 0.8rem; }
   .hints button { border: none; border-bottom: 1px solid var(--line); background: none; width: 100%; text-align: left; padding: 0.2rem 0.1rem; font-size: 0.8rem; }
   .hints button:hover { background: var(--hover); }
-  .nets { display: grid; grid-template-columns: 1fr 1fr; gap: 0.2rem 0.5rem; align-items: center; max-height: 12rem; overflow: auto; font-size: 0.8rem; }
-  .nets span { overflow: hidden; text-overflow: ellipsis; }
-  .nets select { font-size: 0.78rem; min-width: 0; }
   textarea { box-sizing: border-box; width: 100%; font: inherit; font-size: 0.85rem; resize: vertical; margin-bottom: 0.3rem; }
   .pads { display: block; width: 100%; height: 7rem; margin: 0.2rem 0 0.4rem; border-radius: 6px; background: #17211f; }
   .pads path { fill: #b98a2c; cursor: pointer; }

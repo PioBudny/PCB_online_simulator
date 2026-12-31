@@ -17,7 +17,7 @@ import { BIT, classOf, layersOf, mm, snap, toMm, type Layer, type Net, type Pcb 
 export function groundOf(b: Pcb): Net | undefined {
   return b.nets.find((n) => /^(gnd|vss|0 ?v|ground|masa)$/i.test(n.name)) ?? b.nets.find((n) => /gnd/i.test(n.name)) ?? b.nets.find((n) => n.cls === 'power' && b.zones.some((z) => z.net === n.id));
 }
-const nodesOf = (cu: Copper, net: string) => new Set([...cu.nets].filter(([, s]) => s.has(net)).map(([n]) => n));
+export const nodesOf = (cu: Copper, net: string) => new Set([...cu.nets].filter(([, s]) => s.has(net)).map(([n]) => n));
 const plain = (add: Line[], vias: Plan['vias'], end: Pt): Plan => ({ ok: true, add, vias, moved: [], remove: [], hits: [], end });
 
 /** A look at the ground copper: on which layers it covers a place. */

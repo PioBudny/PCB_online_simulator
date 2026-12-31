@@ -23,7 +23,25 @@ export type Zone = { id: string; layer: Layer; pts: Pt[]; net: string; top?: num
  *  `classesOf`), none = a signal. */
 export type Net = { id: string; name: string; pins: string[]; cls?: string };
 /** What the tracks of some nets are like (mm): width, distance to other nets, vias. */
-export type NetClass = { id: string; name: string; track: number; clear: number; via: number; drill: number };
+export type NetClass = {
+  id: string; name: string; track: number; clear: number; via: number; drill: number;
+  /** Limits the design rule check looks at: thinnest track, longest net, most vias of a net, largest difference in length
+   *  within a pair. */
+  min?: number; most?: number; vias?: number; skew?: number;
+};
+/** The distance nets of two classes keep from each other (mm), when it is more than either asks for by itself. */
+export type Between = { a: string; b: string; clear: number };
+/** What the design rule check looks for (drc.ts). */
+export type Rule = 'short' | 'clearance' | 'width' | 'ring' | 'drill' | 'holes' | 'edge' | 'missing' | 'overlap' | 'outside' | 'dangling' | 'silk' | 'angle' | 'length' | 'vias' | 'skew';
+export type Weight = 'error' | 'warning' | 'off';
+/** Every check: how much it counts, and its name in the window of the rules. */
+export const CHECKS: Record<Rule, [Weight, string]> = {
+  short: ['error', 'Shorts between nets'], clearance: ['error', 'Copper too near'], width: ['error', 'Tracks too thin'], ring: ['error', 'Copper round holes'],
+  drill: ['error', 'Holes too small'], holes: ['error', 'Holes too near'], edge: ['warning', 'Copper at the edge'], missing: ['warning', 'Connections not laid'],
+  overlap: ['warning', 'Parts too near'], outside: ['error', 'Pads off the board'], dangling: ['warning', 'Loose ends'], silk: ['warning', 'Print on pads'],
+  angle: ['off', 'Sharp bends of tracks'], length: ['error', 'Nets too long'], vias: ['warning', 'Too many vias'], skew: ['error', 'Pairs of uneven length'],
+};
+export const RULE_LIST = Object.keys(CHECKS) as Rule[];
 /** An opening in the board: a round hole (one point), a slot (two) or a cut-out (three and more). `r`: radius of the hole
  *  or slot, or of the cut-out's corners. No copper: a plated hole is a via or a pad. */
 export type Cut = { id: string; pts: Pt[]; r: number };
@@ -46,6 +64,8 @@ export type Rules = {
   via: number; drill: number; ring: number;
   /** Least distance from copper to the board's edge, and between holes. */
   edge: number; holes: number;
+  /** The smallest hole; least distance from white print to pads, and between parts. */
+  hole: number; silk: number; parts: number;
 };
 /** `w` × `h`: the box the board fills. `shape`: its corners when it is no plain rectangle, `round`: radius of its corners. */
 export type Pcb = {
@@ -53,6 +73,8 @@ export type Pcb = {
   shape?: Pt[]; round?: number; cuts?: Cut[]; texts?: BoardText[]; classes?: NetClass[]; stack?: Stack;
   /** Differential pairs: width of the two tracks and the gap between them (mm). */
   pair?: { w: number; gap: number };
+  /** Constraints between classes; how much each check counts where it is not the usual; findings accepted as they are. */
+  between?: Between[]; checks?: Partial<Record<Rule, Weight>>; waived?: string[];
 };
 
 export const MM = 1 / 2.54;
@@ -63,13 +85,13 @@ export const toMm = (p: number) => p * 2.54;
 export const snap = (x: number) => Math.round(x * 1e4) / 1e4;
 
 /** Easy to etch at home and accepted by every maker. */
-export const RULES: Rules = { track: 0.25, power: 0.5, min: 0.2, clear: 0.2, via: 0.8, drill: 0.4, ring: 0.15, edge: 0.5, holes: 0.25 };
+export const RULES: Rules = { track: 0.25, power: 0.5, min: 0.2, clear: 0.2, via: 0.8, drill: 0.4, ring: 0.15, edge: 0.5, holes: 0.25, hole: 0.2, silk: 0, parts: 0 };
 /** Sets of rules to choose from. The limits of JLCPCB are for 1 oz copper (jlcpcb.com/capabilities/pcb-capabilities). */
 export const PRESETS: { id: string; name: string; rules: Rules }[] = [
   { id: 'std', name: 'Standard', rules: RULES },
-  { id: 'home', name: 'Made at home', rules: { track: 0.6, power: 1, min: 0.4, clear: 0.4, via: 1.6, drill: 0.8, ring: 0.35, edge: 1, holes: 0.5 } },
-  { id: 'jlc2', name: 'JLCPCB limits, 2 layers', rules: { track: 0.15, power: 0.4, min: 0.1, clear: 0.1, via: 0.45, drill: 0.2, ring: 0.1, edge: 0.2, holes: 0.2 } },
-  { id: 'jlc4', name: 'JLCPCB limits, 4 layers', rules: { track: 0.12, power: 0.3, min: 0.09, clear: 0.09, via: 0.45, drill: 0.2, ring: 0.1, edge: 0.2, holes: 0.2 } },
+  { id: 'home', name: 'Made at home', rules: { track: 0.6, power: 1, min: 0.4, clear: 0.4, via: 1.6, drill: 0.8, ring: 0.35, edge: 1, holes: 0.5, hole: 0.6, silk: 0, parts: 0 } },
+  { id: 'jlc2', name: 'JLCPCB limits, 2 layers', rules: { track: 0.15, power: 0.4, min: 0.1, clear: 0.1, via: 0.45, drill: 0.2, ring: 0.1, edge: 0.2, holes: 0.2, hole: 0.15, silk: 0.15, parts: 0 } },
+  { id: 'jlc4', name: 'JLCPCB limits, 4 layers', rules: { track: 0.12, power: 0.3, min: 0.09, clear: 0.09, via: 0.45, drill: 0.2, ring: 0.1, edge: 0.2, holes: 0.2, hole: 0.15, silk: 0.15, parts: 0 } },
 ];
 
 /** A new board: 80 × 60 mm on the 2.54 mm grid. */
@@ -88,6 +110,7 @@ export function nextId(list: { id: string }[], prefix: string) {
 export const RULE_FIELDS: [keyof Rules, string, number, number][] = [
   ['track', 'New track', 0.09, 5], ['power', 'New power track', 0.09, 10], ['clear', 'Clearance', 0.05, 5], ['min', 'Thinnest track', 0.05, 5],
   ['via', 'New via', 0.3, 5], ['drill', 'Hole of a new via', 0.1, 4], ['ring', 'Copper round a hole', 0, 2], ['edge', 'Copper to edge', 0, 5], ['holes', 'Hole to hole', 0, 5],
+  ['hole', 'Smallest hole', 0.05, 5], ['silk', 'Print to pads', 0, 5], ['parts', 'Between parts', 0, 20],
 ];
 
 /** The classes a net can be of: signals and power as the design rules say, high voltage, and the board's own ones. A class

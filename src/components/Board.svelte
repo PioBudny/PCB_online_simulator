@@ -66,14 +66,15 @@
   // Temperature and voltage-drop maps: worked out again now and then while they are shown.
   const maps = new Maps();
   $effect(() => {
-    const { showTemp, showDrop } = settings, ambient = Number.isFinite(settings.ambient) ? settings.ambient : 25;
+    const { showTemp, showDrop, showField, field, fieldHeight, fieldFast } = settings, below = tool.flipped, ambient = Number.isFinite(settings.ambient) ? settings.ambient : 25;
     void [maps.net, plain];
     const go = () => untrack(() => {
       if (showTemp) maps.temperature(plain, result, ambient); else maps.heat = null;
       if (showDrop) maps.voltage(plain, result); else maps.drop = null;
+      if (showField) maps.lines(plain, result, field, { height: fieldHeight, below, fast: fieldFast }); else maps.field = null;
     });
     go();
-    if (!showTemp && !showDrop) return;
+    if (!showTemp && !showDrop && !showField) return;
     const id = setInterval(go, 600);
     return () => clearInterval(id);
   });
@@ -565,7 +566,7 @@
       </g>
     {/each}
 
-    {#if (maps.heat || maps.drop) && !tool.draft}<BoardMaps show="maps" {maps} circuit={plain} path={boardD} layers={stack} />{/if}
+    {#if (maps.heat || maps.drop || maps.field) && !tool.draft}<BoardMaps show="maps" {maps} circuit={plain} path={boardD} layers={stack} />{/if}
 
     <!-- Pads and vias with their holes: through all layers. -->
     {#each holes as x (x.kind + x.ref + x.k)}
@@ -749,6 +750,10 @@
       {#if tool.tool === 'route'}
         <circle class="spot" class:on={!!tool.mouse.item} cx={tool.mouse.p.x} cy={tool.mouse.p.y} r={tool.widthFor() / 2 + 0.05} />
       {/if}
+      {#if tool.tool === 'via' && tool.corners.length}
+        {@const [a, b] = [tool.corners[0], tool.mouse.p]}
+        <rect class="outline" style:stroke="#d6c878" x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(a.x - b.x)} height={Math.abs(a.y - b.y)} />
+      {/if}
       {#if tool.tool === 'shape' && tool.corners.length && (tool.shape === 'rect' || tool.shape === 'slot')}
         {@const [a, b] = [tool.corners[0], tool.mouse.p]}
         {#if tool.shape === 'rect'}<rect class="outline new-cut" x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(a.x - b.x)} height={Math.abs(a.y - b.y)} />
@@ -927,7 +932,7 @@
     </g>
   </svg>
 
-  {#if settings.showTemp || settings.showDrop}<MapLegend {maps} circuit={plain} {settings} />{/if}
+  {#if settings.showTemp || settings.showDrop || settings.showField}<MapLegend {maps} circuit={plain} {settings} />{/if}
   {#if hover}
     <Tip {...hover} notes={notesFor(messages, hover.part, hover.track)} />
   {/if}

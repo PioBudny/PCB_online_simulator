@@ -8,11 +8,13 @@ import type { PartInst } from '../circuit';
 import { apart, copperOf, type Copper, type Item } from './copper';
 import { edgeOf } from './edge';
 import { offBoard } from './footprints';
-import { at, dist, gap, segSeg, toSeg } from './geom';
+import { at, boxOf, dist, gap, segSeg, toSeg } from './geom';
 import { airwires } from './ratsnest';
-import { BIT, layersOf, mm, toMm } from './types';
+import { lengthsOf } from './length';
+import { pairsOf } from './pair';
+import { textLines } from './strokes';
+import { BIT, CHECKS, classOf, layersOf, mm, toMm, type Rule } from './types';
 
-export type Rule = 'short' | 'clearance' | 'width' | 'ring' | 'holes' | 'edge' | 'missing' | 'overlap' | 'outside' | 'dangling';
 /** `refs`: the copper or parts it is about; `value`/`least`: measured and allowed (mm). */
 export type Violation = { rule: Rule; severity: 'error' | 'warning'; at: Pt; refs: string[]; value?: number; least?: number };
 
@@ -27,13 +29,19 @@ function between(a: Item, b: Item): Pt {
   return best.p;
 }
 
-const made = new WeakMap<Copper, { key: string; list: Violation[] }>();
-export function drc(c: Circuit): Violation[] {
+const made = new WeakMap<Copper, { key: string; list: Violation[]; waived: Violation[] }>();
+/** By what a finding is known again once it is accepted (`Pcb.waived`). */
+export const nameOfFinding = (v: Violation) => `${v.rule}:${[...v.refs].sort().join()}`;
+/** What breaks the rules. */
+export const drc = (c: Circuit): Violation[] => findings(c).list;
+/** What breaks the rules, and what does so but was accepted. */
+export function findings(c: Circuit): { list: Violation[]; waived: Violation[] } {
   const cu = copperOf(c), key = JSON.stringify(c.parts.map((p) => [p.id, p.p])), old = made.get(cu);
-  if (old?.key === key) return old.list;
-  const list = check(c, cu);
-  made.set(cu, { key, list });
-  return list;
+  if (old?.key === key) return old;
+  const b = c.pcb!, ok = new Set(b.waived), all = check(c, cu).flatMap((v) => { const w = b.checks?.[v.rule]; return w === 'off' ? [] : [w ? { ...v, severity: w } : v]; });
+  const now = { key, list: all.filter((v) => !ok.has(nameOfFinding(v))), waived: all.filter((v) => ok.has(nameOfFinding(v))) };
+  made.set(cu, now);
+  return now;
 }
 
 function check(c: Circuit, cu: Copper): Violation[] {
@@ -45,7 +53,11 @@ function check(c: Circuit, cu: Copper): Violation[] {
     const other = pads.find((x) => cu.want.get(x.ref) !== first)!;
     out.push({ rule: 'short', severity: 'error', at: other.c, refs: [pads[0].ref, other.ref] });
   }
-  const told = new Set<string>();
+  const told = new Set<string>(), want = (rule: Rule) => (b.checks?.[rule] ?? CHECKS[rule][0]) !== 'off';
+  const netsOf = (ref: string) => [...(cu.nets.get(cu.node.get(ref) ?? '') ?? [])].flatMap((id) => b.nets.filter((n) => n.id === id));
+  // The thinnest track each class allows, by node.
+  const thin = new Map<string, number>();
+  if (b.classes?.some((k) => k.min)) for (const [node, ids] of cu.nets) for (const id of ids) thin.set(node, Math.max(thin.get(node) ?? 0, classOf(b, b.nets.find((n) => n.id === id)).min ?? 0));
   for (const x of cu.items) {
     // Too near: copper of different nodes on the same layer.
     for (const y of cu.index.near(x, cu.most)) {
@@ -61,7 +73,14 @@ function check(c: Circuit, cu: Copper): Violation[] {
         if (g < r.holes - eps) out.push({ rule: 'holes', severity: 'error', at: at(x.c, y.c, 0.5), refs: [x.ref, y.ref], value: Math.max(0, g), least: r.holes });
       }
     }
-    if (x.kind === 'track' && toMm(2 * x.r) < r.min - eps) out.push({ rule: 'width', severity: 'error', at: x.c, refs: [x.ref], value: toMm(2 * x.r), least: r.min });
+    const slim = Math.max(r.min, thin.get(cu.node.get(x.ref) ?? '') ?? 0);
+    if (x.kind === 'track' && toMm(2 * x.r) < slim - eps) out.push({ rule: 'width', severity: 'error', at: x.c, refs: [x.ref], value: toMm(2 * x.r), least: slim });
+    if (x.hole && toMm(x.hole) < r.hole - eps) out.push({ rule: 'drill', severity: 'error', at: x.c, refs: [x.ref], value: toMm(x.hole), least: r.hole });
+    if (x.kind === 'pad' && x.hole) {
+      // From the middle of the hole to the pad's nearest side.
+      const side = x.pts.length < 3 ? x.r : x.r + Math.min(...x.pts.map((p, k) => toSeg(x.c, p, x.pts[(k + 1) % x.pts.length]).d)), ring = toMm(side - x.hole / 2);
+      if (ring < r.ring - eps) out.push({ rule: 'ring', severity: 'error', at: x.c, refs: [x.ref], value: Math.max(0, ring), least: r.ring });
+    }
     if (x.kind === 'via' && toMm(x.r - x.hole! / 2) < r.ring - eps) out.push({ rule: 'ring', severity: 'error', at: x.c, refs: [x.ref], value: toMm(x.r - x.hole! / 2), least: r.ring });
     const room = toMm(rim.room(x, mm(r.edge) + 0.1));
     // Pins off the board are told about with their part.
@@ -85,14 +104,49 @@ function check(c: Circuit, cu: Copper): Violation[] {
   for (const w of airwires(c)) out.push({ rule: 'missing', severity: 'warning', at: at(w.a, w.b, 0.5), refs: [w.net.id, w.from.slice(2), w.to.slice(2)] });
   // Parts: on top of each other, or with pins off the board.
   // (An askew part of an imported board has its pads askew and its drawing straight: its area says nothing.)
+  // Print on pads: solder does not take there.
+  if (want('silk')) for (const t of b.texts ?? []) if (t.layer === 'FS' || t.layer === 'BS') {
+    const mask = t.layer === 'FS' ? BIT.F : BIT.B;
+    let worst: { x: Item; g: number } | null = null;
+    for (const l of textLines(t)) for (let k = 1; k < l.length; k++) {
+      const s = { pts: [l[k - 1], l[k]], r: mm(t.w) / 2 };
+      for (const x of cu.index.near(boxOf(s), mm(r.silk))) if (x.kind === 'pad' && x.mask & mask) { const g = toMm(gap(s, x)); if (g < Math.max(r.silk - eps, 1e-6) && !(worst && worst.g <= g)) worst = { x, g }; }
+    }
+    if (worst) out.push({ rule: 'silk', severity: 'warning', at: worst.x.c, refs: [t.id, worst.x.ref], value: Math.max(0, worst.g), least: r.silk });
+  }
+  // Two pieces of track that meet in less than a right angle.
+  if (want('angle')) for (const x of cu.items) if (x.kind === 'track') for (const y of cu.index.near(x)) {
+    if (y.kind !== 'track' || y.k >= x.k || y.mask !== x.mask) continue;
+    for (const i of [0, 1]) for (const j of [0, 1]) {
+      const [p, q] = [x.pts[i], y.pts[j]], [u, v] = [x.pts[1 - i], y.pts[1 - j]];
+      if (dist(p, q) > 1e-3 || cu.items.some((o) => o.kind !== 'track' && o.mask & x.mask && gap({ pts: [p], r: 0 }, o) < 1e-3)) continue;
+      const turn = (Math.acos(Math.max(-1, Math.min(1, ((u.x - p.x) * (v.x - q.x) + (u.y - p.y) * (v.y - q.y)) / (dist(p, u) * dist(q, v))))) * 180) / Math.PI;
+      if (turn > 1 && turn < 89) out.push({ rule: 'angle', severity: 'warning', at: p, refs: [x.ref, y.ref], value: turn, least: 90 });
+    }
+  }
+  // Limits of the classes: length of a net, its vias, how even a pair is.
+  if (b.classes?.some((k) => k.most !== undefined || k.vias !== undefined || k.skew !== undefined)) {
+    const long = new Map(lengthsOf(c).map((n) => [n.id, n])), spot = (id: string) => cu.items.find((x) => x.kind === 'track' && netsOf(x.ref).some((n) => n.id === id))?.c ?? { x: b.w / 2, y: b.h / 2 };
+    for (const n of b.nets) {
+      const k = classOf(b, n), l = long.get(n.id);
+      if (!l) continue;
+      if (k.most !== undefined && l.mm > k.most + eps) out.push({ rule: 'length', severity: 'error', at: spot(n.id), refs: [n.id], value: l.mm, least: k.most });
+      if (k.vias !== undefined && l.vias > k.vias) out.push({ rule: 'vias', severity: 'warning', at: spot(n.id), refs: [n.id], value: l.vias, least: k.vias });
+    }
+    for (const { p, n } of pairsOf(b)) {
+      const skew = classOf(b, p).skew, [l, m] = [long.get(p.id), long.get(n.id)];
+      if (skew !== undefined && l?.mm && m?.mm && Math.abs(l.mm - m.mm) > skew + eps) out.push({ rule: 'skew', severity: 'error', at: spot(l.mm < m.mm ? p.id : n.id), refs: [p.id, n.id], value: Math.abs(l.mm - m.mm), least: skew });
+    }
+  }
   const askew = (p: PartInst) => Object.values(p.pads ?? {}).some((e) => (e.turn ?? 0) % 90);
   const own = c.parts.filter((p) => PART[p.type] && !offBoard(p.type)), areas = own.map(area);
   own.forEach((p, i) => {
     const pads = cu.items.filter((x) => x.kind === 'pad' && x.ref.startsWith(`${p.id}.`));
     if (pads.some((x) => rim.room(x, 0.01) < 0)) out.push({ rule: 'outside', severity: 'error', at: { x: p.x, y: p.y }, refs: [p.id] });
-    for (let j = 0; j < i; j++) if (!askew(p) && !askew(own[j]) && (own[j].side ?? '') === (p.side ?? '') && overlap(areas[i], areas[j], 0.05)) {
-      const [m, n] = [areas[i], areas[j]];
-      out.push({ rule: 'overlap', severity: 'warning', at: { x: (Math.max(m.x0, n.x0) + Math.min(m.x1, n.x1)) / 2, y: (Math.max(m.y0, n.y0) + Math.min(m.y1, n.y1)) / 2 }, refs: [own[j].id, p.id] });
+    for (let j = 0; j < i; j++) if (!askew(p) && !askew(own[j]) && (own[j].side ?? '') === (p.side ?? '') && overlap(areas[i], areas[j], r.parts ? -mm(r.parts) + 1e-4 : 0.05)) {
+      const [m, n] = [areas[i], areas[j]], away = toMm(Math.max(0, Math.hypot(Math.max(0, m.x0 - n.x1, n.x0 - m.x1), Math.max(0, m.y0 - n.y1, n.y0 - m.y1))));
+      if (r.parts && away >= r.parts - eps) continue;
+      out.push({ rule: 'overlap', severity: 'warning', at: { x: (Math.max(m.x0, n.x0) + Math.min(m.x1, n.x1)) / 2, y: (Math.max(m.y0, n.y0) + Math.min(m.y1, n.y1)) / 2 }, refs: [own[j].id, p.id], ...(r.parts && { value: away, least: r.parts }) });
     }
   });
   return out;

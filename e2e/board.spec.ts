@@ -10,7 +10,7 @@ const row = (page: Page, pcb: object = {}) =>
       { id: 'R2', type: 'resistor', x: 10, y: 4, rot: 0, p: { resistance: 330 } },
       { id: 'R3', type: 'resistor', x: 10, y: 12, rot: 0, p: { resistance: 330 } },
     ],
-    pcb: { w: 20, h: 16, layers: 2, tracks: [], vias: [], zones: [], nets: [], rules: { track: 0.25, power: 0.5, min: 0.2, clear: 0.2, via: 0.8, drill: 0.4, ring: 0.15, edge: 0.5, holes: 0.25 }, ...pcb },
+    pcb: { w: 20, h: 16, layers: 2, tracks: [], vias: [], zones: [], nets: [], rules: { track: 0.25, power: 0.5, min: 0.2, clear: 0.2, via: 0.8, drill: 0.4, ring: 0.15, edge: 0.5, holes: 0.25, hole: 0.2, silk: 0, parts: 0 }, ...pcb },
   });
 
 test('from scratch: battery, resistor and LED joined by tracks light up without warnings', async ({ page }) => {
@@ -181,6 +181,8 @@ test('the board: dragged larger by its corner, design rules from a preset, a too
   await page.keyboard.press('Escape');
   await menu(page, 'Board', 'Size, layers and design rules');
   await inspector(page).getByLabel('Design rules').selectOption('home');
+  await page.locator('[data-rules]').click();
+  await page.locator('[data-rules-tab="rules"]').click();
   await expect(inspector(page).getByRole('textbox', { name: 'New track' })).toHaveValue('0.6');
 });
 

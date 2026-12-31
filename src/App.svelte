@@ -68,7 +68,7 @@
   let pinned = $state<{ id: string; x: number; y: number; key: number; sch: boolean }[]>([]);
   let pins = 0;
   /** Something a property window can show: a part, a wire, a net, or a piece of the board. */
-  const editable = (id: string) => !!PART[circuit.parts.find((p) => p.id === id)?.type ?? ''] || circuit.wires.some((w) => w.id === id) || (/^[nt]:/.test(id) && exists(circuit, id)) || (!!circuit.pcb && (id === 'board' || id === 'classes' || id === 'lengths' || id === 'emc' || (id.startsWith('p:') && circuit.parts.some((p) => p.id === id.slice(2, id.lastIndexOf('.')))) || [...circuit.pcb.zones.map((z) => `z:${z.id}`), ...(circuit.pcb.texts ?? []).map((t) => `s:${t.id}`), ...(circuit.pcb.cuts ?? []).map((k) => `c:${k.id}`)].includes(id)));
+  const editable = (id: string) => !!PART[circuit.parts.find((p) => p.id === id)?.type ?? ''] || circuit.wires.some((w) => w.id === id) || (/^[nt]:/.test(id) && exists(circuit, id)) || (!!circuit.pcb && (id === 'board' || id === 'classes' || id === 'lengths' || id === 'emc' || id === 'rules' || (id.startsWith('p:') && circuit.parts.some((p) => p.id === id.slice(2, id.lastIndexOf('.')))) || [...circuit.pcb.zones.map((z) => `z:${z.id}`), ...(circuit.pcb.texts ?? []).map((t) => `s:${t.id}`), ...(circuit.pcb.cuts ?? []).map((k) => `c:${k.id}`)].includes(id)));
   let optionsOpen = $state(false);
   let helpOpen = $state(false);
   let offlineOpen = $state(false);
@@ -397,6 +397,7 @@
         { label: tool.flipped ? tr('Look from above') : tr('Look from below'), key: 'Shift+F', action: () => onBoard(() => tool.turnOver()) },
         { label: tr('Track lengths…'), action: () => onBoard(() => onedit('lengths', innerWidth / 2 - 120, 90)) },
         { label: tr('Interference (EMC)…'), action: () => onBoard(() => ((settings.showEmc = true), onedit('emc', innerWidth / 2 - 120, 90))) },
+        { label: tr('Constraints and DRC…'), action: () => onBoard(() => onedit('rules', innerWidth / 2 - 180, 90)) },
         { label: tr('Track impedance…'), action: () => (ohmsOpen = true) },
         { label: tr('Size, layers and design rules…'), action: () => onBoard(() => onedit('board', innerWidth / 2 - 120, 90)) },
       ],

@@ -1,6 +1,6 @@
 // Designing a board: texts, outline and openings, changed pads, net classes, files for production, the schematic carried over.
 import { test, expect, type Page } from '@playwright/test';
-import { clickAt, clickPad, inspector, menu, middle, openDoc, part, tracks, vias } from './helpers';
+import { at, clickAt, clickPad, inspector, menu, middle, openDoc, part, tracks, vias } from './helpers';
 
 const rules = { track: 0.25, power: 0.5, min: 0.2, clear: 0.2, via: 0.8, drill: 0.4, ring: 0.15, edge: 0.5, holes: 0.25 };
 const pcb = { w: 20, h: 16, layers: 2, tracks: [], vias: [], zones: [], nets: [{ id: 'n1', name: 'A', pins: ['R1.b', 'R2.a'] }], rules };
@@ -151,4 +151,72 @@ test('ground vias along the edge, guard tracks beside a track, hints against int
   await page.locator('[data-guard]').click();
   await expect.poll(() => tracks(page).count()).toBeGreaterThan(4);
   expect(await vias(page).count()).toBeGreaterThan(before);
+});
+
+test('a grid of vias over a rectangle, in a copper area and off again', async ({ page }) => {
+  const whole = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 16 }, { x: 0, y: 16 }], nets = [{ id: 'n1', name: 'GND', pins: ['R1.a', 'R2.b'] }];
+  await board(page, { nets, zones: [{ id: 'z1', layer: 'F', net: 'n1', pts: whole }, { id: 'z2', layer: 'B', net: 'n1', pts: whole }] });
+  await page.keyboard.press('i');
+  await page.locator('[data-via-mode]').selectOption('grid');
+  await page.locator('[data-grid-x]').selectOption('2.54');
+  await page.locator('[data-grid-y]').selectOption('2.54');
+  await clickAt(page, 5, 8);
+  await page.mouse.move(...(await at(page, 10, 12)));
+  await expect(page.locator('.new-via')).toHaveCount(20);
+  await expect(vias(page)).toHaveCount(0);
+  await clickAt(page, 10, 12);
+  await expect(vias(page)).toHaveCount(20);
+  // The whole area from its window: the first grid goes, and comes back with Ctrl+Z.
+  await page.keyboard.press('Escape');
+  await clickAt(page, 15, 14, { button: 'right' });
+  await page.locator('[data-zone-grid]').click();
+  await expect.poll(() => vias(page).count()).toBeGreaterThan(200);
+  await page.locator('[data-zone-grid-off]').click();
+  await expect(vias(page)).toHaveCount(0);
+});
+
+test('constraints and DRC: a finding is accepted and counts again, a check is switched off, classes keep apart', async ({ page }) => {
+  await board(page, { tracks: [{ id: 't1', layer: 'F', w: 0.04, a: { x: 4, y: 10 }, b: { x: 9, y: 10 } }] });
+  await menu(page, 'Board', 'Constraints and DRC');
+  const thin = page.locator('[data-group="width"]');
+  await expect(thin).toContainText('mm wide: the least is');
+  await expect(page.locator('[data-group="dangling"]')).toHaveCount(1);
+  await thin.locator('[data-finding]').click();
+  await expect(page.locator('[data-group="width"]')).toBeVisible();
+  await thin.getByRole('button', { name: 'Accept' }).click();
+  await expect(thin).toHaveCount(0);
+  await expect(page.locator('[data-group="waived"]')).toContainText('mm wide');
+  await page.locator('[data-group="waived"]').getByRole('button', { name: 'Count it again' }).click();
+  await expect(thin).toHaveCount(1);
+  await page.locator('[data-rules-tab="rules"]').click();
+  await page.locator('[data-check="dangling"]').selectOption('off');
+  await page.locator('[data-rules-tab="errors"]').click();
+  await expect(page.locator('[data-group="dangling"]')).toHaveCount(0);
+  await page.locator('[data-rules-tab="classes"]').click();
+  await page.locator('[data-add-between]').click();
+  await expect(page.locator('[data-between="|power"]').getByRole('textbox')).toHaveValue('0.4');
+  await page.locator('[data-class="power"]').getByRole('textbox', { name: 'Longest net' }).fill('20');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('[data-class="power"]').getByRole('textbox', { name: 'Longest net' })).toHaveValue('20');
+});
+
+test('field lines: magnetic and electric, at another height, and from below', async ({ page }) => {
+  await page.goto('/');
+  await menu(page, 'Circuits', 'LED with resistor');
+  await expect(part(page, 'R1')).toBeVisible();
+  await page.keyboard.press('q');
+  const field = page.locator('[data-field]'), size = async () => +(await field.getAttribute('data-field'))!;
+  await expect(page.locator('[data-map="magnetic"]')).not.toHaveAttribute('data-lines', '0');
+  await expect(field).toHaveText(/µT/);
+  const near = await size();
+  await page.locator('[data-field-height]').selectOption('5');
+  await expect.poll(size).toBeLessThan(near / 3);
+  await page.locator('[data-field-kind]').selectOption('electric');
+  await expect(page.locator('[data-map="electric"]')).not.toHaveAttribute('data-lines', '0');
+  await expect(field).toHaveText(/V\/m/);
+  await page.locator('[data-field-kind]').blur();
+  await page.keyboard.press('Shift+F');
+  await expect(page.locator('[data-map="electric"]')).toHaveCount(1);
+  await page.keyboard.press('q');
+  await expect(page.locator('[data-map]')).toHaveCount(0);
 });
