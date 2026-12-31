@@ -146,3 +146,17 @@ test.describe('on a high-density screen', () => {
     await expect.poll(state, { timeout: 30_000 }).toEqual({ ratio: 2, shadows: true });
   });
 });
+
+test('1, 2 and 3 show the schematic, the board and the board in 3D; Shift with a digit is an overlay', async ({ page }) => {
+  await page.goto('/');
+  await page.keyboard.press('1');
+  await expect(page.getByRole('tab', { name: 'Schematic' })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('3');
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await page.keyboard.press('2');
+  await expect(page.locator('[data-board]')).toBeVisible();
+  const on = page.locator('.views').getByRole('button', { name: /Overlays/ });
+  const before = await on.textContent();
+  await page.keyboard.press('Shift+Digit3');
+  await expect(on).not.toHaveText(before!);
+});

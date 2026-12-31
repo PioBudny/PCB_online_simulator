@@ -524,11 +524,11 @@ test('overlays: voltage and logic levels of the NAND latch follow SET and RESET;
 test('overlays: current values with arrows, current dots in the schematic, warnings at a loose pin', async ({ page }) => {
   await page.goto('/');
   await menu(page, 'Circuits', 'LED with resistor');
-  await page.keyboard.press('3'); // current values
+  await page.keyboard.press('Shift+Digit3'); // current values
   await expect(page.locator('[data-part-current]').first()).toContainText('mA');
   await expect(page.locator('.amp-arrow').first()).toBeAttached();
   // A resistor alone in a free corner of the board: both legs connected to nothing.
-  await page.keyboard.press('5');
+  await page.keyboard.press('Shift+Digit5');
   await addPart(page, 'Resistor');
   await expect(page.locator('[data-warning^="R2"]').first()).toBeAttached();
   // The schematic has moving current dots.
@@ -540,7 +540,7 @@ test('overlays: current values with arrows, current dots in the schematic, warni
 test('pins only: the NUCLEO on the desk fades too and every pin of it is named', async ({ page }) => {
   await page.goto('/');
   await addPart(page, 'STM32 NUCLEO-G0B1RE');
-  await page.keyboard.press('7');
+  await page.keyboard.press('Shift+Digit7');
   await expect(page.locator('[data-part="A1"]')).toHaveClass(/pins-only/);
   await expect(page.locator('[data-tag^="A1."]')).toHaveCount(108);
   await expect(page.locator('[data-tag="A1.d13"]')).toHaveText('D13');

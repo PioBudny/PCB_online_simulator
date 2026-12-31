@@ -10,8 +10,8 @@ describe('overlays', () => {
     const keys = OVERLAYS.map((o) => o.shortcut.toLowerCase());
     expect(new Set(keys).size).toBe(keys.length);
     expect(OVERLAY_KEYS.l).toBe('showVoltage');
-    expect(OVERLAY_KEYS['2']).toBe('showVoltage');
-    expect(OVERLAY_KEYS['1']).toBe('showCurrent');
+    expect(OVERLAY_KEYS['shift+2']).toBe('showVoltage');
+    expect(OVERLAY_KEYS['shift+1']).toBe('showCurrent');
   });
 
   it('voltage colors as in Falstad: gray at 0 V, green positive, red negative', () => {

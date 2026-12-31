@@ -74,7 +74,7 @@ test('a track walks round a foreign one on its way, or crosses nothing', async (
   await row(page, { tracks: [{ id: 'k1', layer: 'F', w: 0.2, a: { x: 8.5, y: 2 }, b: { x: 8.5, y: 7 } }] });
   await track(page, 'R1.b', 'R2.a');
   await expect.poll(() => tracks(page).count()).toBeGreaterThan(3);
-  await page.keyboard.press('9'); // rule errors
+  await page.keyboard.press('Shift+Digit9'); // rule errors
   await expect(page.locator('[data-rule="short"]')).toHaveCount(0);
   await expect(page.locator('[data-rule="clearance"]')).toHaveCount(0);
 });
@@ -104,7 +104,7 @@ test('connections (N) and the autorouter: every line becomes copper, without a b
   await menu(page, 'Board', 'Lay all tracks');
   await expect(page.getByRole('status').filter({ hasText: 'All 3 connections laid' })).toBeVisible();
   await expect(page.locator('[data-missing]')).toHaveCount(0);
-  await page.keyboard.press('9');
+  await page.keyboard.press('Shift+Digit9');
   await expect(page.locator('[data-rule]').and(page.locator('.error'))).toHaveCount(0);
   await page.keyboard.press('Control+z');
   await expect(tracks(page)).toHaveCount(0);
@@ -143,7 +143,7 @@ test('a copper area fills the board, keeps clear of other nets and joins its own
     if (await page.getByText('Click a pad of the net this copper area belongs to.').count()) await clickPad(page, 'R1.a');
   }
   await expect(page.locator('[data-missing="GND"]')).toHaveCount(0);
-  await page.keyboard.press('9');
+  await page.keyboard.press('Shift+Digit9');
   await expect(page.locator('[data-rule="clearance"], [data-rule="short"]')).toHaveCount(0);
 });
 
@@ -174,7 +174,7 @@ test('the board: dragged larger by its corner, design rules from a preset, a too
   const board = page.locator('[data-board]');
   await drag(page, await at(page, 20, 16), await at(page, 22, 17));
   await expect(board).toHaveAttribute('width', '22');
-  await page.keyboard.press('9');
+  await page.keyboard.press('Shift+Digit9');
   await expect(page.locator('[data-rule="width"]')).toHaveCount(1);
   await page.getByRole('button', { name: /problem/i }).click();
   await expect(page.getByRole('list', { name: 'Problems' })).toContainText('mm wide: the least is');

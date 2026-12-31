@@ -17,6 +17,8 @@ export type Shortcuts = {
   toggleRunning(): void;
   toggleSchematic(): void;
   toggleLayer(): void;
+  /** 1, 2, 3: the schematic, the board, the board in 3D. */
+  show(view: 'sch' | '2d' | '3d'): void;
   /** A key of the board's drawing tools; true when it took it. */
   boardKey(e: KeyboardEvent): boolean;
   /** Ctrl+H: how the other copper layers are drawn. */
@@ -84,7 +86,10 @@ export function shortcut(e: KeyboardEvent, a: Shortcuts) {
   if (keypad(e, a)) return;
   if (key === ' ') return e.preventDefault(), a.toggleRunning(); // also when a button has the focus
   if (key === 'p') return a.toggleSchematic();
-  if (OVERLAY_KEYS[key]) return a.toggleOverlay(OVERLAY_KEYS[key]);
+  // Shift and a digit gives another sign on every keyboard, so the place of the key counts.
+  const digit = /^Digit(\d)$/.exec(e.code)?.[1], overlay = OVERLAY_KEYS[e.shiftKey && digit ? `shift+${digit}` : key];
+  if (overlay) return a.toggleOverlay(overlay);
+  if (key === '1' || key === '2' || key === '3') return a.show(({ 1: 'sch', 2: '2d', 3: '3d' } as const)[key]);
   if (a.schematic() && a.schematicKey(e)) return;
   if (!a.schematic() && a.boardKey(e)) return;
   if (key === 'v') return a.toggleLayer();

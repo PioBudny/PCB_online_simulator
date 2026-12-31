@@ -162,9 +162,10 @@
         <dt>{tr('Esc')}</dt><dd>{tr('cancel, deselect')}</dd>
         <dt>{tr('Ctrl+Z / Ctrl+Y')}</dt><dd>{tr('undo / redo (also Ctrl+Shift+Z)')}</dd>
         <dt>{tr('Ctrl+S / Ctrl+O')}</dt><dd>{tr('save / open')}</dd>
+        <dt>1 / 2 / 3</dt><dd>{tr('schematic / board in 2D / board in 3D')}</dd>
         <dt>V / P</dt><dd>{tr('2D ↔ 3D / board ↔ schematic')}</dd>
         <dt>{tr('Space')}</dt><dd>{tr('pause / run')}</dd>
-        <dt>1–9, 0, H, J, E, L</dt><dd>{tr('overlays (L = voltage and logic levels)')}</dd>
+        <dt>Shift+1–9, 0; H, J, E, Q, L</dt><dd>{tr('overlays (L = voltage and logic levels)')}</dd>
         <dt>F1</dt><dd>{tr('this help')}</dd>
       </dl>
     </details>

@@ -452,6 +452,7 @@
     toggleRunning: () => (settings.running = !settings.running),
     toggleSchematic,
     toggleLayer,
+    show: (v) => (settings.view = v),
     boardKey(e) {
       // In 3D only parts are moved: a drawing tool brings the 2D board back.
       const drawing = !e.shiftKey && TOOL_KEYS[e.key.toLowerCase()];

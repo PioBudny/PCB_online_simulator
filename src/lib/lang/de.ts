@@ -3093,6 +3093,7 @@ export const texts: Record<string, string> = {
   "This is read back from the files themselves, as a board maker sees them. Click a name to see one layer, ↑ and ↓ go through them. A click in the picture sets a mark to measure from.": "Dies ist aus den Dateien selbst zurückgelesen, so wie ein Hersteller sie sieht. Ein Klick auf einen Namen zeigt eine Lage, ↑ und ↓ gehen sie durch. Ein Klick ins Bild setzt eine Marke zum Messen.",
   "lines {0} mm": "Linien {0} mm",
   "<b>Checking the files:</b> File → Look at Gerber files… reads the production files back and draws them layer by layer, also files and ZIPs of other programs.": "<b>Dateien prüfen:</b> Datei → Gerber-Dateien ansehen… liest die Fertigungsdaten zurück und zeichnet sie Lage für Lage, auch Dateien und ZIPs anderer Programme.",
+  "schematic / board in 2D / board in 3D": "Schaltplan / Platine in 2D / Platine in 3D",
 };
 
 /** Texts put together from pieces (see pl.ts). */

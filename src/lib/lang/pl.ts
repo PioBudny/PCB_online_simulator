@@ -3094,6 +3094,7 @@ export const texts: Record<string, string> = {
   "This is read back from the files themselves, as a board maker sees them. Click a name to see one layer, ↑ and ↓ go through them. A click in the picture sets a mark to measure from.": "To jest odczytane z samych plików, czyli tak, jak zobaczy je producent. Kliknij nazwę, żeby zobaczyć jedną warstwę, a ↑ i ↓ przechodzą po kolejnych. Kliknięcie w obraz stawia znacznik, od którego mierzysz.",
   "lines {0} mm": "linie {0} mm",
   "<b>Checking the files:</b> File → Look at Gerber files… reads the production files back and draws them layer by layer, also files and ZIPs of other programs.": "<b>Sprawdzenie plików:</b> Plik → Podgląd plików Gerber… odczytuje pliki produkcyjne i rysuje je warstwa po warstwie, także pliki i ZIP-y z innych programów.",
+  "schematic / board in 2D / board in 3D": "schemat / płytka w 2D / płytka w 3D",
 };
 
 /** Texts put together from pieces (pin names, parts lists): the first pattern that fits is used, and the pieces that
