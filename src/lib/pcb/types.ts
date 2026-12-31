@@ -88,6 +88,7 @@ export type Pcb = {
   shape?: Pt[]; round?: number; cuts?: Cut[]; texts?: BoardText[]; classes?: NetClass[]; stack?: Stack;
   /** Names given to copper layers; ready kinds of vias. */
   names?: Partial<Record<Layer, string>>; viaTypes?: ViaType[];
+  tear?: Tear;
   /** Differential pairs: width of the two tracks and the gap between them (mm). */
   pair?: { w: number; gap: number };
   /** Constraints between classes; how much each check counts where it is not the usual; findings accepted as they are. */
@@ -110,6 +111,9 @@ export const PRESETS: { id: string; name: string; rules: Rules }[] = [
   { id: 'jlc2', name: 'JLCPCB limits, 2 layers', rules: { track: 0.15, power: 0.4, min: 0.1, clear: 0.1, via: 0.45, drill: 0.2, ring: 0.1, edge: 0.2, holes: 0.2, hole: 0.15, silk: 0.15, parts: 0 } },
   { id: 'jlc4', name: 'JLCPCB limits, 4 layers', rules: { track: 0.12, power: 0.3, min: 0.09, clear: 0.09, via: 0.45, drill: 0.2, ring: 0.1, edge: 0.2, holes: 0.2, hole: 0.15, silk: 0.15, parts: 0 } },
 ];
+
+/** Teardrops: where, whether their sides are bent, and how long and wide (a share of the pad in %, and at most, mm). */
+export type Tear = { pads: boolean; vias: boolean; joins: boolean; curved: boolean; length: number; width: number; long: number; wide: number };
 
 /** A new board: 80 × 60 mm on the 2.54 mm grid. */
 export const emptyPcb = (w = 32, h = 24, layers: Pcb['layers'] = 2): Pcb => ({ w, h, layers, tracks: [], vias: [], zones: [], nets: [], rules: { ...RULES } });

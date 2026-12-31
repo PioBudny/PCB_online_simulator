@@ -562,6 +562,10 @@
           <line class="track" class:lit={lit(node)} class:gone={tool.plan?.remove.includes(t.id)} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} stroke-width={t.w}
             style:stroke={settings.showLoad ? (load > 0.01 ? heatColor(load) : '#7a828c') : vc(node, nv(node))} data-track={t.id} data-net={netNames.get(node ?? '')} data-logic={lv(node)} />
         {/each}
+        {#each copper.drops.filter((d) => d.layer === BIT[l]) as d}
+          {@const node = copper.node.get(d.track)}
+          <path class="drop" class:lit={lit(node)} d={ringPath(d.pts)} style:fill={settings.showLoad ? '#7a828c' : vc(node, nv(node))} data-drop="{d.track} {d.to}" />
+        {/each}
         {#each (pcb.texts ?? []).filter((t) => t.layer === l) as t (t.id)}
           <path class="text" d={strokePath(textLines(t))} stroke-width={t.w / 2.54} data-text={t.id} />
         {/each}
@@ -967,6 +971,8 @@
   .layer.dimmed { opacity: 0.25; }
   .track { stroke: var(--c); stroke-linecap: round; }
   .layer .track { opacity: 0.92; }
+  .drop { fill: var(--c); opacity: 0.92; pointer-events: none; }
+  .drop.lit { fill: color-mix(in srgb, var(--c) 45%, #fff); opacity: 1; }
   .track.gone, .via.gone { opacity: 0.2; }
   .track.lit { stroke: color-mix(in srgb, var(--c) 45%, #fff); opacity: 1; }
   .track[data-logic='Z'] { stroke-dasharray: 0.35 0.22; }

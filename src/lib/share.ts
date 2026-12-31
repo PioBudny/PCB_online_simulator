@@ -6,6 +6,7 @@ import { PART } from './parts';
 import { cutRing, edgeOf } from './pcb/edge';
 import { footprintOf, footprintsOf, offBoard } from './pcb/footprints';
 import { asStack, cleanSpan } from './pcb/stack';
+import { asTear } from './pcb/teardrop';
 import { emptyPcb, layersOf, LAYERS, RULE_LIST, RULES, snap, TEXT_LAYERS, type Between, type BoardText, type Cut, type Layer, type Net, type NetClass, type PadEdit, type Pcb, type Rules, type ViaType } from './pcb/types';
 import type { Params } from './parts/types';
 import { cleanScopes } from './scopes';
@@ -158,7 +159,7 @@ export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
     tracks: listOf<Pcb['tracks'][0]>(b.tracks, 20000).filter((t) => LAYERS.includes(t.layer) && real(t.a) && real(t.b)).map((t) => ({ id: id(t.id, 't'), layer: layer(t.layer), w: width(t.w, 0.1), a: pt(t.a), b: pt(t.b) })).filter((t) => t.a.x !== t.b.x || t.a.y !== t.b.y),
     vias: listOf<Pcb['vias'][0]>(b.vias, 5000).filter(real).map((v) => { const d = width(v.d, 0.315); return { id: id(v.id, 'v'), ...pt(v), d, h: Math.min(width(v.h, 0.1575), snap(d * 0.9)), ...cleanSpan({ layers }, v), ...(typeof v.net === 'string' && v.net && { net: v.net.slice(0, 20) }) }; }),
     zones: listOf<Pcb['zones'][0]>(b.zones, 200).map((z) => ({ id: id(z.id, 'z'), layer: layer(z.layer), pts: listOf<Pt>(z.pts, 500).filter(real).map(pt), net: String(z.net ?? '').slice(0, 20), ...(int(z.top) && { top: int(z.top) }) })).filter((z) => z.pts.length > 2 && (kept.has(z.net) || (z.net = '', true))),
-    nets, rules, ...(shape && { shape }), ...(round && { round }), ...(cuts.length && { cuts }), ...(texts.length && { texts }), ...(classes.length && { classes }), ...(between.length && { between }), ...(Object.keys(checks).length && { checks }), ...(waived.length && { waived }), ...(stack && { stack }), ...(Object.keys(names).length && { names }), ...(viaTypes.length && { viaTypes }), ...(b.pair && typeof b.pair === 'object' && { pair: { w: within(b.pair.w, 0.05, 5, rules.track), gap: within(b.pair.gap, 0.05, 5, Math.max(rules.clear, 0.2)) } }),
+    nets, rules, ...(shape && { shape }), ...(round && { round }), ...(cuts.length && { cuts }), ...(texts.length && { texts }), ...(classes.length && { classes }), ...(between.length && { between }), ...(Object.keys(checks).length && { checks }), ...(waived.length && { waived }), ...(stack && { stack }), ...(Object.keys(names).length && { names }), ...(viaTypes.length && { viaTypes }), ...(b.tear && typeof b.tear === 'object' && { tear: asTear(b.tear) }), ...(b.pair && typeof b.pair === 'object' && { pair: { w: within(b.pair.w, 0.05, 5, rules.track), gap: within(b.pair.gap, 0.05, 5, Math.max(rules.clear, 0.2)) } }),
   };
   // An outline that crosses itself into nothing is no board.
   if (edgeOf(board).ring.length < 3) delete board.shape;

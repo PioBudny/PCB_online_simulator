@@ -3058,6 +3058,18 @@ export const texts: Record<string, string> = {
   "Buried": "Vergraben",
   "To": "Bis",
   "<b>Layer stack:</b> Board → Layer stack and vias… sets up to 8 copper layers with their names and thickness, and the material between them. The second tab holds kinds of vias: through, blind, buried and microvias. The star keeps one in this browser for other boards.": "<b>Lagenaufbau:</b> Platine → Lagenaufbau und Vias… legt bis zu 8 Kupferlagen mit Namen und Dicke fest und das Material dazwischen. Auf der zweiten Karte stehen die Via-Arten: durchgehend, blind, vergraben und Microvias. Der Stern behält eine in diesem Browser für andere Platinen.",
+  "Teardrops…": "Teardrops…",
+  "Teardrops": "Teardrops",
+  "Widen tracks where they meet pads and vias": "Leiterbahnen an Pads und Vias verbreitern",
+  "On pads": "An Pads",
+  "On vias": "An Vias",
+  "Where a track gets wider": "Wo eine Leiterbahn breiter wird",
+  "Bent sides": "Gebogene Seiten",
+  "More copper where a drill may miss the middle of a pad. They follow the tracks by themselves and keep their distance from other nets.": "Mehr Kupfer dort, wo der Bohrer die Mitte eines Pads verfehlen kann. Sie folgen den Leiterbahnen von selbst und halten Abstand zu anderen Netzen.",
+  "Length, of the pad": "Länge, vom Pad",
+  "Width, of the pad": "Breite, vom Pad",
+  "at most": "höchstens",
+  "<b>Teardrops:</b> Board → Teardrops… widens every track where it meets a pad or a via, so a hole drilled a little off does not cut it. They keep their distance from other nets and go into the production files.": "<b>Teardrops:</b> Platine → Teardrops… verbreitert jede Leiterbahn, wo sie auf ein Pad oder Via trifft, damit ein leicht versetztes Loch sie nicht durchtrennt. Sie halten Abstand zu anderen Netzen und kommen in die Fertigungsdaten.",
 };
 
 /** Texts put together from pieces (see pl.ts). */

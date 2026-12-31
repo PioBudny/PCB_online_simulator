@@ -3058,6 +3058,18 @@ export const texts: Record<string, string> = {
   "Buried": "Enterré",
   "To": "À",
   "<b>Layer stack:</b> Board → Layer stack and vias… sets up to 8 copper layers with their names and thickness, and the material between them. The second tab holds kinds of vias: through, blind, buried and microvias. The star keeps one in this browser for other boards.": "<b>Empilage :</b> Carte → Empilage et vias… règle jusqu'à 8 couches de cuivre avec leur nom et leur épaisseur, et le matériau entre elles. Le second onglet contient les types de vias : traversants, borgnes, enterrés et microvias. L'étoile en garde un dans ce navigateur pour d'autres cartes.",
+  "Teardrops…": "Gouttes d'eau…",
+  "Teardrops": "Gouttes d'eau",
+  "Widen tracks where they meet pads and vias": "Élargir les pistes près des pastilles et des vias",
+  "On pads": "Sur les pastilles",
+  "On vias": "Sur les vias",
+  "Where a track gets wider": "Là où une piste s'élargit",
+  "Bent sides": "Côtés courbés",
+  "More copper where a drill may miss the middle of a pad. They follow the tracks by themselves and keep their distance from other nets.": "Plus de cuivre là où le foret peut manquer le centre d'une pastille. Elles suivent les pistes d'elles-mêmes et gardent leur distance aux autres nets.",
+  "Length, of the pad": "Longueur, de la pastille",
+  "Width, of the pad": "Largeur, de la pastille",
+  "at most": "au plus",
+  "<b>Teardrops:</b> Board → Teardrops… widens every track where it meets a pad or a via, so a hole drilled a little off does not cut it. They keep their distance from other nets and go into the production files.": "<b>Gouttes d'eau :</b> Carte → Gouttes d'eau… élargit chaque piste là où elle rejoint une pastille ou un via, pour qu'un trou percé un peu à côté ne la coupe pas. Elles gardent leur distance aux autres nets et vont dans les fichiers de production.",
 };
 
 /** Texts put together from pieces (see pl.ts). */

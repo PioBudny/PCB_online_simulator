@@ -20,6 +20,7 @@ import { GROUPS } from './parts/types';
 import { EXAMPLES } from './examples-list';
 import { ROUTE_MODES, SHAPES, TOOLS } from './pcb/tool.svelte';
 import { BUILDS, FINISHES, KIND_NAMES, MASKS, MATERIALS } from './pcb/stack';
+import { TEAR_FIELDS } from './pcb/teardrop';
 import { readyVias } from './pcb/viatypes';
 import { CHECKS, classesOf, emptyPcb, LAYER_NAMES, PRESETS, PRINT_NAMES, RULE_FIELDS } from './pcb/types';
 import { fabFiles } from './pcb/fab';
@@ -81,6 +82,7 @@ function tables(): Map<string, string> {
   add('layers', ...Object.values(LAYER_NAMES), ...PRESETS.map((p) => p.name), ...RULE_FIELDS.map((f) => f[1]), ...Object.values(CHECKS).map((k) => k[1]), ...Object.values(PRINT_NAMES), ...classesOf(emptyPcb(10, 10, 4)).slice(0, 3).map((c) => c.name));
   add('tools', ...TOOLS.flatMap((t) => [t.name, t.hint]), ...ROUTE_MODES.map((m) => m[1]), ...SHAPES.map((m) => m[1]));
   add('stack', ...MATERIALS.map((m) => m.name), ...BUILDS.map((b) => b.name), ...Object.values(MASKS).map((m) => m.name), ...Object.values(FINISHES).map((m) => m.name), ...Object.values(KIND_NAMES), ...readyVias(4).map((v) => v.name));
+  add('teardrops', ...TEAR_FIELDS.map((f) => f[1]));
   add('windows', 'Board', 'Parts', 'Values', 'Connections', 'Program', 'Text', ...READY.flatMap((e) => fabFiles(e.circuit(), 'x').map((f) => f.what)));
   add('files', ...FILE_FORMATS.flatMap((f) => [f.title, f.what, f.how, ...f.notes, f.example.does]));
   add('bom', ...Object.values(SECTION_NAMES), 'Section', 'Qty', 'Designators', 'Type', 'Value');

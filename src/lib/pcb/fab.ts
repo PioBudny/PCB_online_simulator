@@ -74,6 +74,7 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
     const islands = cu.areas.filter((a) => a.layer === BIT[l]).sort((p, q) => size(q.fill.outer) - size(p.fill.outer));
     for (const a of islands) { g.polarity(true); g.region(a.fill.outer); g.polarity(false); for (const q of a.fill.holes) g.region(q); }
     g.polarity(true);
+    for (const d of cu.drops) if (d.layer === BIT[l]) g.region(d.pts);
     for (const x of cu.items) if (x.mask & BIT[l]) { if (x.kind === 'track' || x.kind === 'text') g.line(x.pts, 2 * x.r); else g.flash(x); }
     return g.text();
   };

@@ -3058,6 +3058,18 @@ export const texts: Record<string, string> = {
   "Buried": "Interrato",
   "To": "A",
   "<b>Layer stack:</b> Board → Layer stack and vias… sets up to 8 copper layers with their names and thickness, and the material between them. The second tab holds kinds of vias: through, blind, buried and microvias. The star keeps one in this browser for other boards.": "<b>Stratificazione:</b> Scheda → Stratificazione e via… imposta fino a 8 strati di rame con nome e spessore, e il materiale tra loro. La seconda scheda contiene i tipi di via: passanti, ciechi, interrati e microvia. La stella ne conserva uno in questo browser per altre schede.",
+  "Teardrops…": "Teardrop…",
+  "Teardrops": "Teardrop",
+  "Widen tracks where they meet pads and vias": "Allarga le piste vicino a pad e via",
+  "On pads": "Sui pad",
+  "On vias": "Sui via",
+  "Where a track gets wider": "Dove una pista si allarga",
+  "Bent sides": "Lati curvi",
+  "More copper where a drill may miss the middle of a pad. They follow the tracks by themselves and keep their distance from other nets.": "Più rame dove la punta può mancare il centro di un pad. Seguono le piste da soli e mantengono la distanza dalle altre reti.",
+  "Length, of the pad": "Lunghezza, del pad",
+  "Width, of the pad": "Larghezza, del pad",
+  "at most": "al massimo",
+  "<b>Teardrops:</b> Board → Teardrops… widens every track where it meets a pad or a via, so a hole drilled a little off does not cut it. They keep their distance from other nets and go into the production files.": "<b>Teardrop:</b> Scheda → Teardrop… allarga ogni pista dove incontra un pad o un via, così un foro un po' spostato non la taglia. Mantengono la distanza dalle altre reti e vanno nei file di produzione.",
 };
 
 /** Texts put together from pieces (see pl.ts). */

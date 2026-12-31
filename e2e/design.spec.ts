@@ -254,3 +254,12 @@ test('layer stack: more layers, another build, names; own vias are kept in the b
   await win.locator('[data-via-ready]').selectOption('saved:0');
   await expect(win.locator('[data-via-type="Blind, top"]')).toBeVisible();
 });
+
+test('teardrops: switched on in their window, they are drawn on the tracks and follow the settings', async ({ page }) => {
+  await board(page, { tracks: [{ id: 't1', layer: 'F', w: 0.1, a: { x: 4, y: 10 }, b: { x: 12, y: 10 } }], vias: [{ id: 'v1', x: 4, y: 10, d: 0.315, h: 0.1575 }] });
+  await menu(page, 'Board', 'Teardrops…');
+  await page.locator('[data-tear]').check();
+  await expect(page.locator('[data-drop="t1 v1"]')).toBeAttached();
+  await page.locator('[data-tear-on="vias"]').uncheck();
+  await expect(page.locator('[data-drop]')).toHaveCount(0);
+});

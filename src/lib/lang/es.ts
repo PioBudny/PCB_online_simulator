@@ -3058,6 +3058,18 @@ export const texts: Record<string, string> = {
   "Buried": "Enterrada",
   "To": "Hasta",
   "<b>Layer stack:</b> Board → Layer stack and vias… sets up to 8 copper layers with their names and thickness, and the material between them. The second tab holds kinds of vias: through, blind, buried and microvias. The star keeps one in this browser for other boards.": "<b>Apilado de capas:</b> Placa → Apilado de capas y vías… define hasta 8 capas de cobre con su nombre y espesor, y el material entre ellas. La segunda pestaña contiene los tipos de vías: pasantes, ciegas, enterradas y microvías. La estrella guarda una en este navegador para otras placas.",
+  "Teardrops…": "Lágrimas…",
+  "Teardrops": "Lágrimas",
+  "Widen tracks where they meet pads and vias": "Ensanchar las pistas junto a pads y vías",
+  "On pads": "En los pads",
+  "On vias": "En las vías",
+  "Where a track gets wider": "Donde una pista se ensancha",
+  "Bent sides": "Lados curvos",
+  "More copper where a drill may miss the middle of a pad. They follow the tracks by themselves and keep their distance from other nets.": "Más cobre donde la broca puede no acertar en el centro de un pad. Siguen las pistas por sí solas y guardan distancia con otras redes.",
+  "Length, of the pad": "Longitud, del pad",
+  "Width, of the pad": "Anchura, del pad",
+  "at most": "como mucho",
+  "<b>Teardrops:</b> Board → Teardrops… widens every track where it meets a pad or a via, so a hole drilled a little off does not cut it. They keep their distance from other nets and go into the production files.": "<b>Lágrimas:</b> Placa → Lágrimas… ensancha cada pista donde llega a un pad o a una vía, para que un agujero algo desviado no la corte. Guardan distancia con otras redes y van en los archivos de producción.",
 };
 
 /** Texts put together from pieces (see pl.ts). */

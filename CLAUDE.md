@@ -37,6 +37,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Drawing and pushing tracks, autorouter, placement | `lib/pcb/search.ts`, `router.ts`, `autoroute.ts`, `autoplace.ts`; tools in hand `tool.svelte.ts` | `pcb/router`, `pcb/autoroute`, e2e `board` |
 | Design rules, limits of classes, what is accepted | `lib/pcb/drc.ts`, texts `drc-text.ts`, fields `RULE_FIELDS` and `CHECKS` in `types.ts`; `components/RulesPane.svelte` | `pcb/drc`, `pcb/autoroute`, e2e `board`, `design` |
 | Layer stack and materials, kinds of vias and own presets | `lib/pcb/stack.ts`, `viatypes.ts`, `components/StackDialog.svelte` | `pcb/stack`, e2e `design` |
+| Teardrops (made from the copper, not kept) | `lib/pcb/teardrop.ts` | `pcb/teardrop`, e2e `design` |
 | Grids of vias (area, copper area, pad) | `lib/pcb/viagrid.ts`; `tool.svelte.ts` | `pcb/viagrid`, e2e `design` |
 | Outline, holes, cut-outs; texts; pads by hand (`PartInst.pads`) | `lib/pcb/edge.ts`, `strokes.ts`; `footprints.ts`, `components/BoardProps.svelte` | `pcb/shape`, `pcb/footprints`, e2e `design` |
 | Schematic against board, carried over | `lib/pcb/sync.ts`, `components/SyncDialog.svelte` | `pcb/sync`, e2e `design` |

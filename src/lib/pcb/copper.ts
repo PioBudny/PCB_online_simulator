@@ -8,6 +8,7 @@ import { Index, at, boxOf, dist, gap, inside, segSeg, toSeg, type Box, type Shap
 import { edgeOf } from './edge';
 import { textLines } from './strokes';
 import { squares } from './stack';
+import { dropsOf, type Drop } from './teardrop';
 import { ALL, BIT, classOf, maskOf, mm, spanMask, type Net, type Pcb } from './types';
 import { fillZone, type Fill } from './zones';
 
@@ -38,6 +39,8 @@ export type Copper = {
   /** Everything of a node. */
   members: Map<string, Item[]>;
   areas: Area[];
+  /** Teardrops where the board has them. */
+  drops: Drop[];
   /** Declared nets of each node (more than one: they are shorted). */
   nets: Map<string, Set<string>>;
   /** The declared net of each pin. */
@@ -158,6 +161,11 @@ function connect(c: Circuit): Copper {
   const r = b.rules, usual = mm(r.clear), byId = new Map(b.nets.map((n) => [n.id, mm(classOf(b, n).clear)]));
   const keep = (ids?: Iterable<string>) => { const l = [...(ids ?? [])].map((id) => byId.get(id) ?? usual); return l.length ? Math.max(...l) : usual; };
   const far = betweenOf(b), farther = (p: Iterable<string>, q: Iterable<string>) => { let d = 0; if (far) for (const x of p) for (const y of q) d = Math.max(d, far(x, y)); return d; };
+  let drops: Drop[] = [];
+  if (b.tear) {
+    const nets = netsAt(), of = (x: Item) => nets.get(u.find(x.k)) ?? [], hole = mm(0.2);
+    drops = dropsOf(items, index, b.tear, (x, y) => u.find(x.k) === u.find(y.k), (x, y) => Math.max(keep(of(x)), keep(of(y)), farther(of(x), of(y)), y.hole ? hole : 0));
+  }
   for (const z of [...b.zones].sort((p, q) => (q.top ?? 0) - (p.top ?? 0))) {
     const bit = BIT[z.layer];
     if (!(bit & maskOf(b)) || z.pts.length < 3) continue;
@@ -170,6 +178,7 @@ function connect(c: Circuit): Copper {
         if (x.kind === 'pad' && x.join !== 'solid') own.push(x);
       } else foreign.push({ shape: x, gap: x.kind === 'pad' && parts.has(partOf(x.ref)) ? Math.max(usual, mm(0.2)) : Math.max(wide, keep(nets.get(u.find(x.k))), farther([z.net], nets.get(u.find(x.k)) ?? [])) });
     }
+    for (const d of drops) if (d.layer & bit && !nets.get(u.find(d.k))?.has(z.net)) foreign.push({ shape: { pts: d.hull, r: 0 }, gap: Math.max(wide, keep(nets.get(u.find(d.k))), farther([z.net], nets.get(u.find(d.k)) ?? [])) });
     const before = areas.filter((a) => a.layer === bit && !(z.net && a.net === z.net)).map((a) => ({ fill: a.fill, gap: Math.max(wide, keep([a.net]), farther([z.net], [a.net])) }));
     const kin = areas.filter((a) => a.layer === bit && z.net && a.net === z.net);
     for (const fill of fillZone({ zone: z.pts, board: edgeOf(b), edge: mm(r.edge), foreign, own, before, thermal: mm(0.4), spoke: mm(Math.max(0.5, r.min)), least: mm(r.min) })) {
@@ -195,7 +204,7 @@ function connect(c: Circuit): Copper {
     if (n) (nets.get(name) ?? nets.set(name, new Set()).get(name)!).add(n);
   }
   const clear = new Map([...nets].map(([name, ids]): [string, number] => [name, keep(ids)]).filter(([, d]) => Math.abs(d - usual) > 1e-6));
-  return { items, index, node, clear, square: squares(b), usual, most: Math.max(usual, ...clear.values(), ...(b.between ?? []).map((k) => mm(k.clear))), between: (p, q) => (far ? farther(nets.get(p) ?? [], nets.get(q) ?? []) : 0), members, areas: areas.map((a) => ({ id: a.id, fill: a.fill, layer: a.layer, node: names.get(u.find(a.root))! })), nets, want };
+  return { items, index, drops, node, clear, square: squares(b), usual, most: Math.max(usual, ...clear.values(), ...(b.between ?? []).map((k) => mm(k.clear))), between: (p, q) => (far ? farther(nets.get(p) ?? [], nets.get(q) ?? []) : 0), members, areas: areas.map((a) => ({ id: a.id, fill: a.fill, layer: a.layer, node: names.get(u.find(a.root))! })), nets, want };
 }
 
 /** The distance the classes of two nets ask for between them (pitches). */

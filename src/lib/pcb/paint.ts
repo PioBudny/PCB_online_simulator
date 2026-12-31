@@ -42,6 +42,7 @@ export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 
       g.strokeStyle = color(t.id, COVERED);
       g.stroke();
     }
+    for (const d of cu.drops) if (d.layer & bit) { g.beginPath(); run(d.pts); g.closePath(); g.fillStyle = color(d.track, COVERED); g.fill(); }
     for (const t of b.texts ?? []) if (t.layer === side) { g.beginPath(); textLines(t).forEach(run); g.lineWidth = mm(t.w); g.strokeStyle = COVERED; g.stroke(); }
   }
   for (const x of cu.items) if (x.kind !== 'track' && x.kind !== 'text' && x.mask & bit) {

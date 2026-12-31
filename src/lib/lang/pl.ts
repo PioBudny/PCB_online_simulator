@@ -3059,6 +3059,18 @@ export const texts: Record<string, string> = {
   "Buried": "Zagrzebana",
   "To": "Do",
   "<b>Layer stack:</b> Board → Layer stack and vias… sets up to 8 copper layers with their names and thickness, and the material between them. The second tab holds kinds of vias: through, blind, buried and microvias. The star keeps one in this browser for other boards.": "<b>Stos warstw:</b> Płytka → Stos warstw i przelotki… ustawia do 8 warstw miedzi z nazwami i grubością oraz materiał między nimi. Na drugiej karcie są rodzaje przelotek: przelotowe, ślepe, zagrzebane i mikroprzelotki. Gwiazdka zapisuje przelotkę w tej przeglądarce do innych płytek.",
+  "Teardrops…": "Teardropy…",
+  "Teardrops": "Teardropy",
+  "Widen tracks where they meet pads and vias": "Poszerzaj ścieżki przy padach i przelotkach",
+  "On pads": "Przy padach",
+  "On vias": "Przy przelotkach",
+  "Where a track gets wider": "Tam, gdzie ścieżka się poszerza",
+  "Bent sides": "Wygięte boki",
+  "More copper where a drill may miss the middle of a pad. They follow the tracks by themselves and keep their distance from other nets.": "Więcej miedzi tam, gdzie wiertło może nie trafić w środek pada. Same podążają za ścieżkami i trzymają odstęp od innych sieci.",
+  "Length, of the pad": "Długość, względem pada",
+  "Width, of the pad": "Szerokość, względem pada",
+  "at most": "najwyżej",
+  "<b>Teardrops:</b> Board → Teardrops… widens every track where it meets a pad or a via, so a hole drilled a little off does not cut it. They keep their distance from other nets and go into the production files.": "<b>Teardropy:</b> Płytka → Teardropy… poszerza każdą ścieżkę tam, gdzie dochodzi do pada albo przelotki, żeby otwór wywiercony trochę obok jej nie przeciął. Trzymają odstęp od innych sieci i trafiają do plików produkcyjnych.",
 };
 
 /** Texts put together from pieces (pin names, parts lists): the first pattern that fits is used, and the pieces that

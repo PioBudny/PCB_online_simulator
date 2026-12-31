@@ -19,6 +19,7 @@
   import { emc, emcText, groundOf } from '../lib/pcb/emc';
   import { cleanSpan, copperThick, KIND_NAMES, kindOf } from '../lib/pcb/stack';
   import { collidingLayers, layerName as nameOf, setLayers } from '../lib/pcb/layers';
+  import { TEAR, TEAR_FIELDS } from '../lib/pcb/teardrop';
   import { gridOptions, zoneVias } from '../lib/pcb/viagrid';
   import RulesPane from './RulesPane.svelte';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
@@ -110,9 +111,9 @@
   const lost = $derived(([1, 2, 4, 6, 8] as const).map((n) => collidingLayers(pcb, n)));
 </script>
 
-{#snippet num(label: string, now: number, lo: number, hi: number, set: (mm: number) => void, plainly = false)}
+{#snippet num(label: string, now: number, lo: number, hi: number, set: (mm: number) => void, plainly = false, unit = 'mm')}
   <label class="field">{label}
-    <span><input type="text" inputmode="decimal" value={r2(now)} spellcheck="false" autocomplete="off" onchange={(e) => take(e, r2(now), lo, hi, set, plainly)} /> mm</span>
+    <span><input type="text" inputmode="decimal" value={r2(now)} spellcheck="false" autocomplete="off" onchange={(e) => take(e, r2(now), lo, hi, set, plainly)} /> {unit}</span>
   </label>
 {/snippet}
 {#snippet padNum(label: string, now: number, lo: number, hi: number, set: (pitches: number) => void)}
@@ -160,6 +161,7 @@
   <div class="acts">
     <button onclick={() => tool.addCornerHoles()} title={tr('Holes of 3.2 mm for M3 screws, 4 mm from the edges')}>{tr('Holes in the corners')}</button>
     {#if pcb.shape}<button onclick={() => (snapshot(), delete pcb.shape)}>{tr('Plain rectangle again')}</button>{/if}
+    <button data-tear-open onclick={() => tool.openWindow('tear')}>{tr('Teardrops…')}</button>
     <button data-stack-open onclick={() => tool.openWindow('stack')}>{tr('Layer stack and vias…')}</button>
     <button data-rules onclick={() => tool.openWindow('rules')}>{tr('Constraints and DRC…')}</button>
     <button data-classes onclick={() => tool.openWindow('classes')}>{tr('Net classes…')}</button>
@@ -167,6 +169,18 @@
   <p class="pins">{tr`${pcb.tracks.length} tracks, ${pcb.vias.length} vias, ${pcb.zones.length} copper areas, ${pcb.nets.length} nets`}</p>
 {:else if id === 'rules' || id === 'classes'}
   <RulesPane {circuit} {plain} start={id === 'classes' ? 'classes' : 'errors'} {tool} {snapshot} {title} {num} {classField} />
+{:else if id === 'tear'}
+  {@render title(tr('Teardrops'), pcb.tear ? tr`${copperOf(plain).drops.length} on the board` : undefined)}
+  <label class="check"><input type="checkbox" data-tear checked={!!pcb.tear} onchange={(e) => { snapshot(); if (e.currentTarget.checked) pcb.tear = { ...TEAR }; else delete pcb.tear; }} /> {tr('Widen tracks where they meet pads and vias')}</label>
+  {#if pcb.tear}
+    <div class="grid">
+      {#each TEAR_FIELDS as [k, name, lo, hi, unit]}{@render num(tr(name), pcb.tear[k], lo, hi, (v) => (pcb.tear![k] = v), false, unit)}{/each}
+    </div>
+    {#each [['pads', 'On pads'], ['vias', 'On vias'], ['joins', 'Where a track gets wider'], ['curved', 'Bent sides']] as const as [k, name]}
+      <label class="check"><input type="checkbox" data-tear-on={k} checked={pcb.tear[k]} onchange={(e) => (snapshot(), (pcb.tear![k] = e.currentTarget.checked))} /> {tr(name)}</label>
+    {/each}
+  {/if}
+  <p class="pins">{tr('More copper where a drill may miss the middle of a pad. They follow the tracks by themselves and keep their distance from other nets.')}</p>
 {:else if id === 'emc'}
   {@render title(tr('Interference (EMC)'))}
   {#if gnd}
