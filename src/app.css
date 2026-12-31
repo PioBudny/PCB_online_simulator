@@ -1,0 +1,73 @@
+/* Colors of the light and dark theme (App sets data-theme on <html>). */
+:root {
+  color-scheme: light;
+  --bg: #fafafa;
+  --fg: #222;
+  --muted: #555;
+  --faint: #888;
+  --bar: #f3f3f3;
+  --line: #ccc;
+  --surface: #fff;
+  --control: #fff;
+  --control-line: #bbb;
+  --hover: #dde6f3;
+  --accent: #1e64c8;
+  --error: #c62828;
+  --warn: #b25e00;
+  --shadow: #0003;
+  --tip: #333;
+  --stage: #fafafa;
+  --board: #f4f1ea;
+  --board-edge: #d6d0c2;
+  --board-channel: #e4dfd3;
+  --board-ink: #888;
+  --burnt-smoke: #555b;
+  --burnt-ring: #fff;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #1b1d21;
+  --fg: #e4e6ea;
+  --muted: #a4a9b1;
+  --faint: #7d838c;
+  --bar: #24272c;
+  --line: #3a3e45;
+  --surface: #2a2d33;
+  --control: #33373e;
+  --control-line: #4a4f57;
+  --hover: #34404f;
+  --accent: #5b9bf0;
+  --error: #ff6b5e;
+  --warn: #ffb340;
+  --shadow: #0009;
+  --tip: #0d0e10;
+  --stage: #16181c;
+  /* The board stays a breadboard, only less bright. */
+  --board: #d9d4c8;
+  --board-edge: #a39d90;
+  --board-channel: #c4beb1;
+  --board-ink: #5d5850;
+  --burnt-smoke: #d0d0d0aa;
+  --burnt-ring: #16181c;
+}
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { font-family: system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+button, select, input { font: inherit; color: inherit; }
+button, select { padding: 0.3rem 0.6rem; border: 1px solid var(--control-line); border-radius: 6px; background: var(--control); cursor: pointer; }
+button:hover { background: var(--hover); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+dialog { color: var(--fg); background: var(--surface); }
+
+/* The part window keeps its own styles; in the dark theme it gets the dark colors here. */
+:root[data-theme='dark'] .inspector { background: var(--surface); border-color: var(--control-line); box-shadow: 0 6px 20px var(--shadow); }
+:root[data-theme='dark'] .inspector :is(small, .num, ul) { color: var(--muted); }
+
+/* Windows that pop up (lib/windows.ts): moved by their titles, joined into tabs. */
+.floating > header, .floating > .win-tabs { cursor: move; user-select: none; touch-action: none; }
+.floating.join { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.win-tabs { flex: none; display: flex; gap: 2px; margin: -0.5rem -0.7rem 0.6rem; padding: 0.25rem 0.3rem 0; overflow: hidden; border-bottom: 1px solid var(--control-line); background: var(--bar); border-radius: 8px 8px 0 0; }
+.win-tabs button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: none; padding: 0.15rem 0.6rem; font-size: 0.78rem; cursor: pointer; }
+.win-tabs button[aria-selected='true'] { background: var(--surface); border-color: var(--control-line); }
+/* Minimized windows: bars from the bottom right corner of the work area, a new row above when one is full. */
+.win-dock { position: absolute; z-index: 3; right: 0.5rem; bottom: 0.5rem; max-width: 70%; display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 0.3rem; pointer-events: none; }
+.win-dock button { pointer-events: auto; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--control-line); border-radius: 6px; background: var(--surface); box-shadow: 0 3px 10px var(--shadow); padding: 0.3rem 0.7rem; font-size: 0.8rem; cursor: pointer; }

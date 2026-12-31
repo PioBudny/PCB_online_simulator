@@ -1,0 +1,25 @@
+{
+  "format": "breadboard-part",
+  "version": 1,
+  "name": "Bridge pressure sensor",
+  "id": "bridge-sensor",
+  "label": "BRIDGE",
+  "description": "A Wheatstone bridge of four 1 kΩ resistors, one of them 10 % higher (under pressure): about 0.24 V between OUT+ and OUT− at 9 V. Lead resistance 10 Ω inside, before the bridge.",
+  "pins": [
+    { "id": "vcc", "name": "pin 1: VCC (+)", "tag": "+", "does": "to + (3–12 V)" },
+    { "id": "outp", "name": "pin 2: OUT+", "tag": "O+", "does": "bridge output, higher side" },
+    { "id": "outn", "name": "pin 3: OUT−", "tag": "O−", "does": "bridge output, lower side" },
+    { "id": "gnd", "name": "pin 4: GND (−)", "tag": "−", "does": "to −" }
+  ],
+  "body": { "preset": "SIP-4", "color": "#3b5b2a", "height": 1.8, "text": "BRIDGE" },
+  "symbol": { "preset": "box", "pins": ["vcc", "outp", "outn", "gnd"] },
+  "model": {
+    "elements": [
+      { "kind": "resistor", "pins": ["vcc", "top"], "params": { "resistance": 10 } },
+      { "kind": "resistor", "pins": ["top", "outp"], "params": { "resistance": 1000 } },
+      { "kind": "resistor", "pins": ["outp", "gnd"], "params": { "resistance": 1100 } },
+      { "kind": "resistor", "pins": ["top", "outn"], "params": { "resistance": 1000 } },
+      { "kind": "resistor", "pins": ["outn", "gnd"], "params": { "resistance": 1000 } }
+    ]
+  }
+}

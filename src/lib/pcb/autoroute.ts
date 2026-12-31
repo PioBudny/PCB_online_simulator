@@ -1,0 +1,123 @@
+// The autorouter: lays the missing connections one after another, the short ones first. A net that finds no way takes up the
+// tracks in its way (only those laid in this run) and their nets get another turn, at a rising price, so that two nets do
+// not go on throwing each other out. At the end every net is laid once more, now that the others are there, if that is shorter.
+import type { Circuit } from '../circuit';
+import { copperOf, type Item } from './copper';
+import { apply, merge, type Line, type Plan } from './router';
+import { airwires, family } from './ratsnest';
+import { dist } from './geom';
+import { Space, search, stops, type Found } from './search';
+import { layersOf, mm, type Net, type Pcb } from './types';
+
+export type Progress = { done: number; total: number; left: number };
+export type Routed = { pcb: Pcb; laid: number; left: number };
+const VIA_COST = 7;
+
+const lengthOf = (b: Pcb, ids: ReadonlySet<string>) => b.tracks.reduce((n, t) => (ids.has(t.id) ? n + dist(t.a, t.b) : n), 0) + b.vias.reduce((n, v) => (ids.has(v.id) ? n + VIA_COST : n), 0);
+
+/** Runs in steps (each `yield` is a place to draw the page or stop); returns the routed board. */
+export function* autoroute(c: Circuit, o: { nets?: ReadonlySet<string>; polish?: boolean } = {}): Generator<Progress, Routed> {
+  const zones = c.pcb!.zones, work: Circuit = { parts: c.parts, wires: [], pcb: structuredClone(c.pcb!) };
+  work.pcb!.zones = [];
+  const b = work.pcb!, r = b.rules, layers = layersOf(b), via = { d: mm(r.via), h: mm(r.drill) };
+  /** Tracks and vias laid here, by net. */
+  const laid = new Map<string, Set<string>>(), owner = new Map<string, string>(), rips = new Map<string, number>();
+  const wanted = (n: Net) => !o.nets || o.nets.has(n.id);
+  const rip = (net: string) => {
+    const ids = laid.get(net) ?? new Set();
+    b.tracks = b.tracks.filter((t) => !ids.has(t.id));
+    b.vias = b.vias.filter((v) => !ids.has(v.id));
+    for (const id of ids) owner.delete(id);
+    laid.set(net, new Set());
+  };
+  // Ids stay different while tracks come and go.
+  let serial = 0;
+  const lay = (net: string, f: Found, w: number) => {
+    const add: Line[] = f.legs.flatMap((l) => l.pts.slice(1).map((p, k) => ({ layer: l.layer, w, a: l.pts[k], b: p })));
+    const plan: Plan = { ok: true, add, vias: f.vias.map((v) => ({ ...v, ...via })), moved: [], remove: [], hits: [], end: f.end.p };
+    const ids = new Set(apply(b, plan)), mine = laid.get(net) ?? laid.set(net, new Set()).get(net)!;
+    for (const x of [...b.tracks, ...b.vias]) if (ids.has(x.id)) { x.id = `${x.id[0]}${100000 + serial++}`; mine.add(x.id); owner.set(x.id, net); }
+  };
+  const widths = (n: Net) => (n.cls === 'power' && r.power > r.track ? [mm(r.power), mm(r.track)] : [mm(r.track)]);
+  /** Lays one missing connection of a net; false when there is no way. `hard`: without taking up other nets. */
+  const connect = (net: Net, hard: boolean): boolean => {
+    const cu = copperOf(work), wire = airwires(work).filter((a) => a.net === net || a.net.id === net.id).sort((p, q) => dist(p.a, p.b) - dist(q.a, q.b))[0];
+    if (!wire) return true;
+    const items = (n: string) => stops(cu.members.get(n)!), from = items(wire.from), to = items(wire.to), space = new Space(work, family(cu, wire.from));
+    const opts = { layers, via: { ...via, cost: VIA_COST }, lanes: true };
+    for (const w of widths(net)) for (const margin of [4, 1000]) {
+      const f = search(space, from, to, { ...opts, w, margin });
+      if (f) return lay(net.id, f, w), true;
+    }
+    if (hard) return false;
+    const w = widths(net).at(-1)!, price = (x: Item) => (owner.has(x.ref) ? 12 + 20 * (rips.get(owner.get(x.ref)!) ?? 0) : 0);
+    const f = search(space, from, to, { ...opts, w, margin: 1000, soft: price });
+    if (!f) return false;
+    const hit = new Set<string>();
+    for (const l of f.legs) for (let k = 1; k < l.pts.length; k++) for (const x of space.hits({ pts: [l.pts[k - 1], l.pts[k]], r: w / 2 }, l.layer === 'F' ? 1 : l.layer === '1' ? 2 : l.layer === '2' ? 4 : 8)) hit.add(owner.get(x.ref) ?? '');
+    for (const v of f.vias) for (const x of space.viaHits(v, via.d, via.h) ?? []) hit.add(owner.get(x.ref) ?? '');
+    if (hit.has('')) return false;
+    for (const n of hit) { rip(n); rips.set(n, (rips.get(n) ?? 0) + 1); queue.push(n); }
+    lay(net.id, f, w);
+    return true;
+  };
+
+  // Nets that a copper area joins come last: the area does most of the work.
+  const poured = new Set(zones.map((z) => z.net)), byId = new Map(b.nets.map((n) => [n.id, n]));
+  const start = airwires(work).filter((a) => wanted(a.net)), total = start.length;
+  const near = new Map<string, number>();
+  for (const a of start) near.set(a.net.id, Math.min(near.get(a.net.id) ?? Infinity, dist(a.a, a.b)));
+  const order = [...near].sort((p, q) => p[1] - q[1]).map(([id]) => id);
+  let queue = order.filter((id) => !poured.has(id));
+  const missing = () => airwires(work).filter((a) => wanted(a.net) && !poured.has(a.net.id)).length;
+  let best = { left: missing(), pcb: structuredClone(b) }, tries = 0;
+  const failed = new Map<string, number>(), most = 40 + queue.length * 8;
+  while (queue.length && tries < most) {
+    const id = queue.shift()!, net = byId.get(id)!;
+    for (let ok = true; ok && airwires(work).some((a) => a.net.id === id); ) {
+      ok = connect(net, false);
+      tries++;
+      if (!ok) { const n = (failed.get(id) ?? 0) + 1; failed.set(id, n); if (n < 3 && queue.length) queue.push(id); }
+      const left = missing();
+      if (left < best.left) best = { left, pcb: structuredClone(b) };
+      yield { done: Math.max(0, total - left), total, left };
+    }
+    queue = [...new Set(queue)];
+  }
+  if (missing() > best.left) Object.assign(b, structuredClone(best.pcb));
+
+  // The copper areas are filled now; what they do not reach gets tracks.
+  b.zones = zones;
+  if (zones.length) for (const id of order.filter((n) => poured.has(n))) {
+    for (let ok = true, n = 0; ok && n < 60 && airwires(work).some((a) => a.net.id === id); n++) {
+      ok = connect(byId.get(id)!, true);
+      yield { done: total, total, left: airwires(work).filter((a) => wanted(a.net)).length };
+    }
+  }
+  if (o.polish !== false) for (const id of order) {
+    const ids = laid.get(id);
+    if (!ids?.size) continue;
+    const before = structuredClone({ tracks: b.tracks, vias: b.vias }), was = lengthOf(b, ids), left = airwires(work).length, mine = new Set(ids);
+    rip(id);
+    for (let ok = true, n = 0; ok && n < 60 && airwires(work).some((a) => a.net.id === id); n++) ok = connect(byId.get(id)!, true);
+    if (airwires(work).length > left || lengthOf(b, laid.get(id)!) > was - 0.05) {
+      for (const x of laid.get(id)!) owner.delete(x);
+      Object.assign(b, before);
+      laid.set(id, mine);
+      for (const x of mine) owner.set(x, id);
+    }
+    yield { done: total, total, left };
+  }
+  merge(b);
+  // Plain numbers again.
+  const used = new Set([...c.pcb!.tracks, ...c.pcb!.vias].map((x) => x.id));
+  for (const [list, p] of [[b.tracks, 't'], [b.vias, 'v']] as const) { let n = 1; for (const x of list) if (x.id.length > 6) { while (used.has(`${p}${n}`)) n++; used.add((x.id = `${p}${n}`)); } }
+  const left = airwires(work).filter((a) => wanted(a.net)).length;
+  return { pcb: b, laid: total - left, left };
+}
+
+/** All of it at once (examples, tests). */
+export function routeAll(c: Circuit, o?: Parameters<typeof autoroute>[1]): Routed {
+  const g = autoroute(c, o);
+  for (;;) { const s = g.next(); if (s.done) return s.value; }
+}

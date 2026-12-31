@@ -1,0 +1,17 @@
+{
+  "format": "breadboard-part",
+  "version": 1,
+  "name": "1N5819 (SPICE model)",
+  "label": "1N5819",
+  "description": "1 A, 40 V Schottky rectifier: about 0.3 V forward drop. Model from the manufacturer's SPICE .model card.",
+  "pins": [
+    { "id": "a", "name": "anode", "does": "current flows in here" },
+    { "id": "k", "name": "cathode (banded side)", "does": "and out here (toward −)" }
+  ],
+  "body": { "preset": "axial", "span": 4, "length": 2, "diameter": 0.9, "color": "#1c1c1c", "band": "k", "text": "5819" },
+  "symbol": { "preset": "schottky", "pins": ["a", "k"] },
+  "model": {
+    "spice": ".MODEL 1N5819 D(IS=3.1E-5 RS=0.051 N=1.373 CJO=1.1E-10 VJ=0.3905 M=0.35 EG=0.69 XTI=2 BV=40 IBV=1E-3)",
+    "pins": ["a", "k"]
+  }
+}

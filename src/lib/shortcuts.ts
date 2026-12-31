@@ -1,0 +1,91 @@
+// Keyboard shortcuts of the page (the list in Help → Keyboard shortcuts): which key does what, and when keys are left
+// alone (a window is open, a text field has the focus). The page (App.svelte) provides the actions.
+import type { PartInst } from './circuit';
+import { keypadKey, operate } from './controls';
+import { OVERLAY_KEYS, type OverlayKey } from './overlays';
+import { PART } from './parts';
+import type { View } from './parts/types';
+
+export type Shortcuts = {
+  help(): void;
+  /** Opens the Save window. */
+  save(): void;
+  /** Asks for a file to open. */
+  open(): void;
+  undo(): void;
+  redo(): void;
+  toggleRunning(): void;
+  toggleSchematic(): void;
+  toggleLayer(): void;
+  toggleOverlay(key: OverlayKey): void;
+  /** The schematic view is shown. */
+  schematic(): boolean;
+  /** A key of the schematic view's own; true when it took it. */
+  schematicKey(e: KeyboardEvent): boolean | undefined;
+  /** The selected part, if a part is selected. */
+  part(): PartInst | undefined;
+  /** What a part shows now. */
+  viewOf(p: PartInst): View;
+  /** Keeps the circuit as it is for undo. */
+  snapshot(): void;
+  shift(change: { x: number; y: number }): void;
+  rotate(): void;
+  recolor(): void;
+  remove(): void;
+  /** Opens the window of what is selected. */
+  edit(): void;
+  /** Drops the selection and what is being drawn. */
+  cancel(): void;
+};
+
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+/** Something one types into: keys there edit its text. */
+const isField = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable);
+
+/** The keypad of a selected power supply or generator: typing a value on the computer's keyboard. Only on the board
+ *  views and with the instrument on; true when the key was one of its keys. */
+function keypad(e: KeyboardEvent, a: Shortcuts): boolean {
+  const part = a.part();
+  const pad = part && !a.schematic() && +part.p.power ? keypadKey(part, e.key) : undefined;
+  if (!part || !pad) return false;
+  e.preventDefault();
+  const p = { ...part.p };
+  if (!operate({ ...part, p }, pad, 0, a.viewOf(part))) return true;
+  if (!PART[part.type].controls?.quiet?.includes(pad)) a.snapshot();
+  Object.assign(part.p, p);
+  return true;
+}
+
+/** Does what the pressed key stands for. */
+export function shortcut(e: KeyboardEvent, a: Shortcuts) {
+  if (e.key === 'F1') return e.preventDefault(), a.help();
+  const key = e.key.toLowerCase();
+  const ctrl = e.ctrlKey || e.metaKey;
+  // Ctrl+S never saves the web page itself, also while a window is open.
+  if (ctrl && !e.shiftKey && key === 's') e.preventDefault();
+  // Any window open (Dialog.svelte): the other keys are not for the circuit under it.
+  if (document.querySelector('dialog:modal')) return;
+  if (ctrl && !e.shiftKey && key === 's') return a.save();
+  if (ctrl && !e.shiftKey && key === 'o') return e.preventDefault(), a.open();
+  if (isField(e.target)) return;
+  if (ctrl && (key === 'y' || (e.shiftKey && key === 'z'))) return e.preventDefault(), a.redo();
+  if (ctrl && key === 'z') return e.preventDefault(), a.undo();
+  if (ctrl || e.altKey) return; // leave browser shortcuts (Ctrl+R etc.) alone
+  if (keypad(e, a)) return;
+  if (key === ' ') return e.preventDefault(), a.toggleRunning(); // also when a button has the focus
+  if (key === 'p') return a.toggleSchematic();
+  if (key === 'v') return a.toggleLayer();
+  if (OVERLAY_KEYS[key]) return a.toggleOverlay(OVERLAY_KEYS[key]);
+  if (a.schematic() && a.schematicKey(e)) return;
+  const arrow = ARROWS[e.key];
+  const part = a.part();
+  if (arrow && part) {
+    e.preventDefault();
+    a.shift({ x: part.x + arrow[0], y: part.y + arrow[1] });
+  } else if (key === 'r') a.rotate();
+  else if (key === 'c') a.recolor();
+  else if (e.key === 'Delete' || e.key === 'Backspace') a.remove();
+  else if (e.key === 'Enter') a.edit();
+  else if (e.key === 'Escape') a.cancel();
+}

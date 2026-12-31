@@ -1,0 +1,17 @@
+{
+  "format": "breadboard-part",
+  "version": 1,
+  "name": "2N2222 transistor (NPN)",
+  "label": "2N2222",
+  "description": "General purpose NPN transistor, up to 600 mA. TO-92 pinout E B C (flat side toward you).",
+  "pins": [
+    { "id": "e", "name": "emitter (E)", "does": "to −" },
+    { "id": "b", "name": "base (B)", "does": "control: a small current through a resistor" },
+    { "id": "c", "name": "collector (C)", "does": "to the load (toward +)" }
+  ],
+  "body": { "preset": "TO-92" },
+  "model": {
+    "spice": "* Gummel-Poon model; the engine uses IS, BF, BR, NF, NR, VAF and the series resistances RB and RC.\n.model Q2N2222 NPN(Is=14.34f Xti=3 Eg=1.11 Vaf=74.03 Bf=255.9 Ne=1.307 Ise=14.34f Ikf=.2847 Xtb=1.5 Br=6.092 Nc=2\n+ Isc=0 Ikr=0 Rc=1 Cjc=7.306p Mjc=.3416 Vjc=.75 Fc=.5 Cje=22.01p Mje=.377 Vje=.75 Tr=46.91n Tf=411.1p\n+ Itf=.6 Vtf=1.7 Xtf=3 Rb=10)",
+    "pins": ["c", "b", "e"]
+  }
+}

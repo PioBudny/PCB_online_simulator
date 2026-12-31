@@ -1,0 +1,797 @@
+--- x/internal/m33/vfp.go
++++ x/internal/m33/vfp.go
+@@ -89,6 +89,9 @@
+ 	case h1n == 0xEE20 && h2n == 0x0A00:
+ 		c.vfpSetS(sd, c.vfpMul(c.vfpS(sn), c.vfpS(sm)))
+ 		return
++	case h1n == 0xEE20 && h2n == 0x0A40: // VNMUL
++		c.vfpSetS(sd, -c.vfpMul(c.vfpS(sn), c.vfpS(sm)))
++		return
+ 	case h1n == 0xEE80 && h2n == 0x0A00:
+ 		c.vfpSetS(sd, c.vfpDiv(c.vfpS(sn), c.vfpS(sm)))
+ 		return
+@@ -141,7 +144,7 @@
+ 		c.vfpCompare(c.vfpS(sd), c.vfpS(sm))
+ 	case a == 0xEE80 && b == 0x0AC0 && op == 4:
+ 		c.vfpCompare(c.vfpS(sd), c.vfpS(sm))
+-	case a == 0xEE80 && b == 0x0A40 && op == 5:
++	case a == 0xEE80 && (b == 0x0A40 || b == 0x0AC0) && op == 5: // VCMP, VCMPE with 0
+ 		c.vfpCompare(c.vfpS(sd), 0)
+ 	case hw1&0xFF80 == 0xEE80 && hw2&0x0FF0 == 0x0A00:
+ 		// VMOV.F32 Sd, #imm8: imm8 = hw1[3:0]<<4 | hw2[3:0].
+@@ -165,6 +168,12 @@
+ 		c.S[sd&31] = c.vfpToInt32(c.vfpS(sm)) // VCVT.S32.F32 (truncate)
+ 	case a == 0xEE80 && b == 0x0AC0 && op == 0xC:
+ 		c.S[sd&31] = c.vfpToUint32(c.vfpS(sm)) // VCVT.U32.F32
++	case a == 0xEE80 && b == 0x0A40 && op == 0xD: // VCVTR.S32.F32 (current mode)
++		c.S[sd&31] = c.vfpToInt32(float32(c.vfpRounding()(float64(c.vfpS(sm)))))
++	case a == 0xEE80 && b == 0x0A40 && op == 0xC: // VCVTR.U32.F32
++		c.S[sd&31] = c.vfpToUint32(float32(c.vfpRounding()(float64(c.vfpS(sm)))))
++	case a == 0xEE80 && b&0x0F40 == 0x0A40 && op&0xA == 0xA:
++		c.vfpFixed(sd, hw2, op&4 != 0, op&1 != 0)
+ 	case a == 0xEE80 && b == 0x0AC0 && op == 6:
+ 		c.vfpSetRound(sd, sm, func(f float64) float64 { return math.Trunc(f) }, false) // VRINTZ
+ 	case a == 0xEE80 && b == 0x0A40 && op == 6:
+@@ -211,6 +220,33 @@
+ // vfpRound handles the ARMv8 VRINTA/N/P/M forms, which live in the FE
+ // instruction space rather than the EE data-processing space.
+ func (c *CPU) vfpRound(hw1, hw2 uint16) {
++	if hw1&0xFFB0 == 0xFE80 && hw2&0x0F10 == 0x0A00 { // VMAXNM, VMINNM: a number wins over a quiet NaN
++		sd := int((hw2>>11)&0x1E) | int((hw1>>6)&1)
++		x := c.vfpS(int((hw1&0xF)<<1) | int((hw2>>7)&1))
++		y := c.vfpS(int((hw2&0xF)<<1) | int((hw2>>5)&1))
++		switch {
++		case x != x:
++			c.vfpSetS(sd, y)
++		case y != y:
++			c.vfpSetS(sd, x)
++		case hw2&0x40 == 0:
++			c.vfpSetS(sd, max(x, y))
++		default:
++			c.vfpSetS(sd, min(x, y))
++		}
++		return
++	}
++	if hw1&0xFFBC == 0xFEBC && hw2&0x0F50 == 0x0A40 { // VCVTA/N/P/M to an integer
++		sd := int((hw2>>11)&0x1E) | int((hw1>>6)&1)
++		round := [4]func(float64) float64{math.Round, math.RoundToEven, math.Ceil, math.Floor}[hw1&3]
++		f := float32(round(float64(c.vfpS(int((hw2&0xF)<<1) | int((hw2>>5)&1)))))
++		if hw2&0x80 != 0 {
++			c.S[sd] = c.vfpToInt32(f)
++		} else {
++			c.S[sd] = c.vfpToUint32(f)
++		}
++		return
++	}
+ 	// Only the .F32 form exists on FPv5-SP: hw2[11:8] selects the size
+ 	// (0xA for F32, 0x9 for F16, 0xB for F64) and bit 4 must be clear.
+ 	if hw1&0x00B0 != 0x00B0 || hw2&0x0FD0 != 0x0A40 {
+@@ -415,7 +451,7 @@
+ 
+ // vfpExpandImm expands the 8-bit VFP immediate encoding to a float.
+ func vfpExpandImm(imm8 uint32) float32 {
+-	bits := (imm8&0x80)<<24 | ((imm8 & 0x40) << 25) | (imm8&0x3F)<<19
++	bits := (imm8&0x80)<<24 | (imm8&0x3F)<<19
+ 	if imm8&0x40 == 0 {
+ 		bits |= 0x40000000
+ 	} else {
+@@ -606,3 +642,37 @@
+ 		}
+ 	}
+ }
++
++// vfpFixed converts between a float and a fixed-point number (16 or 32 bits), in place in Sd.
++func (c *CPU) vfpFixed(sd int, hw2 uint16, toFixed, unsigned bool) {
++	size := 16
++	if hw2&0x80 != 0 {
++		size = 32
++	}
++	scale := math.Ldexp(1, size-(int(hw2&0xF)<<1|int(hw2>>5&1)))
++	if !toFixed {
++		v := c.S[sd]
++		var f float64
++		switch {
++		case size == 16 && unsigned:
++			f = float64(uint16(v))
++		case size == 16:
++			f = float64(int16(v))
++		case unsigned:
++			f = float64(v)
++		default:
++			f = float64(int32(v))
++		}
++		c.vfpSetS(sd, float32(f/scale))
++		return
++	}
++	f := math.Trunc(float64(c.vfpS(sd)) * scale)
++	lo, hi := -math.Ldexp(1, size-1), math.Ldexp(1, size-1)-1
++	if unsigned {
++		lo, hi = 0, math.Ldexp(1, size)-1
++	}
++	if f != f {
++		f = 0
++	}
++	c.S[sd] = uint32(int64(min(max(f, lo), hi)))
++}
+--- x/internal/rp2350/bootrom.go
++++ x/internal/rp2350/bootrom.go
+@@ -3,7 +3,7 @@
+ import (
+ 	"encoding/binary"
+ 	"fmt"
+-	"log/slog"
++	slog "github.com/akhenakh/rp2350sim/internal/quiet"
+ 
+ 	"github.com/akhenakh/rp2350sim/internal/m33"
+ )
+--- x/internal/rp2350/chip.go
++++ x/internal/rp2350/chip.go
+@@ -4,7 +4,7 @@
+ import (
+ 	"encoding/binary"
+ 	"fmt"
+-	"log/slog"
++	slog "github.com/akhenakh/rp2350sim/internal/quiet"
+ 	"os"
+ 	"sort"
+ 	"strings"
+@@ -20,7 +20,7 @@
+ 	FlashBase = 0x10000000
+ 	// FlashSize is the default CS0 flash size and the size of one QMI
+ 	// chip-select window. FlashMaxSize is the 32 MiB total of CS0 + CS1.
+-	FlashSize    = 16 * 1024 * 1024
++	FlashSize    = 4 * 1024 * 1024
+ 	FlashMaxSize = 2 * FlashSize
+ 	// XIP device windows. Each 64 MiB region holds a flash view followed by a
+ 	// PSRAM view (the RP2350 no longer has the RP2040 cache-as-SRAM window at
+@@ -74,9 +74,11 @@
+ }
+ 
+ type Chip struct {
+-	Flash []byte
+-	SRAM  []byte
+-	ROM   []byte
++	touched bool // a peripheral register was read or written (see plytka.go)
++	memory  *m33.Memory // flash and RAM for the fast path (see plain.go)
++	Flash   []byte
++	SRAM    []byte
++	ROM     []byte
+ 	// PSRAM is the QMI window-1 backing store; nil when no device is attached.
+ 	PSRAM         []byte
+ 	psramSize     uint32
+@@ -276,7 +278,13 @@
+ 	// OnSPI0 and OnSPI1 are called for every byte clocked out; they return the
+ 	// byte clocked in on MISO.
+ 	OnSPI0 func(tx byte) byte
+-	OnSPI1 func(tx byte) byte
++	// SPIStart and UARTStart take whole frames of the serial controllers and send them in their own time, ended by
++	// SPIDone and UARTDone. OnRoute hears that a pin was given to another peripheral. Yield makes Run return.
++	SPIStart  func(id int, frame, cr0, cr1, half uint32)
++	UARTStart func(id int, b byte)
++	OnRoute   func(pin int)
++	Yield     bool
++	OnSPI1    func(tx byte) byte
+ 
+ 	// OnUART0 and OnUART1 receive console bytes written by firmware.
+ 	OnUART0 func(b byte)
+@@ -775,6 +783,10 @@
+ 	// again (a watchdog reboot loop would stretch a 1 ms chunk into minutes).
+ 	var done uint64
+ 	for done < n && (!c.Halted || c.ContinueAfterHalt) {
++		if c.Yield {
++			c.Yield = false
++			return done
++		}
+ 		if c.Debug != nil && c.Debug.Stopped {
+ 			return done
+ 		}
+@@ -967,6 +979,14 @@
+ 			}
+ 			c.burstRetryAt = c.Cycles + 8
+ 		}
++		ran := c.runAwake(n - done)
++		if ran == 0 {
++			ran = c.runAsleep(n - done)
++		}
++		if ran > 0 {
++			done += ran
++			continue
++		}
+ 		if !c.DisablePollFusion {
+ 			if c.pollValid && c.CPU0.R[15] == c.pollPC {
+ 				if consumed := c.runPollFusion(n - done); consumed > 0 {
+@@ -1185,7 +1205,7 @@
+ 			if !s.enabled {
+ 				continue
+ 			}
+-			if !s.parked || s.delay > 0 {
++			if !s.parked || s.delay > 0 && s.wakeCycle == ^uint64(0) {
+ 				return 0
+ 			}
+ 			if s.wakeCycle < next {
+@@ -2647,6 +2667,7 @@
+ 
+ // readMMIO dispatches a 32-bit peripheral read.
+ func (c *Chip) readMMIOObserved(addr uint32) uint32 {
++	c.touched = c.touched || addr < SIOBase
+ 	var v uint32
+ 	switch addr {
+ 	case pioBase0 + 0x004:
+@@ -2733,6 +2754,7 @@
+ }
+ 
+ func (c *Chip) writeMMIO(addr, v uint32) {
++	c.touched = c.touched || addr < SIOBase || addr >= SCSBase
+ 	if c.trackingFusedCfg() {
+ 		c.noteCfgWrite(addr)
+ 	}
+@@ -2847,6 +2869,7 @@
+ }
+ 
+ func (c *Chip) writeMMIONarrow(addr uint32, v uint32, size int) {
++	c.touched = true
+ 	if c.trackingFusedCfg() {
+ 		c.noteCfgWrite(addr)
+ 	}
+--- x/internal/rp2350/dma.go
++++ x/internal/rp2350/dma.go
+@@ -559,7 +559,7 @@
+ 			return false
+ 		}
+ 		if treq&1 == 0 {
+-			return true
++			return len(s.tx) < spiRXDepth
+ 		}
+ 		return len(s.rx) > 0
+ 	case treq < 32: // UART0/1 TX then RX; the emulator's TX is immediate
+@@ -568,7 +568,7 @@
+ 			return false
+ 		}
+ 		if (treq-28)&1 == 0 {
+-			return true
++			return len(u.tx) < int(u.rxDepth.Load())
+ 		}
+ 		return u.hasRX()
+ 	case treq < 44: // PWM wrap credit: a pulse is counted, not sampled.
+--- x/internal/rp2350/gpiocoproc.go
++++ x/internal/rp2350/gpiocoproc.go
+@@ -1,7 +1,7 @@
+ package rp2350
+ 
+ import (
+-	"log/slog"
++	slog "github.com/akhenakh/rp2350sim/internal/quiet"
+ 
+ 	"github.com/akhenakh/rp2350sim/internal/m33"
+ )
+@@ -10,8 +10,9 @@
+ //
+ // With PICO_USE_GPIO_COPROCESSOR (the default on RP2350) the Pico SDK writes
+ // GPIO output and output-enable masks through CP0 instead of SIO: MCR/MCRR
+-// put, set, clear or toggle bits and MRC/MRRC read them back. Modelling it as
+-// direct pin-state updates keeps the board view and logic analyzer accurate.
++// put, set, clear or toggle bits and MRC/MRRC read them back. They are the same
++// output and output-enable latches that the SIO registers show, and reach a pad
++// only while its FUNCSEL is SIO.
+ 
+ // ExecGPIOCoproc services an MCR/MCRR/MRC/MRRC addressed to coprocessor 0.
+ func (c *Chip) ExecGPIOCoproc(cpu *m33.CPU, hw1, hw2 uint16) {
+@@ -111,10 +112,9 @@
+ 	if high {
+ 		shift = 32
+ 	}
+-	oldOut, oldOE := c.Pins.Out, c.Pins.OE
+-	dst := &c.Pins.Out
++	dst := &c.sio.out
+ 	if space == 1 {
+-		dst = &c.Pins.OE
++		dst = &c.sio.oe
+ 	}
+ 	val := (v & 0xFFFFFFFF) << shift
+ 	switch opc {
+@@ -127,9 +127,7 @@
+ 	case 3:
+ 		*dst &^= val
+ 	}
+-	if c.Pins.Out != oldOut || c.Pins.OE != oldOE {
+-		c.pinsChanged(oldOut, oldOE)
+-	}
++	c.sioDrive()
+ }
+ 
+ // cpApplyMCRR applies a 64-bit mask transferred by MCRR. CRm 0/4 address both
+@@ -139,10 +137,9 @@
+ 	if !ok || space == 2 {
+ 		return
+ 	}
+-	oldOut, oldOE := c.Pins.Out, c.Pins.OE
+-	dst := &c.Pins.Out
++	dst := &c.sio.out
+ 	if space == 1 {
+-		dst = &c.Pins.OE
++		dst = &c.sio.oe
+ 	}
+ 	val := v
+ 	if high {
+@@ -162,9 +159,7 @@
+ 	case 3:
+ 		*dst &^= val
+ 	}
+-	if c.Pins.Out != oldOut || c.Pins.OE != oldOE {
+-		c.pinsChanged(oldOut, oldOE)
+-	}
++	c.sioDrive()
+ }
+ 
+ // cpBit applies a single-pin operation: 1 xor, 2 set (or put), 3 clear.
+@@ -174,10 +169,9 @@
+ 		return
+ 	}
+ 	mask := uint64(1) << pin
+-	oldOut, oldOE := c.Pins.Out, c.Pins.OE
+-	dst := &c.Pins.Out
++	dst := &c.sio.out
+ 	if space == 1 {
+-		dst = &c.Pins.OE
++		dst = &c.sio.oe
+ 	}
+ 	switch opc {
+ 	case 1:
+@@ -187,9 +181,7 @@
+ 	case 3, 5: // clear / put(0)
+ 		*dst &^= mask
+ 	}
+-	if c.Pins.Out != oldOut || c.Pins.OE != oldOE {
+-		c.pinsChanged(oldOut, oldOE)
+-	}
++	c.sioDrive()
+ }
+ 
+ func (c *Chip) cpRead(crm uint32) (lo, hi uint32) {
+@@ -199,10 +191,22 @@
+ 	}
+ 	switch space {
+ 	case 0:
+-		return uint32(c.Pins.Out), uint32(c.Pins.Out >> 32)
++		return uint32(c.sio.out), uint32(c.sio.out >> 32)
+ 	case 1:
+-		return uint32(c.Pins.OE), uint32(c.Pins.OE >> 32)
++		return uint32(c.sio.oe), uint32(c.sio.oe >> 32)
+ 	default:
+ 		return uint32(c.Pins.inputWord(0)), uint32(c.Pins.inputWord(32))
+ 	}
+ }
++
++// sioDrive shows the SIO latches on the pads whose function is SIO.
++func (c *Chip) sioDrive() {
++	oldOut, oldOE := c.Pins.Out, c.Pins.OE
++	mask := c.Pins.sioPinsMask
++	c.Pins.Out = c.Pins.Out&^mask | c.sio.out&mask
++	c.Pins.OE = c.Pins.OE&^mask | c.sio.oe&mask
++	if c.Pins.Out != oldOut || c.Pins.OE != oldOE {
++		c.Pins.pinsGen++
++		c.pinsChanged(oldOut, oldOE)
++	}
++}
+--- x/internal/rp2350/io.go
++++ x/internal/rp2350/io.go
+@@ -52,6 +52,7 @@
+ 
+ 	// OnChange is called when a pin's resolved level changes.
+ 	OnChange func(pin int, level bool)
++	OnOE     func(pin int)
+ 	// changeListeners are additional edge observers (decoders, bus models).
+ 	// They are kept separate so an application can use OnChange for its own
+ 	// chaining without dropping device listeners. Each carries a pin mask
+@@ -423,6 +424,15 @@
+ 	}
+ }
+ 
++// serialFunc: SPI, UART, and the UART's other pins.
++func serialFunc(f uint8) bool { return f == 1 || f == 2 || f == 11 }
++
++// SerialOut is a level that a serial controller puts on a pin.
++func (p *PinState) SerialOut(pin int, level bool) {
++	p.setOutput(pin, level)
++	p.setOE(pin, true)
++}
++
+ func (p *PinState) setOutput(pin int, level bool) {
+ 	bit := uint64(1) << uint(pin)
+ 	// The latch already holds the level: the resolved level cannot change,
+@@ -456,6 +466,9 @@
+ 		p.OE &^= bit
+ 	}
+ 	p.pinsGen++
++	if p.OnOE != nil {
++		defer p.OnOE(pin)
++	}
+ 	if p.OnChange != nil || p.irqChange != nil || len(p.changeListeners) != 0 {
+ 		if after := p.rawLevel(pin); after != before {
+ 			p.fireChange(pin, after)
+@@ -565,6 +578,12 @@
+ 					c.pwm.updatePinDrive(pinSlice(pin))
+ 				}
+ 			}
++			if serialFunc(old) && old != c.Pins.Func[pin] && (c.Pins.Func[pin] < 4 || c.Pins.Func[pin] > 8) {
++				c.Pins.setOE(pin, false)
++			}
++			if serialFunc(c.Pins.Func[pin]) && c.OnRoute != nil {
++				c.OnRoute(pin)
++			}
+ 			c.Pins.pinsGen++ // pwmPins/Func changed (setOutput/setOE bump too)
+ 			io.syncPin(c, pin)
+ 		case off >= 0x230 && off < 0x248: // INTR0..5: edge bits are W1C
+@@ -642,6 +661,9 @@
+ 			c.pioInputValid = false
+ 			p.pinsGen++
+ 			p.notifyChange(pin, before)
++			if p.OnOE != nil {
++				p.OnOE(pin) // (the isolation latch and OD switch the output)
++			}
+ 			io.syncPin(c, pin)
+ 		}
+ 		io.updateIRQ(c)
+@@ -1117,6 +1139,11 @@
+ 	if c.Pins.OnChange == nil && c.Pins.irqChange == nil && len(c.Pins.changeListeners) == 0 {
+ 		return
+ 	}
++	if c.Pins.OnOE != nil {
++		for m := c.Pins.OE ^ oldOE; m != 0; m &= m - 1 {
++			c.Pins.OnOE(bits.TrailingZeros64(m))
++		}
++	}
+ 	changed := ((c.Pins.Out ^ oldOut) | (c.Pins.OE ^ oldOE)) &^ c.Pins.padISO &^ c.Pins.padOD
+ 	for changed != 0 {
+ 		pin := bits.TrailingZeros64(changed)
+--- x/internal/rp2350/otp.go
++++ x/internal/rp2350/otp.go
+@@ -21,7 +21,7 @@
+ // reset.
+ 
+ import (
+-	"log/slog"
++	slog "github.com/akhenakh/rp2350sim/internal/quiet"
+ 	"math/bits"
+ )
+ 
+--- x/internal/rp2350/pio.go
++++ x/internal/rp2350/pio.go
+@@ -1,7 +1,7 @@
+ package rp2350
+ 
+ import (
+-	"log/slog"
++	slog "github.com/akhenakh/rp2350sim/internal/quiet"
+ 	"math/bits"
+ 	"os"
+ )
+@@ -2616,7 +2616,8 @@
+ func (p *pioBlock) jumpIdle() bool {
+ 	for i := range p.sm {
+ 		s := &p.sm[i]
+-		if s.enabled && (!s.parked || s.delay > 0) {
++		// (A delay is counted on clock pulses, and a parked SM wakes for its next one.)
++		if s.enabled && (!s.parked || s.delay > 0 && s.wakeCycle == ^uint64(0)) {
+ 			return false
+ 		}
+ 	}
+--- x/internal/rp2350/pwm.go
++++ x/internal/rp2350/pwm.go
+@@ -35,6 +35,10 @@
+ 	// because their B-gated divider cannot be scheduled ahead).
+ 	// divCounter mirrors period-1 at each pulse for snapshot derivation.
+ 	nextPulse uint64
++	// Pulses passed over up to nextPulse, and the state before them (see plytka.go).
++	folded    uint16
++	foldPulse uint64
++	foldPhase uint8
+ }
+ 
+ const (
+@@ -108,6 +112,7 @@
+ }
+ 
+ func (p *pwmBlock) read(c *Chip, off uint32) (uint32, bool) {
++	p.unfold()
+ 	switch off {
+ 	case pwmGlobalEN:
+ 		return uint32(p.enabled), true
+@@ -156,6 +161,7 @@
+ }
+ 
+ func (p *pwmBlock) write(c *Chip, off, v uint32) {
++	p.unfold()
+ 	if off == pwmGlobalEN {
+ 		p.gen++
+ 		for slice := range pwmSlices {
+@@ -366,6 +372,7 @@
+ 	s := &p.slices[slice]
+ 	div := p.block.regs[slice*pwmStride/4+1]
+ 	for p.chip.Cycles >= s.nextPulse {
++		s.folded = 0
+ 		if s.phaseRetard {
+ 			s.phaseRetard = false
+ 			p.block.regs[slice*pwmStride/4] &^= pwmCSRPhRet
+@@ -376,6 +383,7 @@
+ 		period := pwmDividerPeriod(div, &s.fracPhase)
+ 		s.divCounter = uint16(period - 1)
+ 		s.nextPulse += uint64(period)
++		p.fold(slice)
+ 	}
+ }
+ 
+--- x/internal/rp2350/spi.go
++++ x/internal/rp2350/spi.go
+@@ -15,7 +15,10 @@
+ 	rx        []uint32
+ 	transfers uint64
+ 	ror       bool
+-	badDSS    bool
++	// With SPIStart: frames waiting to go out, and whether one is going.
++	tx     []uint32
++	busy   bool
++	badDSS bool
+ }
+ 
+ const (
+@@ -29,6 +32,8 @@
+ 
+ func (s *spiBlock) reset() {
+ 	s.rx = s.rx[:0]
++	s.tx = s.tx[:0]
++	s.busy = false
+ 	s.transfers = 0
+ 	s.ror = false
+ 	s.badDSS = false
+@@ -52,7 +57,16 @@
+ 	s.block.readFn = func(c *Chip, off uint32) (uint32, bool) {
+ 		switch off {
+ 		case 0x0C: // SSPSR
+-			sr := uint32(spiSRTFE | spiSRTNF)
++			sr := uint32(0)
++			if len(s.tx) == 0 {
++				sr |= spiSRTFE
++			}
++			if len(s.tx) < spiRXDepth {
++				sr |= spiSRTNF
++			}
++			if s.busy || len(s.tx) > 0 {
++				sr |= spiSRBSY
++			}
+ 			if len(s.rx) > 0 {
+ 				sr |= spiSRRNE
+ 			}
+@@ -99,6 +113,14 @@
+ 			// The register file keeps the value; nothing else to decode here.
+ 		case 0x08: // SSPDR
+ 			s.transfers++
++			if c.SPIStart != nil {
++				if len(s.tx) < spiRXDepth {
++					s.tx = append(s.tx, v)
++				}
++				s.next(c)
++				s.syncIRQ(c)
++				return
++			}
+ 			dss := int(s.block.regs[0]&0xF) + 1
+ 			var frame uint32
+ 			switch dss {
+@@ -137,7 +159,10 @@
+ }
+ 
+ func (s *spiBlock) rawInterruptStatus() uint32 {
+-	ris := uint32(1 << 3) // TXRIS: the instantaneous TX FIFO is half empty or less
++	ris := uint32(0)
++	if len(s.tx) <= spiRXDepth/2 {
++		ris |= 1 << 3 // TXRIS: the TX FIFO is half empty or less
++	}
+ 	if s.ror {
+ 		ris |= 1
+ 	}
+@@ -147,6 +172,34 @@
+ 	return ris
+ }
+ 
++// next hands the next waiting frame to SPIStart: its registers SSPCR0 and SSPCR1 and half a clock period in ticks of its clock.
++func (s *spiBlock) next(c *Chip) {
++	if s.busy || len(s.tx) == 0 {
++		return
++	}
++	cr0 := s.block.regs[0]
++	v := s.tx[0] & (1<<(cr0&0xF+1) - 1)
++	s.tx = s.tx[1:]
++	s.busy = true
++	c.SPIStart(s.id, v, cr0, s.block.regs[1], max(2, s.block.regs[0x10/4]&0xFE)*(1+cr0>>8&0xFF)/2)
++}
++
++// SPIDone ends the frame that SPIStart began.
++func (c *Chip) SPIDone(id int, frame uint32) {
++	s := c.spi[id]
++	if !s.busy {
++		return
++	}
++	s.busy = false
++	if len(s.rx) >= spiRXDepth {
++		s.ror = true
++	} else {
++		s.rx = append(s.rx, frame)
++	}
++	s.next(c)
++	s.syncIRQ(c)
++}
++
+ // syncIRQ drives the SPI NVIC line from the masked interrupt status.
+ func (s *spiBlock) syncIRQ(c *Chip) {
+ 	if s.rawInterruptStatus()&s.block.regs[0x14/4] != 0 {
+--- x/internal/rp2350/uart.go
++++ x/internal/rp2350/uart.go
+@@ -11,6 +11,7 @@
+ const (
+ 	uartRXIM  = 1 << 4 // UARTIMSC/UARTRIS/UARTICR RX bit
+ 	uartTXIM  = 1 << 5 // UARTIMSC/UARTRIS/UARTICR TX bit
++	uartRTIM  = 1 << 6 // receive timeout
+ 	uartRXIRQ = 33     // UART0; UART1 is 34
+ 
+ 	uartFEN       = 1 << 4
+@@ -45,6 +46,11 @@
+ 	oeIRQ     bool
+ 	imsc      uint32
+ 	raw       uint32
++	// With UARTStart: bytes waiting to go out, whether one is going, and the interrupt "room to send", which comes
++	// when the queue has emptied to half.
++	tx     []byte
++	busy   bool
++	txRoom bool
+ 	// irqPending is set from the bridge/client goroutine and consumed by the
+ 	// emulator thread so NVIC state is only mutated while stepping.
+ 	irqPending atomic.Bool
+@@ -77,6 +83,9 @@
+ 	u.rxMu.Lock()
+ 	u.rx = u.rx[:0]
+ 	u.hostRx = u.hostRx[:0]
++	u.tx = u.tx[:0]
++	u.busy = false
++	u.txRoom = false
+ 	u.rxDepth.Store(1)
+ 	u.rsr = 0
+ 	u.drOE = false
+@@ -143,7 +152,16 @@
+ 			u.rxMu.Lock()
+ 			u.pollNextRxLocked()
+ 			u.updateInterruptsLocked(c)
+-			fr := uint32(uartFRTXFE)
++			fr := uint32(0)
++			if len(u.tx) == 0 {
++				fr |= uartFRTXFE
++			}
++			if len(u.tx) >= int(u.rxDepth.Load()) {
++				fr |= uartFRTXFF
++			}
++			if u.busy {
++				fr |= uartFRBUSY
++			}
+ 			if len(u.rx) == 0 {
+ 				fr |= uartFRRXFE
+ 			}
+@@ -190,6 +208,17 @@
+ 	u.block.writeFn = func(c *Chip, off, v uint32) {
+ 		switch off {
+ 		case 0x00: // UARTDR
++			if c.UARTStart != nil {
++				if len(u.tx) < int(u.rxDepth.Load()) {
++					u.tx = append(u.tx, byte(v))
++				}
++				if len(u.tx) > uartFIFODepth/2 {
++					u.txRoom = false
++				}
++				u.next(c)
++				u.repend(c)
++				return
++			}
+ 			if u.OnByte != nil {
+ 				u.OnByte(byte(v))
+ 			}
+@@ -224,6 +253,9 @@
+ 			u.rxMu.Unlock()
+ 		case 0x44: // UARTICR
+ 			u.raw &^= v & 0x7ff
++			if v&uartTXIM != 0 {
++				u.txRoom = false
++			}
+ 			u.rxMu.Lock()
+ 			if v&uartOEIRQ != 0 {
+ 				u.oeIRQ = false
+@@ -235,6 +267,37 @@
+ 	return u
+ }
+ 
++// next hands the next waiting byte to UARTStart with the registers UARTLCR_H, UARTIBRD and UARTFBRD.
++func (u *uartBlock) next(c *Chip) {
++	if u.busy || len(u.tx) == 0 {
++		return
++	}
++	v := u.tx[0]
++	u.tx = u.tx[1:]
++	u.busy = true
++	if len(u.tx) <= uartFIFODepth/2 {
++		u.txRoom = true
++	}
++	c.UARTStart(u.id, v)
++}
++
++// UARTDone ends the byte that UARTStart began.
++func (c *Chip) UARTDone(id int) {
++	u := c.uart[id]
++	if !u.busy {
++		return
++	}
++	u.busy = false
++	u.next(c)
++	u.repend(c)
++}
++
++// UARTSetup is a UART's line control, divider (whole, part) and control register.
++func (c *Chip) UARTSetup(id int) [4]uint32 {
++	r := c.uart[id].block.regs
++	return [4]uint32{r[0x2c/4], r[0x24/4], r[0x28/4], r[0x30/4]}
++}
++
+ func (u *uartBlock) send(data []byte) {
+ 	if len(data) == 0 {
+ 		return
+@@ -310,13 +373,19 @@
+ 		u.oePending = false
+ 		u.oeIRQ = true
+ 	}
+-	u.raw &^= uartRXIM | uartTXIM | uartOEIRQ
++	u.raw &^= uartRXIM | uartTXIM | uartRTIM | uartOEIRQ
+ 	// The interrupt status is only driven while the UART is enabled
+ 	// (UARTCR.UARTEN, bit 0).
+ 	if u.block.regs[0x30/4]&1 != 0 {
+ 		// TX completes instantaneously, so the TX FIFO is always empty and
+ 		// TXRIS stays asserted while TXIM is enabled.
+-		u.raw |= uartTXIM
++		if c.UARTStart == nil || u.txRoom {
++			u.raw |= uartTXIM
++		}
++		// The receive timeout: bytes below the threshold (here at once, not after 32 bits of silence).
++		if c.UARTStart != nil && len(u.rx) > 0 {
++			u.raw |= uartRTIM
++		}
+ 		if len(u.rx) >= u.rxThresholdLocked() {
+ 			u.raw |= uartRXIM
+ 		}
+--- x/internal/rp2350/usb.go
++++ x/internal/rp2350/usb.go
+@@ -2,7 +2,7 @@
+ 
+ import (
+ 	"fmt"
+-	"log/slog"
++	slog "github.com/akhenakh/rp2350sim/internal/quiet"
+ 
+ 	hidpkg "github.com/akhenakh/rp2350sim/internal/hid"
+ )
+--- x/internal/rp2350/usb_msc.go
++++ x/internal/rp2350/usb_msc.go
+@@ -3,7 +3,7 @@
+ import (
+ 	"encoding/binary"
+ 	"fmt"
+-	"log/slog"
++	slog "github.com/akhenakh/rp2350sim/internal/quiet"
+ )
+ 
+ // Minimal USB Mass Storage Bulk-Only Transport host. It runs after the
+--- x/internal/rp2350/usb_net.go
++++ x/internal/rp2350/usb_net.go
+@@ -4,7 +4,7 @@
+ 	"bytes"
+ 	"encoding/binary"
+ 	"fmt"
+-	"log/slog"
++	slog "github.com/akhenakh/rp2350sim/internal/quiet"
+ 	"strconv"
+ 	"strings"
+ )

@@ -1,0 +1,291 @@
+// What the copper of a board joins. Nets are physical: pads, tracks, vias and filled areas that touch are one node of the
+// circuit, whatever net their pads were meant for. Also the current in every piece of track: the resistances of a node's
+// tracks and the currents into its pads give the share of each one.
+import type { Circuit, PartInst, Pt } from '../circuit';
+import { toBoard } from '../circuit';
+import { footprintOf, offBoard, type Pad } from './footprints';
+import { Index, at, boxOf, dist, gap, inside, segSeg, toSeg, type Box, type Shape } from './geom';
+import { ALL, BIT, maskOf, mm, type Net, type Pcb } from './types';
+import { fillZone, type Fill } from './zones';
+
+export type Item = Shape & Box & {
+  kind: 'pad' | 'track' | 'via';
+  /** `part.pin` of a pad, the id of a track or via. */
+  ref: string;
+  /** Layers it has copper on (bits). */
+  mask: number;
+  /** Index in `items`. */
+  k: number;
+  /** Middle, and the hole through the board. */
+  c: Pt; hole?: number;
+};
+/** A filled area: its zone and layer (a bit), islands that reach something of their net, and the node each belongs to. */
+export type Area = { id: string; fill: Fill; node: string; layer: number };
+/** A piece of track between two joints. */
+export type Piece = { track: string; w: number; mask: number; a: Pt; b: Pt; u: number; v: number };
+
+export type Copper = {
+  items: Item[];
+  index: Index<Item>;
+  /** Node of a pad (`part.pin`), track or via (id). */
+  node: Map<string, string>;
+  /** Everything of a node. */
+  members: Map<string, Item[]>;
+  areas: Area[];
+  /** Declared nets of each node (more than one: they are shorted). */
+  nets: Map<string, Set<string>>;
+  /** The declared net of each pin. */
+  want: Map<string, Net>;
+  /** For the currents, worked out when first asked for. */
+  meshes?: Mesh[];
+};
+
+/** Resistance of a track per length ÷ width, 35 µm copper (Ω). */
+export const SQUARE = 1.72e-8 / 35e-6;
+const TOUCH = 1e-5;
+
+/** A pad's outline on the board. */
+export function padShape(inst: PartInst, p: Pad): Shape {
+  const q = (x: number, y: number) => toBoard(inst, p.x + x, p.y + y);
+  if (p.shape === 'rect') {
+    // Slightly rounded corners.
+    const r = Math.min(p.w, p.h) * 0.12, [w, h] = [p.w / 2 - r, p.h / 2 - r];
+    return { pts: [q(-w, -h), q(w, -h), q(w, h), q(-w, h)], r };
+  }
+  const r = Math.min(p.w, p.h) / 2, [w, h] = [p.w / 2 - r, p.h / 2 - r];
+  return { pts: w > 0 || h > 0 ? [q(-w, -h), q(w, h)] : [q(0, 0)], r };
+}
+
+class Union {
+  up: number[];
+  constructor(n: number) { this.up = Array.from({ length: n }, (_, i) => i); }
+  find(a: number): number {
+    while (this.up[a] !== a) a = this.up[a] = this.up[this.up[a]];
+    return a;
+  }
+  join(a: number, b: number) {
+    const [x, y] = [this.find(a), this.find(b)];
+    if (x !== y) this.up[Math.max(x, y)] = Math.min(x, y);
+  }
+}
+
+/** The copper shapes of a circuit's board. */
+export function itemsOf(c: Circuit): Item[] {
+  const b = c.pcb!, all = maskOf(b), out: Item[] = [];
+  const add = (x: Shape & Pick<Item, 'kind' | 'ref' | 'mask' | 'c' | 'hole'>) => out.push({ ...x, ...boxOf(x), k: out.length });
+  for (const inst of c.parts) {
+    if (offBoard(inst.type)) continue;
+    // A surface-mount pad is on the part's side; on a one-sided board everything is at the bottom.
+    const own = b.layers === 1 ? BIT.B : inst.side ? BIT.B : BIT.F;
+    for (const p of footprintOf(inst).pads) add({ kind: 'pad', ref: `${inst.id}.${p.pin}`, mask: p.drill ? ALL : own, ...padShape(inst, p), c: toBoard(inst, p.x, p.y), hole: p.drill });
+  }
+  for (const t of b.tracks) if (BIT[t.layer] & all) add({ kind: 'track', ref: t.id, mask: BIT[t.layer], pts: [t.a, t.b], r: t.w / 2, c: at(t.a, t.b, 0.5) });
+  for (const v of b.vias) add({ kind: 'via', ref: v.id, mask: ALL, pts: [{ x: v.x, y: v.y }], r: v.d / 2, c: { x: v.x, y: v.y }, hole: v.h });
+  return out;
+}
+
+const cache: { key: string; copper: Copper }[] = [];
+/** The board of a circuit without what does not change the copper (settings of parts, cables). */
+export const copperKey = (c: Circuit) => JSON.stringify([c.pcb, c.parts.map((p) => [p.id, p.type, p.x, p.y, p.rot, p.side, p.fp])]);
+
+/** What touches what on the circuit's board. The last few boards are kept. */
+export function copperOf(c: Circuit): Copper {
+  const key = copperKey(c), hit = cache.find((x) => x.key === key);
+  if (hit) return hit.copper;
+  const copper = connect(c);
+  cache.unshift({ key, copper });
+  cache.length = Math.min(cache.length, 6);
+  return copper;
+}
+
+function connect(c: Circuit): Copper {
+  const b: Pcb = c.pcb!, items = itemsOf(c), index = new Index(items);
+  const u = new Union(items.length);
+  const firstPad = new Map<string, number>();
+  for (const x of items) {
+    if (x.kind === 'pad') {
+      // Several pads of one pin (a tab and its leg) are one piece of metal.
+      const f = firstPad.get(x.ref);
+      if (f === undefined) firstPad.set(x.ref, x.k);
+      else u.join(f, x.k);
+    }
+    for (const y of index.near(x)) if (y.k < x.k && y.mask & x.mask && u.find(x.k) !== u.find(y.k) && gap(x, y) < TOUCH) u.join(x.k, y.k);
+  }
+  const want = new Map<string, Net>();
+  for (const n of b.nets) for (const p of n.pins) if (!want.has(p)) want.set(p, n);
+
+  // Filled areas, the ones on top first. Each keeps clear of everything not joined to its net already.
+  const netsAt = () => {
+    const m = new Map<number, Set<string>>();
+    for (const x of items) {
+      const n = x.kind === 'pad' ? want.get(x.ref)?.id : undefined, r = u.find(x.k);
+      if (n) (m.get(r) ?? m.set(r, new Set()).get(r)!).add(n);
+    }
+    return m;
+  };
+  const areas: { id: string; fill: Fill; root: number; layer: number; net: string }[] = [];
+  const r = b.rules;
+  for (const z of [...b.zones].sort((p, q) => (q.top ?? 0) - (p.top ?? 0))) {
+    const bit = BIT[z.layer];
+    if (!(bit & maskOf(b)) || z.pts.length < 3) continue;
+    const nets = netsAt(), foreign: { shape: Shape; gap: number }[] = [], own: Shape[] = [];
+    const mine: Item[] = [];
+    for (const x of items) {
+      if (!(x.mask & bit)) continue;
+      if (nets.get(u.find(x.k))?.has(z.net)) {
+        mine.push(x);
+        if (x.kind === 'pad') own.push(x);
+      } else foreign.push({ shape: x, gap: mm(Math.max(r.clear, 0.2)) });
+    }
+    const before = areas.filter((a) => a.layer === bit).map((a) => ({ fill: a.fill, gap: a.net === z.net ? 0 : mm(Math.max(r.clear, 0.2)) }));
+    for (const fill of fillZone({ zone: z.pts, board: b, edge: mm(r.edge), foreign, own, before, thermal: mm(0.4), spoke: mm(Math.max(0.5, r.min)), least: mm(r.min) })) {
+      const on = (p: Pt) => inside(p, fill.outer) && !fill.holes.some((h) => inside(p, h));
+      const touch = mine.filter((x) => (x.kind === 'track' ? Array.from({ length: Math.ceil(dist(x.pts[0], x.pts[1]) / 0.2) + 1 }, (_, i, ) => i * 0.2 / Math.max(0.2, dist(x.pts[0], x.pts[1]))).some((t) => on(at(x.pts[0], x.pts[1], Math.min(1, t)))) : on(x.c)));
+      if (!touch.length) continue; // an island that reaches nothing is left out
+      touch.forEach((x) => u.join(touch[0].k, x.k));
+      areas.push({ id: z.id, fill, root: touch[0].k, layer: bit, net: z.net });
+    }
+  }
+
+  const names = new Map<number, string>(), node = new Map<string, string>(), members = new Map<string, Item[]>(), nets = new Map<string, Set<string>>();
+  for (const x of items) {
+    const root = u.find(x.k);
+    let name = names.get(root);
+    if (!name) names.set(root, (name = `n:${x.ref}`)), members.set(name, []);
+    node.set(x.ref, name);
+    members.get(name)!.push(x);
+    const n = x.kind === 'pad' && want.get(x.ref)?.id;
+    if (n) (nets.get(name) ?? nets.set(name, new Set()).get(name)!).add(n);
+  }
+  return { items, index, node, members, areas: areas.map((a) => ({ id: a.id, fill: a.fill, layer: a.layer, node: names.get(u.find(a.root))! })), nets, want };
+}
+
+/** Whether a copper area's island covers a point. */
+export const covers = (f: Fill, p: Pt) => inside(p, f.outer) && !f.holes.some((h) => inside(p, h));
+
+// ---- currents in the tracks ----
+
+/** One node with tracks: its joints, the track pieces between them and the solved network. */
+type Mesh = { pieces: Piece[]; n: number; pads: Map<string, number>; inv: Float64Array | null; m: number };
+export type Flow = Piece & { i: number };
+
+function meshesOf(cu: Copper): Mesh[] {
+  const out: Mesh[] = [];
+  for (const [name, list] of cu.members) {
+    const tracks = list.filter((x) => x.kind === 'track');
+    if (!tracks.length) continue;
+    const spots = list.filter((x) => x.kind !== 'track');
+    const fills = cu.areas.filter((a) => a.node === name);
+    // Joints: every pad and via, every area, and places along the tracks (joined where copper meets).
+    const joints: { track?: Item; t: number }[] = [...spots, ...fills].map(() => ({ t: 0 }));
+    const joins: [number, number][] = [];
+    const onTrack = new Map<Item, number[]>(tracks.map((t) => [t, []]));
+    const place = (t: Item, s: number) => {
+      const l = onTrack.get(t)!, len = dist(t.pts[0], t.pts[1]) || 1e-9;
+      const old = l.find((j) => Math.abs(joints[j].t - s) * len < 2e-3);
+      if (old !== undefined) return old;
+      l.push(joints.length);
+      joints.push({ track: t, t: s });
+      return joints.length - 1;
+    };
+    const idx = new Map(spots.map((x, k) => [x, k]));
+    const firstPad = new Map<string, number>();
+    spots.forEach((x, k) => {
+      if (x.kind !== 'pad') return;
+      const f = firstPad.get(x.ref);
+      if (f === undefined) firstPad.set(x.ref, k);
+      else joins.push([f, k]);
+    });
+    for (const x of list)
+      for (const y of cu.index.near(x)) {
+        if (y.k >= x.k || !(y.mask & x.mask) || cu.node.get(y.ref) !== name || gap(x, y) >= TOUCH) continue;
+        if (x.kind === 'track' && y.kind === 'track') {
+          const { s, t } = segSeg(x.pts[0], x.pts[1], y.pts[0], y.pts[1]);
+          joins.push([place(x, s), place(y, t)]);
+        } else if (x.kind === 'track' || y.kind === 'track') {
+          const [t, s] = x.kind === 'track' ? [x, y] : [y, x];
+          joins.push([idx.get(s)!, place(t, toSeg(s.c, t.pts[0], t.pts[1]).t)]);
+        } else joins.push([idx.get(x)!, idx.get(y)!]);
+      }
+    fills.forEach((a, k) => {
+      const j = spots.length + k, z = a.fill;
+      for (const x of list) {
+        if (x.kind !== 'track') covers(z, x.c) && joins.push([j, idx.get(x)!]);
+        else for (const s of [0, 0.25, 0.5, 0.75, 1]) if (covers(z, at(x.pts[0], x.pts[1], s))) joins.push([j, place(x, s)]);
+      }
+    });
+    const u = new Union(joints.length);
+    for (const [a, b] of joins) u.join(a, b);
+    // Joined places numbered 0…n−1.
+    const num = new Map<number, number>();
+    const id = (j: number) => { const r = u.find(j); return num.get(r) ?? num.set(r, num.size).get(r)!; };
+    const pieces: Piece[] = [];
+    for (const [t, l] of onTrack) {
+      for (const s of [0, 1]) place(t, s);
+      l.sort((a, b) => joints[a].t - joints[b].t);
+      for (let k = 1; k < l.length; k++) {
+        const [p, q] = [l[k - 1], l[k]];
+        const [a, b] = [at(t.pts[0], t.pts[1], joints[p].t), at(t.pts[0], t.pts[1], joints[q].t)];
+        if (dist(a, b) > 1e-6) pieces.push({ track: t.ref, w: 2 * t.r, mask: t.mask, a, b, u: -1, v: -1, ...{ p, q } } as Piece & { p: number; q: number });
+      }
+    }
+    for (let j = u.up.length; j < joints.length; j++) u.up.push(j);
+    for (const x of pieces as (Piece & { p: number; q: number })[]) (x.u = id(x.p)), (x.v = id(x.q));
+    const pads = new Map([...firstPad].map(([ref, k]) => [ref, id(k)]));
+    const live = pieces.filter((x) => x.u !== x.v);
+    out.push({ pieces: live, n: num.size, m: num.size - 1, pads, inv: solve(num.size, live) });
+  }
+  return out;
+}
+
+/** Inverse of the conductance matrix with the last joint as reference (null when there is nothing to solve). */
+function solve(n: number, pieces: Piece[]): Float64Array | null {
+  const m = n - 1;
+  if (m < 1 || m > 900) return null;
+  const a = new Float64Array(m * m), inv = new Float64Array(m * m);
+  for (let i = 0; i < m; i++) inv[i * m + i] = 1;
+  for (const p of pieces) {
+    const g = p.w / (SQUARE * dist(p.a, p.b));
+    for (const [x, y] of [[p.u, p.v], [p.v, p.u]]) if (x < m) { a[x * m + x] += g; if (y < m) a[x * m + y] -= g; }
+  }
+  // Gauss–Jordan; a joint nothing leads to (all its pieces short-circuited) gets a small leak instead of a zero pivot.
+  for (let k = 0; k < m; k++) {
+    if (a[k * m + k] < 1e-9) a[k * m + k] += 1;
+    const d = 1 / a[k * m + k];
+    for (let j = 0; j < m; j++) (a[k * m + j] *= d), (inv[k * m + j] *= d);
+    for (let i = 0; i < m; i++) {
+      const f = a[i * m + k];
+      if (i === k || !f) continue;
+      for (let j = k; j < m; j++) a[i * m + j] -= f * a[k * m + j];
+      for (let j = 0; j < m; j++) if (inv[k * m + j]) inv[i * m + j] -= f * inv[k * m + j];
+    }
+  }
+  return inv;
+}
+
+/** The current in every piece of track; `into`: what flows into the copper at each pad (A), by `part.pin`. */
+export function trackFlows(cu: Copper, into: Record<string, number>): Flow[] {
+  cu.meshes ??= meshesOf(cu);
+  const out: Flow[] = [];
+  for (const { pieces, n, m, pads, inv } of cu.meshes) {
+    const src = new Float64Array(n);
+    let most = 0;
+    for (const [ref, j] of pads) { src[j] += into[ref] ?? 0; most = Math.max(most, Math.abs(into[ref] ?? 0)); }
+    if (!inv || most < 1e-9) { for (const p of pieces) out.push({ ...p, i: 0 }); continue; }
+    const v = new Float64Array(n);
+    for (let j = 0; j < m; j++) if (src[j]) for (let i = 0; i < m; i++) v[i] += inv[i * m + j] * src[j];
+    // What is left of the solver's rounding is no current.
+    const tiny = Math.max(1e-7, most * 1e-4);
+    for (const p of pieces) {
+      const i = ((v[p.u] - v[p.v]) * p.w) / (SQUARE * dist(p.a, p.b));
+      out.push({ ...p, i: Math.abs(i) > tiny ? i : 0 });
+    }
+  }
+  return out;
+}
+
+/** Human name of a pin or a declared net on it. */
+export function nodeName(c: Circuit, cu: Copper, node: string) {
+  const id = [...(cu.nets.get(node) ?? [])][0];
+  return (id && c.pcb!.nets.find((n) => n.id === id)?.name) || node.replace(/^n:/, '');
+}
