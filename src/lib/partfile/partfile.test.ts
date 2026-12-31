@@ -6,14 +6,12 @@ import { PartFileError, SvgError, sanitizeSvg, validatePart } from './format';
 import { parseSpice, spiceNumber, translate, SpiceError } from './spice';
 import { addParts, buildPart, partsFromSpice, readParts, removePart, typeOf, useLib, withLib, libraryFiles } from '.';
 import { PART, PARTS } from '../parts';
-import { simulate } from '../simulate';
-import { part, wire, withBattery } from '../examples';
-import { spice } from '../spice';
 import { parse, serialize } from '../files';
 import { decode, encode } from '../share';
 import { symbolOf } from '../schematic/symbols';
+import { emptySch, type Circuit, type Doc } from '../circuit';
 import { bodies, collides } from '../place';
-import type { Circuit } from '../circuit';
+import { joined, part, simulate, spice, wire, withBattery } from '../testboard';
 
 const SAMPLES: Record<string, string> = { '1n5819.part.json': diode, '2n2222.part.json': npn, 'bridge-sensor.part.json': bridge };
 const sample = (name: string) => SAMPLES[name];
@@ -291,20 +289,19 @@ describe('imported parts in the app', () => {
     const c: Circuit = { parts: [part('s', type, 20, 5)], wires: [] };
     expect(withLib(c).lib).toEqual([file]);
     expect(withLib({ parts: [part('r', 'resistor', 3, 4)], wires: [] }).lib).toBeUndefined();
-    const text = serialize(c, 'x');
-    const link = encode(c);
+    const doc: Doc = { pcb: joined(c), sch: emptySch() }, text = serialize(doc, 'x'), link = encode(doc);
     // Elsewhere: the type is not known yet.
     const forget = () => (delete PART[type], PARTS.splice(PARTS.findIndex((p) => p.type === type), 1));
     forget();
-    expect(parse(text).parts.map((p) => p.type)).toEqual([type]);
+    expect(parse(text).pcb.parts.map((p) => p.type)).toEqual([type]);
     forget();
-    expect(decode(link).parts.map((p) => p.type)).toEqual([type]);
+    expect(decode(link).pcb.parts.map((p) => p.type)).toEqual([type]);
     expect(PART[type].imported).toBeTruthy();
     // A tampered embedded file does not pass: its parts are dropped like unknown ones.
     forget();
     const bad = JSON.parse(text);
-    bad.circuit.lib[0].model.elements[0].kind = 'eval';
-    expect(parse(JSON.stringify(bad)).parts).toEqual([]);
+    bad.doc.lib[0].model.elements[0].kind = 'eval';
+    expect(parse(JSON.stringify(bad)).pcb.parts).toEqual([]);
     useLib([file]);
   });
 
@@ -317,7 +314,7 @@ describe('imported parts in the app', () => {
     const { files } = readParts('1n5819.part.json', sample('1n5819.part.json'));
     const [def] = addParts(files);
     expect(libraryFiles().map(typeOf)).toContain(def.type);
-    expect(JSON.parse(store.get('breadboard-parts')!)).toEqual(libraryFiles());
+    expect(JSON.parse(store.get('pcb-parts')!)).toEqual(libraryFiles());
     removePart(def.type);
     expect(libraryFiles().map(typeOf)).not.toContain(def.type);
     expect(PARTS.some((p) => p.type === def.type)).toBe(false);

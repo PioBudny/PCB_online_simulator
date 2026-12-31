@@ -2,11 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { PanelInput, controlAt, keypadKey, localPoint, operate, panelPoint } from './controls';
 import { DESK, stepLinear, stepList, stepNice } from './parts/bench';
 import { autoset } from './parts/scope';
-import { Sweep, simulate } from './simulate';
-import { fixtures, part } from './examples';
-import { decode, encode } from './share';
+import { Sweep } from './simulate';
 import type { PartInst } from './circuit';
 import type { View } from './parts/types';
+import { fixtures, part, sent, simulate } from './testboard';
 
 const none: View = { i: [], v: {}, failed: false };
 /** Clicks (or turns by `steps`) the control at panel point (x, y) of a part; returns its id. */
@@ -72,7 +71,7 @@ describe('signal generator panel', () => {
     expect(gen.p.offset).toBe(3);
   });
   it('Output and PWR disconnect the output', () => {
-    const c = structuredClone(fixtures.filter);
+    const c = structuredClone(fixtures.filter());
     const gen = c.parts.find((p) => p.id === 'gen')!;
     const at = (t: number) => simulate(c, t).pinV['osc.ch1'];
     expect(Math.max(at(0.002), at(0.007))).toBeGreaterThan(4.5); // square wave 0…5 V
@@ -102,7 +101,7 @@ describe('power supply panel', () => {
     expect(psu.p.voltage).toBe(0);
   });
   it('ON switches the output off and on, POWER the whole supply', () => {
-    const c = structuredClone(fixtures.meters);
+    const c = structuredClone(fixtures.meters());
     const psu = c.parts.find((p) => p.id === 'psu')!;
     const led = () => Math.abs(simulate(c).partI.d?.[0] ?? 0); // no source on: nothing is simulated
     expect(led()).toBeGreaterThan(0.005);
@@ -198,13 +197,13 @@ describe('panel input', () => {
 
 describe('links', () => {
   it('keep the panel settings; older links get the defaults', () => {
-    const c = structuredClone(fixtures.filter);
+    const c = structuredClone(fixtures.filter());
     Object.assign(c.parts[0].p, { output: 0, knob: 'offset' });
-    expect(decode(encode(c)).parts[0].p).toMatchObject({ output: 0, power: 1, knob: 'offset' });
-    const old = structuredClone(fixtures.filter);
+    expect(sent(c).parts[0].p).toMatchObject({ output: 0, power: 1, knob: 'offset' });
+    const old = structuredClone(fixtures.filter());
     for (const p of old.parts) for (const k of ['output', 'power', 'knob', 'arm', 'force']) delete p.p[k];
-    expect(decode(encode(old)).parts[0].p).toMatchObject({ output: 1, power: 1, knob: 'frequency' });
-    expect(decode(encode(old)).parts[1].p).toMatchObject({ arm: 0, force: 0 });
+    expect(sent(old).parts[0].p).toMatchObject({ output: 1, power: 1, knob: 'frequency' });
+    expect(sent(old).parts[1].p).toMatchObject({ arm: 0, force: 0 });
   });
 });
 

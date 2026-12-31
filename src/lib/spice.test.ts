@@ -1,11 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { runSpice } from 'brownout/spice';
-import { spice, num } from './spice';
-import { fixtures } from './examples';
-import { simulate } from './simulate';
+import { num } from './spice';
 import { translate } from './partfile/spice';
 import { run } from './engine/netlist';
 import './engine/devices';
+import { fixtures, simulate, spice } from './testboard';
 
 describe('SPICE export', () => {
   it('numbers with engineering suffixes', () => {
@@ -16,7 +15,7 @@ describe('SPICE export', () => {
     expect(spice(fixtures.led(), 'LED with resistor')).toBe(
       [
         '* LED with resistor',
-        '* Exported from the breadboard simulator. Wires are ideal connections; node 0 is the minus side of the first source.',
+        '* Exported from the PCB simulator. Wires are ideal connections; node 0 is the minus side of the first source.',
         '* Nodes (part pins in each):',
         '*   0: bat.neg d.k',
         '*   N1: bat.pos r.a',
@@ -68,12 +67,12 @@ describe('SPICE export', () => {
     const t = spice(fixtures.transistor(1));
     expect(t).toMatch(/^Qq N\d+ N\d+ 0 BC546$/m);
     expect(t).toContain('.model BC546 NPN(IS=1.00e-14 BF=300 BR=1 NF=1 NR=1 VAF=75)');
-    const f = spice(fixtures.filter);
+    const f = spice(fixtures.filter());
     expect(f).toMatch(/^Vgen gen_int 0 PULSE\(0 5 0 /m);
     expect(f).toContain('Rgen_out N1 gen_int 50');
     expect(f).toContain('.tran 50u 50m');
     expect(f).toContain('Cc N2 0 1u');
-    const m = spice(fixtures.meters);
+    const m = spice(fixtures.meters());
     expect(m).toMatch(/^Vpsu N1 0 DC 5$/m);
     expect(m).toMatch(/^Rma N\d+ N\d+ 50m$/m);
   });

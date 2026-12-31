@@ -1,9 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { Sim } from './simulate';
 import { Recorder, SCALES, bitAt, bitOf, bitRuns, MAX_TRACES, autoScale, cleanScopes, presetOf, scaleUpTo, defaultSpan, keysOf, newPane, niceStep, partTarget, labelOf } from './scopes';
-import { decode, encode } from './share';
-import { fixtures } from './examples';
-import { nandLatch } from './examples-digital';
+import { Sim, fixtures, joined, nandLatch, sent } from './testboard';
 
 const columns = (r: Recorder) => {
   const out: [number, number, number][] = [];
@@ -95,8 +92,8 @@ describe('scope recording in the simulation', () => {
     return recs;
   }
 
-  it('records part voltage and current, wire current, hole and pin voltages', () => {
-    const [vd, id, iw, vh, vp, vw, none] = record(fixtures.led(), ['vd:d', 'i:d#0', 'i:w:w1', 'vh:2,0', 'vp:r.a', 'vw:w2', 'vd:nothing']);
+  it('records part voltage and current, wire current, net and pin voltages', () => {
+    const [vd, id, iw, vh, vp, vw, none] = record(fixtures.led(), ['vd:d', 'i:d#0', 'i:w:w1', 'vp:bat.pos', 'vp:r.a', 'vw:w2', 'vd:nothing']);
     expect(vd.now).toBeGreaterThan(1.6);
     expect(vd.now).toBeLessThan(2.4);
     expect(id.now).toBeCloseTo(0.0213, 3);
@@ -109,7 +106,7 @@ describe('scope recording in the simulation', () => {
   });
 
   it('follows the capacitor charging in the RC example', () => {
-    const [vc] = record(fixtures.rc, [keysOf('p:c').v], 2, 2);
+    const [vc] = record(fixtures.rc(), [keysOf('p:c').v], 2, 2);
     const vals = columns(vc).map(([, , b]) => b);
     expect(vals[0]).toBeLessThan(vals.at(-1)! / 2);
     expect(vals.at(-1)!).toBeGreaterThan(vals[10]);
@@ -117,7 +114,7 @@ describe('scope recording in the simulation', () => {
   });
 
   it('sees the square wave of the signal generator', () => {
-    const [v] = record(fixtures.filter, ['vp:gen.out'], 0.03, 0.02);
+    const [v] = record(fixtures.filter(), ['vp:gen.out'], 0.03, 0.02);
     const [lo, hi] = v.range();
     expect(lo).toBeLessThan(0.5);
     expect(hi).toBeGreaterThan(4.5);
@@ -130,25 +127,25 @@ describe('scope panes', () => {
     expect(partTarget(c, 'r')).toBe('p:r');
     expect(keysOf('p:r')).toEqual({ v: 'vd:r', i: 'i:r#0' });
     expect(keysOf('w:w1')).toEqual({ v: 'vw:w1', i: 'i:w:w1' });
-    expect(keysOf('h:2,0')).toEqual({ v: 'vh:2,0' });
-    expect(labelOf(c, 'h:3,5')).toBe('C4');
+    expect(keysOf('t:t1')).toEqual({ v: 'vt:t1' });
+    expect(labelOf(c, 'n:r.a')).toBe('Net r.a');
     expect(newPane('n:r.a', 1).i).toBe(false);
     expect(newPane('p:r', 1).i).toBe(true);
   });
 
   it('a starting time span: four periods of the generator, else by the simulation speed', () => {
-    expect(defaultSpan(fixtures.filter, 0.1)).toBe(0.05); // 100 Hz
+    expect(defaultSpan(fixtures.filter(), 0.1)).toBe(0.05); // 100 Hz
     expect(defaultSpan(fixtures.led(), 0.1)).toBe(2);
   });
 
   it('only known targets and values come through a link', () => {
-    const c = fixtures.led();
-    c.scopes = [{ traces: ['p:r', 'h:3,5'], span: 0.5, v: true, i: true, scale: { v: [0, 10], i: [-1, 1] } }, newPane('w:w2', 2)];
-    const back = decode('#' + encode(c));
+    const c = joined(fixtures.led());
+    c.scopes = [{ traces: ['p:r', 'n:r.a'], span: 0.5, v: true, i: true, scale: { v: [0, 10], i: [-1, 1] } }, newPane('w:w2', 2)];
+    const back = sent(c);
     expect(back.scopes).toEqual(c.scopes);
     const bad = cleanScopes(
       [
-        { traces: ['p:r', 'p:nope', 'x:r', 'h:999,999', 'p:r', '<script>'], span: 3, v: false, i: false, scale: { v: [5, 1], i: [0, 1] } },
+        { traces: ['p:r', 'p:nope', 'x:r', 't:t99', 'p:r', '<script>'], span: 3, v: false, i: false, scale: { v: [5, 1], i: [0, 1] } },
         { traces: ['n:d.zz'] },
         'junk',
         ...Array.from({ length: 10 }, () => ({ traces: ['n:d.a'], span: 1 })),
@@ -158,7 +155,7 @@ describe('scope panes', () => {
     expect(bad[0]).toEqual({ traces: ['p:r'], span: 1, v: true, i: false, scale: { i: [0, 1] } }); // each axis on its own
     expect(bad.length).toBe(4); // of the first 6 panes (the most kept), two had nothing left
     expect(cleanScopes(undefined, c)).toBeUndefined();
-    expect(decode('#' + encode(fixtures.led())).scopes).toBeUndefined();
+    expect(sent(fixtures.led()).scopes).toBeUndefined();
   });
 });
 
@@ -196,7 +193,7 @@ describe('logic channels of a scope', () => {
     const c = nandLatch();
     const ids = c.parts.map((p) => p.id);
     const pane = { traces: ids.map((id) => `p:${id}`), span: 0.5, v: true, i: true, logic: true };
-    const back = decode('#' + encode({ ...c, scopes: [pane] })).scopes!;
+    const back = sent({ ...c, scopes: [pane] }).scopes!;
     expect(back[0].logic).toBe(true);
     expect(back[0].i).toBe(false);
     expect(back[0].span).toBe(0.5);

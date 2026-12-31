@@ -1,11 +1,9 @@
 // Logic levels (logic overlay, logic analyzer): thresholds by family, floating nets, undefined voltages.
 import { describe, expect, it } from 'vitest';
-import { simulate, emptyResult } from './simulate';
-import { lead, part, wire } from './examples';
-import { nandLatch } from './examples-digital';
-import { syncEnds, type Circuit } from './circuit';
-import { BEHIND } from './place';
+import { emptyResult } from './simulate';
+import type { Circuit } from './circuit';
 import { classify, defaultThresholds, familyThresholds, logicLevels, planLogic, targetNet } from './levels';
+import { BEHIND, boardOf, joined, lead, nandLatch, part, simulate, wire } from './testboard';
 
 describe('thresholds', () => {
   it('LS-TTL uses fixed 0.8 V / 2.0 V, whatever the supply', () => {
@@ -49,14 +47,14 @@ describe('levels of a circuit', () => {
     expect(lv2.level('u.3')).toBe('L');
     expect(lv2.level('u.4')).toBe('H');
     // The supply rail is a used net: HIGH; the ground rail LOW.
-    expect(lv2.level('s0')).toBe('H');
-    expect(lv2.level('s1')).toBe('L');
+    expect(lv2.level('bat.pos')).toBe('H');
+    expect(lv2.level('bat.neg')).toBe('L');
   });
 
   it('NAND latch at power-on with no button pressed settles one way (it used to read 0 V everywhere)', () => {
     const c = nandLatch(0, 0);
     const r = simulate(c, 0.02);
-    expect(r.v.s0).toBeCloseTo(9, 1); // the supply rail
+    expect(r.pinV['bat.pos']).toBeCloseTo(9, 1); // the supply rail
     const lv = logicLevels(planLogic(c), r, 'ttl');
     expect([lv.level('u.3'), lv.level('u.4')].sort()).toEqual(['H', 'L']);
   });
@@ -72,8 +70,7 @@ describe('levels of a circuit', () => {
           wire('in', 3, 13, 12, 13), wire('up', 14, 12, 14, 16),
         ],
       };
-      syncEnds(c);
-      return c;
+      return joined(c);
     };
     const open = make(0);
     const plan = planLogic(open);
@@ -83,7 +80,7 @@ describe('levels of a circuit', () => {
   });
 
   it('a net between the thresholds is undefined (X): a divider at half the supply on a 74HC input', () => {
-    const c: Circuit = {
+    const c = joined({
       parts: [
         part('psu', 'psu', -12, BEHIND, { voltage: 5 }), part('u', '74hc00', 14, 10),
         part('r1', 'resistor', 2, 4, { resistance: 10000 }), part('r2', 'resistor', 6, 5, { resistance: 10000 }),
@@ -93,8 +90,7 @@ describe('levels of a circuit', () => {
         wire('vcc', 14, 3, 14, 0), wire('gnd', 20, 14, 20, 17),
         wire('top', 2, 3, 2, 0), wire('bot', 10, 3, 10, 1), wire('in', 6, 6, 14, 13),
       ],
-    };
-    syncEnds(c);
+    });
     const plan = planLogic(c);
     const r = simulate(c, 0.01);
     const lv = logicLevels(plan, r, 'ttl');
@@ -114,7 +110,9 @@ describe('levels of a circuit', () => {
     const c = nandLatch();
     const plan = planLogic(c);
     expect(targetNet(plan, c, 'n:u.3')).toBe(plan.nets.get('u.3'));
-    expect(targetNet(plan, c, 'w:w11')).toBe(plan.nets.get('w:w11'));
-    expect(targetNet(plan, c, 'h:5,12')).toBe(plan.nets.get('u.3'));
+    const w = c.wires.find((x) => x.a.on === 'u.3' || x.b.on === 'u.3')!;
+    expect(targetNet(plan, c, `w:${w.id}`)).toBe(plan.nets.get(`w:${w.id}`));
+    const board = boardOf('NAND latch with two buttons (CD4011)'), track = board.pcb!.tracks[0];
+    expect(targetNet(planLogic(board), board, `t:${track.id}`)).toBeDefined();
   });
 });

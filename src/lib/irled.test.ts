@@ -2,8 +2,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bench, boot, bootBoards, hear, sketch, until } from './testbench';
 import type { Params } from './parts/types';
-import { nanoInfrared } from './examples-mcu';
 import type { Sim } from './simulate';
+import { on } from './testboard';
 
 beforeAll(() => bootBoards('arduino_nano', 'raspberry_pi_pico'));
 
@@ -55,7 +55,7 @@ void loop() { static int was = 1; int now = digitalRead(2); if (now != was) { wa
   }, 60_000);
 
   it('the example prints the codes it gets back', async () => {
-    const sim = await boot(nanoInfrared());
+    const sim = await boot(on('nano', 'infrared'));
     wait(sim, 2.3);
     expect(said(sim).match(/Command=0x\w+/g)).toEqual(['Command=0xC', 'Command=0x18']);
   }, 60_000);

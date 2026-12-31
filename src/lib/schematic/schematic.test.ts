@@ -1,138 +1,74 @@
 import { describe, expect, it } from 'vitest';
+import raw from '../../../scripts/examples/circuits.json';
+import { empty, emptySch, newPart, type Circuit } from '../circuit';
 import { EXAMPLES } from '../examples';
-import { newPart, pinPositions, type Circuit } from '../circuit';
-import { holeAt, key } from '../board';
 import { decode, encode } from '../share';
-import { simulate } from '../simulate';
-import { boardNets, groups, sameNets, schNets } from './netlist';
-import { connect, disconnect, layout, nearestOnWire, syncSchematic } from './layout';
-import { build, partsOverParts, wiresOverParts } from './build';
+import { groups, schNets } from './netlist';
+import { connect, disconnect, nearestOnWire, syncSchematic } from './layout';
 import { netFlows, route, wireGroups, type Group } from './route';
-import { collides, placeNew } from '../place';
-import { symbolOf } from './symbols';
 import { emptySchematic, type Schematic } from './types';
+import { schematicOf, simulate } from '../testboard';
 
-/** Legs and wire ends: never two in one hole. */
-function holesOnce(c: Circuit) {
-  const seen = new Set<string>();
-  for (const p of c.parts) for (const q of pinPositions(p)) if (!q.terminal) {
-    const k = key(q.x, q.y);
-    if (holeAt(q.x, q.y) && seen.has(k)) return false;
-    seen.add(k);
-  }
-  for (const w of c.wires) for (const e of [w.a, w.b]) if (!e.on) {
-    const k = key(e.x, e.y);
-    if (seen.has(k)) return false;
-    seen.add(k);
-  }
-  return true;
-}
+const LED = 'LED with resistor';
+const WITH = EXAMPLES.filter((e) => e.sch).map((e) => e.name);
 
-describe('board → schematic', () => {
-  for (const ex of EXAMPLES)
-    it(`${ex.name}: the schematic has the board's nets`, () => {
-      const c = ex.circuit();
-      const s = layout(c);
-      expect(Object.keys(s.at).sort()).toEqual(c.parts.map((p) => p.id).sort());
-      expect(groups(schNets(c, s))).toEqual(groups(boardNets(c)));
-      // Every wire is drawn on the grid without a straight-line fallback.
-      const drawn = route(c, s);
-      expect(drawn.flatMap((g) => g.branches).filter((b) => b.air)).toEqual([]);
-    }, ex.heavy ? 30_000 : undefined); // the ten-board example (for speed tests) takes seconds
+describe('ready schematics', () => {
+  it.each(WITH)('%s: a symbol for every part, the nets of the circuit, every wire drawn', (name) => {
+    const c = schematicOf(name), s = c.sch!, from = (raw as { name: string; parts: unknown[]; nets: string[][] }[]).find((e) => e.name === name)!;
+    expect(Object.keys(s.at).sort()).toEqual(c.parts.map((p) => p.id).sort());
+    expect(c.parts.length).toBe(from.parts.length);
+    // As many nets, of the same sizes (the parts have other names there).
+    const size = (l: string[][]) => l.map((n) => n.length).sort((a, b) => a - b);
+    expect(size(groups(schNets(c, s)).map((n) => n.filter((p) => !p.startsWith('$'))).filter((n) => n.length > 1))).toEqual(size(from.nets.filter((n) => n.length > 1)));
+    // Every wire is drawn on the grid without a straight-line fallback.
+    expect(route(c, s).flatMap((g) => g.branches).filter((b) => b.air)).toEqual([]);
+  });
 
   it('LED circuit: battery left with plus up, LED to ground', () => {
-    const c = EXAMPLES[0].circuit();
-    const s = layout(c);
-    expect(s.at.bat.x).toBeLessThan(s.at.r.x);
-    expect(s.at.r.x).toBeLessThan(s.at.d.x);
+    const s = schematicOf(LED).sch!;
+    expect(s.at.BT1.x).toBeLessThan(s.at.R1.x);
+    expect(s.at.R1.x).toBeLessThan(s.at.D1.x);
     expect(s.power.filter((p) => p.kind === 'gnd')).toHaveLength(2);
   });
-});
 
-describe('schematic → board', () => {
-  // The ten-board example is there to test speed: rebuilding it from its schematic takes too long for a unit test.
-  for (const ex of EXAMPLES.filter((e) => !e.heavy))
-    it(`${ex.name}: a fresh board from the schematic has the same nets`, () => {
-      const c = ex.circuit();
-      c.sch = layout(c);
-      const b = build(c, c.sch, true);
-      expect(b.ok).toBe(true);
-      const board = { parts: b.parts, wires: b.wires, ...(b.boards && { boards: b.boards }) };
-      expect(groups(boardNets(board))).toEqual(groups(schNets(c, c.sch)));
-      expect(holesOnce(board)).toBe(true);
-      // No part on another, no wire over a part.
-      expect(b.parts.filter((p) => collides(board, p)).map((p) => p.id)).toEqual([]);
-      expect(partsOverParts(board)).toEqual([]);
-      expect(wiresOverParts(board, false)).toEqual([]);
-    });
-
-  it('incremental build keeps a matching board as it is', () => {
-    const c = EXAMPLES.find((e) => e.name.startsWith('Transistor switch'))!.circuit();
-    c.sch = layout(c);
-    const b = build(c, c.sch);
-    expect(b.ok).toBe(true);
-    expect(b.parts).toEqual(c.parts);
-    expect(b.wires.length).toBe(c.wires.length);
+  it('works by itself: the LED lights, and goes out when a wire is taken off', () => {
+    const c = schematicOf(LED);
+    expect(simulate(c).partI.D1[0]).toBeGreaterThan(0.015);
+    disconnect(c.sch!, 'R1.b');
+    expect(Math.abs(simulate(c).partI.D1[0])).toBeLessThan(1e-6);
   });
 
   it('a hand-made schematic: battery, resistor and LED wired on the schematic light the LED', () => {
-    const c: Circuit = { parts: [], wires: [] };
-    for (const type of ['battery', 'resistor', 'led']) c.parts.push(placeNew(c, type));
-    const [bat, r, d] = c.parts.map((p) => p.id);
-    const s: Schematic = { ...emptySchematic(), at: { [bat]: { x: 0, y: 0, rot: 1 }, [r]: { x: 4, y: -2, rot: 0 }, [d]: { x: 12, y: 0, rot: 1 } } };
-    s.wires.push([`${bat}.pos`, `${r}.a`], [`${r}.b`, `${d}.a`], [`${d}.k`, `${bat}.neg`]);
-    c.sch = s;
-    const b = build(c, s);
-    expect(b.ok).toBe(true);
-    const res = simulate({ parts: b.parts, wires: b.wires });
-    expect(res.partI[d][0]).toBeGreaterThan(0.015);
-  });
-
-  it('removing a schematic wire disconnects it on the board', () => {
-    const c = EXAMPLES[0].circuit();
-    c.sch = layout(c);
-    c.sch.wires = c.sch.wires.filter((w) => !w.includes('r.b'));
-    const b = build(c, c.sch);
-    expect(b.ok).toBe(true);
-    expect(simulate({ parts: b.parts, wires: b.wires }).partI.d[0]).toBeLessThan(1e-6);
+    const c: Circuit = emptySch();
+    for (const type of ['battery', 'resistor', 'led']) c.parts.push(newPart(c, type, 0, 0));
+    expect(c.parts.map((p) => p.id)).toEqual(['BT1', 'R1', 'D1']);
+    const s: Schematic = { ...emptySchematic(), at: { BT1: { x: 0, y: 0, rot: 1 }, R1: { x: 4, y: -2, rot: 0 }, D1: { x: 12, y: 0, rot: 1 } } };
+    connect(s, 'BT1.pos', 'R1.a'), connect(s, 'R1.b', 'D1.a'), connect(s, 'D1.k', 'BT1.neg');
+    expect(simulate({ ...c, sch: s }).partI.D1[0]).toBeGreaterThan(0.015);
   });
 });
 
-describe('sync and link', () => {
-  it('a new part on the board gets a symbol, the rest stays', () => {
-    const c = EXAMPLES[0].circuit();
-    c.sch = layout(c);
-    const before = structuredClone(c.sch.at);
-    c.parts.push(placeNew(c, 'resistor'));
-    const s = syncSchematic(c)!;
-    expect(s.at.r).toEqual(before.r);
-    expect(s.at[c.parts[3].id]).toBeDefined();
-    c.sch = s;
-    expect(syncSchematic(c)).toBeUndefined();
-  });
-
-  it('a board change rewires the schematic', () => {
-    const c = EXAMPLES[0].circuit();
-    c.sch = layout(c);
-    c.wires.pop();
-    const s = syncSchematic(c)!;
-    expect(sameNets(schNets(c, s), boardNets(c))).toBe(true);
+describe('a new part and the link', () => {
+  it('a new part gets a symbol, the rest stays', () => {
+    const c = schematicOf(LED), before = structuredClone(c.sch!.at);
+    c.parts.push(newPart(c, 'resistor', 0, 0));
+    const s = syncSchematic(c);
+    expect(s.at).toMatchObject(before);
+    expect(s.at.R2).toBeDefined();
   });
 
   it('the link keeps the schematic and drops what does not exist', () => {
-    const c = EXAMPLES[0].circuit();
-    c.sch = layout(c);
-    const back = decode('#' + encode(c));
-    expect(back.sch).toEqual(c.sch);
+    const c = schematicOf(LED), send = (sch: Circuit) => decode('#' + encode({ pcb: empty(), sch })).sch;
+    expect(send(c)).toEqual(c);
     const bad = structuredClone(c) as any;
-    bad.sch.wires.push(['nope.a', 'r.a'], ['r.a']);
+    bad.sch.wires.push(['nope.a', 'R1.a'], ['R1.a']);
     bad.sch.power.push({ id: 'x', kind: 'gnd', x: 0, y: 0, rot: 0 }, { id: '$99', kind: 'bomb', x: 0, y: 0, rot: 0 });
     bad.sch.at.ghost = { x: 1, y: 1, rot: 0 };
-    expect(decode('#' + encode(bad)).sch).toEqual(c.sch);
+    expect(send(bad).sch).toEqual(c.sch);
   });
 
   it('newPart ids never clash with power symbols', () => {
-    expect(newPart({ parts: [], wires: [] }, 'resistor', 0, 0).id.startsWith('$')).toBe(false);
+    expect(newPart(emptySch(), 'resistor', 0, 0).id.startsWith('$')).toBe(false);
   });
 });
 
@@ -157,40 +93,31 @@ describe('editing and drawing', () => {
   it('a wire from the middle of a wire joins that whole net (net from net), drawn with a junction dot', () => {
     // LED circuit: battery + → resistor → LED → battery −. A new resistor from the wire between the first
     // resistor and the LED (its branch leads to d.a) to the battery − pin.
-    const c = EXAMPLES[0].circuit();
-    c.sch = layout(c);
-    const drawn = route(c, c.sch);
-    const mid = drawn.find((g) => g.pins.includes('r.b') && g.pins.includes('d.a'))!;
-    const extra = placeNew(c, 'resistor');
+    const c = schematicOf(LED), sch = c.sch!;
+    const drawn = route(c, sch);
+    const mid = drawn.find((g) => g.pins.includes('R1.b') && g.pins.includes('D1.a'))!;
+    const extra = newPart(c, 'resistor', 0, 0);
     c.parts.push(extra);
-    c.sch.at[extra.id] = { x: c.sch.at.d.x, y: c.sch.at.d.y + 6, rot: 0 };
+    sch.at[extra.id] = { x: sch.at.D1.x, y: sch.at.D1.y + 6, rot: 0 };
     const branch = mid.branches[0].pin;
-    expect(connect(c.sch, branch, `${extra.id}.a`)).toBe(true);
-    expect(connect(c.sch, `${extra.id}.b`, 'bat.neg')).toBe(true);
+    expect(connect(sch, branch, `${extra.id}.a`)).toBe(true);
+    expect(connect(sch, `${extra.id}.b`, 'BT1.neg')).toBe(true);
     // Both resistor pins and the LED anode are one net; the other end went to the battery's −.
-    const nets = schNets(c, c.sch);
-    expect(nets.get(`${extra.id}.a`)).toBe(nets.get('r.b'));
-    expect(nets.get(`${extra.id}.a`)).toBe(nets.get('d.a'));
-    expect(nets.get(`${extra.id}.b`)).toBe(nets.get('bat.neg'));
+    const nets = schNets(c, sch);
+    expect(nets.get(`${extra.id}.a`)).toBe(nets.get('R1.b'));
+    expect(nets.get(`${extra.id}.a`)).toBe(nets.get('D1.a'));
+    expect(nets.get(`${extra.id}.b`)).toBe(nets.get('BT1.neg'));
     // A wire from a wire to a pin of the same net changes nothing.
-    expect(connect(c.sch, branch, 'r.b')).toBe(false);
+    expect(connect(sch, branch, 'R1.b')).toBe(false);
     // The net now has three pins: its drawing branches off with a junction dot.
-    const after = route(c, c.sch).find((g) => g.pins.includes(`${extra.id}.a`))!;
-    expect(after.pins).toEqual(expect.arrayContaining(['r.b', 'd.a', `${extra.id}.a`]));
+    const after = route(c, sch).find((g) => g.pins.includes(`${extra.id}.a`))!;
+    expect(after.pins).toEqual(expect.arrayContaining(['R1.b', 'D1.a', `${extra.id}.a`]));
     expect(after.dots.length).toBeGreaterThan(0);
-    // The breadboard follows: the new resistor is wired into the LED's node.
-    const b = build(c, c.sch);
-    expect(b.ok).toBe(true);
-    const board = { parts: b.parts, wires: b.wires, ...(b.boards && { boards: b.boards }) };
-    expect(groups(boardNets(board))).toEqual(groups(schNets(c, c.sch)));
-    expect(b.parts.filter((p) => collides(board, p))).toEqual([]);
-    expect(partsOverParts(board)).toEqual([]);
-    expect(wiresOverParts(board, false)).toEqual([]);
   });
 
   /** No two nets on one grid segment in the schematic of `c`. */
   function apart(c: Circuit) {
-      const s = layout(c);
+      const s = c.sch!;
       const seen = new Map<string, number>();
       route(c, s).forEach((g, gi) => {
         for (const b of g.branches)
@@ -206,29 +133,10 @@ describe('editing and drawing', () => {
           }
       });
   }
-  it('wires of different nets never share a grid segment; a T has a junction dot', () => {
-    for (const ex of EXAMPLES.filter((e) => !e.heavy)) apart(ex.circuit());
-    const c = EXAMPLES.find((e) => e.name.startsWith('Transistor switch'))!.circuit(); // transistor switch: the supply feeds the resistor and the button
-    expect(route(c, layout(c)).some((g) => g.dots.length > 0)).toBe(true);
-  });
-  it('wires of different nets never share a grid segment in the ten-board example', () => {
-    for (const ex of EXAMPLES.filter((e) => e.heavy)) apart(ex.circuit());
-  }, 30_000);
-
-  it('a long chain of every kind of board part fits on a fresh breadboard', () => {
-    const c: Circuit = { parts: [], wires: [] };
-    for (const type of ['battery', 'resistor', 'capacitor', 'electrolytic', 'led', 'button', 'switch', 'potentiometer', 'ldr', 'diode', 'zener', 'transistor', 'pnp', 'mosfet', 'probe'])
-      c.parts.push(placeNew(c, type));
-    const s = layout(c);
-    // Chain: the last pin of each part to the first pin of the next one.
-    s.wires = [];
-    const pins = c.parts.map((p) => Object.keys(symbolOf(p.type).pins).map((pin) => `${p.id}.${pin}`));
-    for (let i = 0; i + 1 < pins.length; i++) s.wires.push([pins[i][pins[i].length - 1], pins[i + 1][0]]);
-    s.wires.push([pins.at(-1)![0], pins[0][0]]);
-    c.sch = s;
-    const b = build(c, s, true);
-    expect(b.ok).toBe(true);
-    expect(holesOnce({ parts: b.parts, wires: b.wires })).toBe(true);
+  it.each(WITH)('%s: wires of different nets never share a grid segment', (name) => apart(schematicOf(name)));
+  it('a T has a junction dot', () => {
+    const c = schematicOf('Transistor switch (button)'); // the supply feeds the resistor and the button
+    expect(route(c, c.sch!).some((g) => g.dots.length > 0)).toBe(true);
   });
 });
 

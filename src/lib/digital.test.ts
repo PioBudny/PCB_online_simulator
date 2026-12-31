@@ -1,14 +1,13 @@
 // Logic chips (the Digital group): truth tables and counting, driven through a board fixture: a power supply in the
 // rails, each input pin wired to + or −, the outputs read as pin voltages.
 import { describe, expect, it } from 'vitest';
-import { Sim, simulate, viewOf, type Result } from './simulate';
-import { lead, part, wire } from './examples';
+import { viewOf, type Result } from './simulate';
 import { PART } from './parts';
 import { GATES } from './parts/logic';
 import { probeState } from './parts/misc';
-import { pinPositions, syncEnds, type Circuit, type PartInst } from './circuit';
-import { BEHIND } from './place';
+import { pinPositions, type Circuit, type PartInst } from './circuit';
 import { symbolOf } from './schematic/symbols';
+import { BEHIND, Sim, lead, part, simulate, syncEnds, wire } from './testboard';
 
 const RAIL_X = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29];
 /** The rail hole nearest to column x. */

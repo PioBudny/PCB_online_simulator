@@ -102,6 +102,7 @@ export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
   const layers = b.layers === 1 || b.layers === 4 ? b.layers : 2, on = layersOf({ layers });
   const layer = (l: unknown): Layer => (on.includes(l as Layer) ? (l as Layer) : LAYERS.includes(l as Layer) && l === 'F' ? on[0] : 'B');
   const width = (v: unknown, or: number, max = 8) => (typeof v === 'number' && v > 0.01 && v <= max ? snap(v) : or);
+  const real = (p?: Partial<Pt>) => Number.isFinite(p?.x) && Number.isFinite(p?.y);
   const seen = new Set<string>();
   const id = (v: unknown, prefix: string) => {
     let s = name(v);
@@ -120,9 +121,9 @@ export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
   const kept = new Set(nets.map((n) => n.id));
   return {
     w: size(b.w, base.w), h: size(b.h, base.h), layers,
-    tracks: listOf<Pcb['tracks'][0]>(b.tracks, 20000).map((t) => ({ id: id(t.id, 't'), layer: layer(t.layer), w: width(t.w, 0.1), a: pt(t.a), b: pt(t.b) })).filter((t) => t.a.x !== t.b.x || t.a.y !== t.b.y),
-    vias: listOf<Pcb['vias'][0]>(b.vias, 5000).map((v) => { const d = width(v.d, 0.315); return { id: id(v.id, 'v'), ...pt(v), d, h: Math.min(width(v.h, 0.1575), snap(d * 0.9)) }; }),
-    zones: listOf<Pcb['zones'][0]>(b.zones, 200).map((z) => ({ id: id(z.id, 'z'), layer: layer(z.layer), pts: listOf<Pt>(z.pts, 500).map(pt), net: String(z.net ?? '').slice(0, 20), ...(int(z.top) && { top: int(z.top) }) })).filter((z) => z.pts.length > 2 && (kept.has(z.net) || (z.net = '', true))),
+    tracks: listOf<Pcb['tracks'][0]>(b.tracks, 20000).filter((t) => LAYERS.includes(t.layer) && real(t.a) && real(t.b)).map((t) => ({ id: id(t.id, 't'), layer: layer(t.layer), w: width(t.w, 0.1), a: pt(t.a), b: pt(t.b) })).filter((t) => t.a.x !== t.b.x || t.a.y !== t.b.y),
+    vias: listOf<Pcb['vias'][0]>(b.vias, 5000).filter(real).map((v) => { const d = width(v.d, 0.315); return { id: id(v.id, 'v'), ...pt(v), d, h: Math.min(width(v.h, 0.1575), snap(d * 0.9)) }; }),
+    zones: listOf<Pcb['zones'][0]>(b.zones, 200).map((z) => ({ id: id(z.id, 'z'), layer: layer(z.layer), pts: listOf<Pt>(z.pts, 500).filter(real).map(pt), net: String(z.net ?? '').slice(0, 20), ...(int(z.top) && { top: int(z.top) }) })).filter((z) => z.pts.length > 2 && (kept.has(z.net) || (z.net = '', true))),
     nets, rules,
   };
 }

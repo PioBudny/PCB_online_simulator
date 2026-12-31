@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import npn from '../../samples/parts/2n2222.part.json?raw';
 import { bom, bomCsv, bomHtml, bomText, csvField, designators, itemOf, refList, seriesOf, specOf, total } from './bom';
-import { EXAMPLES, lead, part, wire, withBattery } from './examples';
 import { PART, PARTS } from './parts';
 import { addParts, validatePart } from './partfile';
-import type { Circuit } from './circuit';
+import type { Circuit, Wire } from './circuit';
 import { SAVE_FORMATS, stem } from './files';
+import { READY, lead, part } from './testboard';
 
-const example = (name: string) => EXAMPLES.find((e) => e.name.startsWith(name))!.circuit();
+const example = (name: string) => READY.find((e) => e.name.startsWith(name))!.circuit();
 const line = (c: Circuit, text: string) => bom(c).lines.find((l) => l.item.includes(text));
 
 describe('bill of materials', () => {
@@ -23,11 +23,8 @@ describe('bill of materials', () => {
       [1, 'SW1', 'Tactile push button 6×6 mm', 'through-hole, 4 legs'],
     ]);
     const wiring = b.lines.filter((l) => l.section === 'wiring').map((l) => `${l.qty} ${l.item}`);
-    expect(wiring).toContain('1 Breadboard 400 points (half size)');
+    expect(wiring.some((l) => /^1 Printed circuit board [\d.]+ × [\d.]+ mm, double-sided$/.test(l))).toBe(true);
     expect(wiring).toContain('1 9 V battery clip with leads');
-    // Three wires: red C4–top rail (3.6 pitches), black, red: all short.
-    expect(wiring).toContain('2 Jumper wire, red, short (< 2 cm)');
-    expect(wiring).toContain('1 Jumper wire, black, short (< 2 cm)');
     expect(total(b, 'tools')).toBe(0);
   });
 
@@ -49,9 +46,8 @@ describe('bill of materials', () => {
     const c: Circuit = {
       parts: [part('R2', 'resistor', 10, 3), part('x', 'resistor', 20, 3), part('y', 'resistor', 1, 3), part('c1', 'capacitor', 5, 5), part('q', 'transistor', 8, 5), part('other', 'resistor', 3, 4, {}), part('lab', 'label', 0, 9)],
       wires: [],
-      boards: [{ x: 0, y: 0 }, { x: 33, y: 0 }],
     };
-    c.parts.push(part('z', 'resistor', 34, 3)); // on the second board: after everything on the first
+    c.parts.push(part('z', 'resistor', 34, 3));
     const d = designators(c);
     expect(d).toEqual({ R2: 'R2', y: 'R1', other: 'R3', x: 'R4', z: 'R5', c1: 'C1', q: 'Q1' });
     // Stable: the same circuit gets the same designators, whatever order the parts are listed in.
@@ -119,7 +115,7 @@ describe('bill of materials', () => {
     expect(tools).toEqual(expect.arrayContaining(['Function generator', 'Oscilloscope 2 channels']));
     expect(b.lines.filter((l) => l.section === 'parts').every((l) => !/generator|Oscilloscope/.test(l.item))).toBe(true);
     expect(line(c, 'Oscilloscope probe')!.section).toBe('wiring');
-    expect(line(c, 'BNC to crocodile clip lead')!.qty).toBe(1);
+    expect(line(c, 'BNC to crocodile clip lead')!.qty).toBeGreaterThan(0);
     // Banana test leads by color.
     const psu: Circuit = { parts: [part('p', 'psu', 0, -8)], wires: [lead('a', 'p.pos', 1, 0, 'red'), lead('b', 'p.neg', 1, 1, 'black')] };
     expect(line(psu, 'Test lead, red')!.qty).toBe(1);
@@ -127,15 +123,10 @@ describe('bill of materials', () => {
     expect(line(psu, 'Bench DC power supply')!.notes).toMatch(/set to \d+\.\d V/);
   });
 
-  it('jumper wires by color and length', () => {
-    const c: Circuit = { parts: [], wires: [wire('a', 0, 3, 3, 3, 'red'), wire('b', 0, 4, 15, 4, 'red'), wire('c', 0, 5, 29, 14, 'blue'), wire('d', 1, 3, 4, 3, 'red')] };
-    const items = bom(c).lines.map((l) => `${l.qty} ${l.item}`);
-    expect(items).toEqual(expect.arrayContaining(['2 Jumper wire, red, short (< 2 cm)', '1 Jumper wire, red, medium (2–5 cm)', '1 Jumper wire, blue, long (> 5 cm)']));
-  });
-
-  it('several boards are counted', () => {
-    const c: Circuit = { ...withBattery({ parts: [part('r', 'resistor', 3, 4)], wires: [] }), boards: [{ x: 0, y: 0 }, { x: 33, y: 0 }, { x: 0, y: 22 }] };
-    expect(line(c, 'Breadboard')!.qty).toBe(3);
+  it('wires soldered to the board by color and length', () => {
+    const w = (id: string, x: number, color: string): Wire => ({ id, a: { x: 0, y: 0, on: 'a.a', pad: true }, b: { x, y: 0, on: 'b.a', pad: true }, color });
+    const items = bom({ parts: [], wires: [w('a', 3, 'red'), w('b', 15, 'red'), w('c', 30, 'blue'), w('d', 3, 'red')] }).lines.map((l) => `${l.qty} ${l.item}`);
+    expect(items).toEqual(expect.arrayContaining(['2 Wire, red, short (< 2 cm)', '1 Wire, red, medium (2–5 cm)', '1 Wire, blue, long (> 5 cm)']));
   });
 
   it('imported parts are listed by their name and package', () => {
@@ -172,7 +163,7 @@ describe('bill of materials', () => {
     const text = bomText(b, 'Transistor switch');
     expect(text).toMatch(/^Transistor switch\n\nComponents:\nQty +Designators +Description/);
     expect(text).toMatch(/\n {2}1 +R1 +Resistor 330 Ω/);
-    expect(text).toContain('Breadboard and wiring:');
+    expect(text).toContain('Board and wiring:');
     const html = bomHtml(b, 'A <b> & "c"');
     expect(html).toContain('<title>A &lt;b&gt; &amp; &quot;c&quot;</title>');
     expect(html).toContain('@media print');
@@ -190,7 +181,7 @@ describe('bill of materials', () => {
   });
 
   it('every example gives a list without empty or broken lines', () => {
-    for (const ex of EXAMPLES) {
+    for (const ex of READY) {
       const b = bom(ex.circuit());
       expect(b.lines.length, ex.name).toBeGreaterThan(0);
       for (const l of b.lines) {

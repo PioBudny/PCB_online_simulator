@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { DOT_GAP, History, MAX_FLOW_DOTS, dotGaps } from './editor';
 
 describe('current dot spacing', () => {
-  it('about DOT_GAP apart, twice that along board strips, a whole number of gaps in each path', () => {
-    const [wire, strip] = dotGaps([{ length: 10 }, { length: 10, strip: true }]);
+  it('about DOT_GAP apart, a whole number of gaps in each path', () => {
+    const [wire, short] = dotGaps([{ length: 10 }, { length: 0.5 }]);
     expect(wire).toBeCloseTo(10 / Math.round(10 / DOT_GAP));
-    expect(strip).toBeCloseTo(10 / Math.round(10 / (2 * DOT_GAP)));
+    expect(short).toBeCloseTo(0.5);
   });
   it('a big circuit gets wider spacing, so there are at most about MAX_FLOW_DOTS dots', () => {
     const paths = Array.from({ length: 50 }, () => ({ length: 60 }));

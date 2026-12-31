@@ -2,14 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { search } from './catalog';
 import { setLang } from './i18n';
 import { PART, PARTS, VARIANTS } from './parts';
-import { KIND_PINS, simulate } from './simulate';
+import { KIND_PINS } from './simulate';
 import { modelOf, spiceElements } from './parts/models';
-import { fixtures, part } from './examples';
-import { decode, encode } from './share';
 import { specOf } from './bom';
-import { spice } from './spice';
 import { run } from './engine/netlist';
 import type { Circuit } from './circuit';
+import { fixtures, part, sent, simulate, spice } from './testboard';
 
 describe('components search', () => {
   const first = (q: string) => search(q)[0];
@@ -62,7 +60,7 @@ describe('part models', () => {
   it('circuits saved before models existed open as the same parts (first model, same elements)', () => {
     const old: Circuit = { parts: [part('d', 'diode', 2, 5), part('q', 'transistor', 2, 8), part('m', 'mosfet', 8, 8), part('s', 'schottky', 12, 5)], wires: [] };
     for (const p of old.parts) delete p.p.model;
-    const c = decode(encode(old));
+    const c = sent(old);
     expect(c.parts.map((p) => p.p.model)).toEqual(['1N4148', 'BC546', 'BS170', undefined]);
     expect(PART.diode.sim(c.parts[0].p)).toEqual([{ kind: 'diode', pins: ['a', 'k'], params: { vf: 0.7 } }]);
     expect(PART.transistor.label(c.parts[1].p)).toBe('BC546');
@@ -71,7 +69,7 @@ describe('part models', () => {
 
   it('a link keeps the chosen model; an unknown model falls back to the default', () => {
     const c: Circuit = { parts: [part('d', 'diode', 2, 5, { model: '1N4007' }), part('e', 'diode', 2, 8, { model: 'BAD' })], wires: [] };
-    const back = decode(encode(c));
+    const back = sent(c);
     expect(back.parts.map((p) => p.p.model)).toEqual(['1N4007', '1N4148']);
     expect(modelOf(PART.diode, back.parts[0].p)?.pkg).toBe('DO-41');
   });
@@ -84,7 +82,7 @@ describe('part models', () => {
 
   it('the op-amp amplifier gives its gain of 5.7 with each macromodel', () => {
     for (const model of ['generic', 'LM321', 'TL071', 'NE5534']) {
-      const c = structuredClone(fixtures.amplifier);
+      const c = structuredClone(fixtures.amplifier());
       c.parts.find((p) => p.id === 'u')!.p.model = model;
       const r = simulate(c, 0.012);
       expect(r.pinV['u.6'] / r.pinV['u.3'], model).toBeCloseTo(5.7, 1);
@@ -122,7 +120,7 @@ describe('part models', () => {
     expect(specOf({ type: 'diode', p: { model: '1N4007' } })).toMatchObject({ kind: 'Rectifier diode', value: '1N4007', pkg: 'DO-41' });
     expect(specOf({ type: 'transistor', p: {} }).item).toBe('BC546B NPN transistor');
     expect(specOf({ type: 'diode', p: { model: 'generic', vf: 0.5, pkg: 'DO-41' } })).toMatchObject({ value: 'any (diode 0.5 V)', pkg: 'DO-41' });
-    const c = structuredClone(fixtures.amplifier);
+    const c = structuredClone(fixtures.amplifier());
     c.parts.find((p) => p.id === 'u')!.p.model = 'TL071';
     const net = spice(c);
     // The op-amp goes out as the OPCORE subcircuit with its values (13 V/µs), and the subcircuit comes along.

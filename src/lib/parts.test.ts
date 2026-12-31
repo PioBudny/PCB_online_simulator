@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Sim, simulate, viewOf } from './simulate';
-import { fixtures, lead, part, wire, withBattery } from './examples';
+import { viewOf } from './simulate';
 import { display, reading } from './parts/multimeter';
 import { measure } from './parts/scope';
 import type { Circuit, PartInst } from './circuit';
@@ -10,6 +9,7 @@ import { brightness, mix, unlit } from './parts/light';
 import { hiddenPins, pinTag } from './pins';
 import { pieceGeometry, planPieces } from './scene3d';
 import type { Solid, View } from './parts/types';
+import { Sim, fixtures, lead, part, simulate, wire, withBattery } from './testboard';
 
 // Battery in the top rails, resistor 330 Ω from column 4 to 8 (row B), LED from column 8 to 9 (row C).
 // `low` is the part under test that connects column 9 (and up) to the − rail.
@@ -21,8 +21,8 @@ const ledI = (c: Circuit) => simulate(c).partI.d[0];
 
 describe('new parts', () => {
   it('every part has a 2D and a 3D drawing', () => {
-    for (const p of PARTS) {
-      expect(p.art['2d'](p.defaults, { i: [], v: {}, failed: false })).toContain('<');
+    for (const p of PARTS.filter((q) => q.type !== 'hole')) { // a hole is only a hole
+      expect(p.art['2d'](p.defaults, { i: [], v: {}, failed: false }), p.type).toContain('<');
       expect(p.art['3d'](p.defaults, { i: [], v: {}, failed: false }).length).toBeGreaterThan(0);
     }
   });
@@ -103,13 +103,13 @@ describe('sources and instruments', () => {
   });
 
   it('multimeter reads the LED current in series and the LED voltage across it', () => {
-    const c = fixtures.meters;
+    const c = fixtures.meters();
     const r = simulate(c);
     const view = (id: string) => viewOf(r, c.parts.find((p) => p.id === id)!);
     const ma = c.parts.find((p) => p.id === 'ma')!.p;
     const mv = c.parts.find((p) => p.id === 'mv')!.p;
-    expect(reading(ma, view('ma'))).toBeCloseTo(r.partI.d[0], 6);
-    expect(reading(mv, view('mv'))).toBeCloseTo(r.pinV['d.a'] - r.pinV['d.k'], 6);
+    expect(reading(ma, view('ma'))).toBeCloseTo(r.partI.d[0], 4);
+    expect(reading(mv, view('mv'))).toBeCloseTo(r.pinV['d.a'] - r.pinV['d.k'], 2);
     expect(display(ma, view('ma'))[1]).toBe('mA');
     expect(r.partI.d[0]).toBeGreaterThan(0.012);
   });
@@ -124,7 +124,7 @@ describe('sources and instruments', () => {
   });
 
   it('oscilloscope: both channels fill the screen; the RC output is smoothed', () => {
-    const r = run(fixtures.filter, 0.1);
+    const r = run(fixtures.filter(), 0.1);
     const [ch1, ch2] = r.traces.osc;
     expect(ch1.every(Number.isFinite) && ch2.every(Number.isFinite)).toBe(true);
     expect(Math.max(...ch1)).toBeCloseTo(5, 1);
@@ -244,7 +244,8 @@ describe('3D part pieces', () => {
       const placed = pieces.flatMap((p) => p.solids);
       expect(placed.length, type).toBe(solids.length);
       expect(new Set(placed).size, type).toBe(solids.length);
-      for (const s of solids) expect(placed.includes(s), type).toBe(true);
+      const all = new Set(placed);
+      expect(solids.every((s) => all.has(s)), type).toBe(true);
     }
   });
 

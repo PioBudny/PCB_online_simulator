@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { WIRE_BOW, wireBows, wireMid, wirePath, type Wire } from './circuit';
 
-const wire = (id: string, ax: number, ay: number, bx: number, by: number): Wire => ({ id, a: { x: ax, y: ay }, b: { x: bx, y: by }, color: 'red' });
+const wire = (id: string, ax: number, ay: number, bx: number, by: number): Wire => ({ id, a: { x: ax, y: ay, on: 'a.a', pad: true }, b: { x: bx, y: by, on: 'b.a', pad: true }, color: 'red' });
 
 describe('wireBows', () => {
   it('leaves wires that do not share a stretch of line straight', () => {
@@ -27,7 +27,7 @@ describe('wireBows', () => {
 
   it('ignores wires to instrument terminals', () => {
     const w = wire('t', 0, 0, 10, 0);
-    w.a.on = 'psu.+';
+    w.a = { x: 0, y: 0, on: 'psu.pos' };
     expect(wireBows([w, wire('h', 0, 0, 10, 0)]).size).toBe(0);
   });
 });

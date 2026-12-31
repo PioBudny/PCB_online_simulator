@@ -1,10 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { Sim, simulate, viewOf, type Result } from './simulate';
-import { fixtures, part, wire, withBattery } from './examples';
-import { diagnose } from './messages';
+import { viewOf, type Result } from './simulate';
 import { rgbMix } from './parts/light';
 import { ntcOhms } from './parts/passive';
 import type { Circuit, PartInst } from './circuit';
+import { Sim, diagnose, fixtures, part, simulate, wire, withBattery } from './testboard';
 
 const run = (c: Circuit, t: number) => {
   const sim = new Sim();
@@ -24,13 +23,13 @@ const pinSum = (r: Result, id: string) => Object.entries(r.pinI).filter(([k]) =>
 
 describe('examples', () => {
   it('the RGB and relay examples have no warnings', () => {
-    for (const c of [fixtures.rgb, fixtures.relay]) expect(diagnose(c, simulate(c)).filter((m) => m.level !== 'info')).toEqual([]);
+    for (const c of [fixtures.rgb(), fixtures.relay()]) expect(diagnose(c, simulate(c)).filter((m) => m.level !== 'info')).toEqual([]);
   });
 });
 
 describe('RGB LED', () => {
   it('mixing: each potentiometer sets its color, the lens shows the mix', () => {
-    const c = fixtures.rgb;
+    const c = fixtures.rgb();
     const r = simulate(c);
     const [ir, ig, ib] = r.partI.d;
     expect(ir).toBeGreaterThan(0.015); // red knob near its end: about 20 mA
@@ -96,7 +95,7 @@ describe('buzzer', () => {
 
 describe('relay', () => {
   it('the button pulls the relay in: NC opens, NO closes and the motor spins up', () => {
-    const c = (pressed: number) => ({ ...fixtures.relay, parts: fixtures.relay.parts.map((p) => (p.id === 's' ? { ...p, p: { pressed } } : p)) });
+    const c = (pressed: number) => ({ ...fixtures.relay(), parts: fixtures.relay().parts.map((p) => (p.id === 's' ? { ...p, p: { pressed } } : p)) });
     const off = run(c(0), 0.05);
     expect(off.state.k.on).toBe(0);
     expect(off.state.m.omega).toBeCloseTo(0, 6);
@@ -110,7 +109,7 @@ describe('relay', () => {
   });
 
   it('warns when no diode is across the coil', () => {
-    const c = fixtures.relay;
+    const c = fixtures.relay();
     const flyback = (x: Circuit) => diagnose(x, simulate(x)).filter((m) => m.part === 'k' && /diode across the coil/.test(m.text));
     expect(flyback(c)).toHaveLength(0);
     expect(flyback({ ...c, parts: c.parts.filter((p) => p.id !== 'd') })).toHaveLength(1);

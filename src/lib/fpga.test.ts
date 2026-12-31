@@ -1,16 +1,22 @@
 // The FPGA board: its example designs in both languages, the pins of a design, and the board in a circuit.
 import { describe, expect, it } from 'vitest';
-import { KIND_PINS, Sim } from './simulate';
+import { KIND_PINS } from './simulate';
 import { ready } from './mcu';
 import type { Circuit } from './circuit';
 import { PART } from './parts';
-import { part, wire } from './examples-mcu';
-import { FPGA_EXAMPLES, board, fpgaButton, fpgaCounter, fpgaLed, fpgaSeg7, fpgaTraffic } from './examples-fpga';
 import { compile, guessLang } from './hdl';
 import { HDL_EXAMPLES } from './hdl/examples';
 import { TINYFPGA_BX, readPcf } from './hdl/pins';
 import { FpgaBoard } from './fpga';
+import { bench } from './testbench';
+import { READY, Sim, wire } from './testboard';
 
+/** A ready circuit of the board, with the design in the language `lang`. */
+function made(id: string, lang: 'vhdl' | 'sv') {
+  const e = READY.filter((x) => x.name.startsWith('TinyFPGA')).map((x) => x.circuit()).find((c) => c.parts[0].p.program === id)!, design = HDL_EXAMPLES.find((x) => x.id === id)!;
+  Object.assign(e.parts[0].p, { src: design[lang], lang });
+  return e;
+}
 async function boot(c: Circuit) {
   await ready('tinyfpga_bx');
   const sim = new Sim();
@@ -55,24 +61,24 @@ describe('designs and pins', () => {
 
 describe('the board in a circuit', () => {
   it('every circuit of the menu loads, half of them in each language', () => {
-    for (const ex of FPGA_EXAMPLES) expect(PART[ex.circuit().parts[0].type].program).toBe('hdl');
+    for (const ex of READY.filter((x) => x.name.startsWith('TinyFPGA'))) expect(PART[ex.circuit().parts[0].type].program).toBe('hdl');
   });
   it.each(['vhdl', 'sv'] as const)('blink, counter and traffic lights (%s)', async (lang) => {
-    const c = fpgaLed('blink', lang);
+    const c = made('blink', lang);
     expect((await lit(c, ['d1'], [0.25, 0.75, 1.25])).flat()).toEqual([true, false, true]);
-    const seen = await lit(fpgaCounter(lang), ['d3', 'd2', 'd1', 'd0'], [0.1, 0.4, 0.65, 0.9, 1.2, 1.45]);
+    const seen = await lit(made('counter', lang), ['d3', 'd2', 'd1', 'd0'], [0.1, 0.4, 0.65, 0.9, 1.2, 1.45]);
     expect(seen.map((r) => r.map(Number).join(''))).toEqual(['0000', '0001', '0010', '0011', '0100', '0101']);
-    expect((await lit(fpgaTraffic(lang), ['dr', 'dy', 'dg'], [1, 2.5, 4, 5.5, 7])).map((r) => r.map(Number).join(''))).toEqual(['100', '110', '001', '010', '100']);
+    expect((await lit(made('traffic', lang), ['dr', 'dy', 'dg'], [1, 2.5, 4, 5.5, 7])).map((r) => r.map(Number).join(''))).toEqual(['100', '110', '001', '010', '100']);
   }, 60_000);
   it('the on-board LED', async () => {
-    const sim = await boot(fpgaLed('blink', 'sv'));
+    const sim = await boot(made('blink', 'sv'));
     sim.advance(0.3, 1000);
     expect(sim.read().state.fpga.led).toBeCloseTo(0, 3);
     sim.advance(0.5, 1000);
     expect(sim.read().state.fpga.led).toBeCloseTo(1, 3);
   });
   it.each(['vhdl', 'sv'] as const)('button: each press switches the LED over (%s)', async (lang) => {
-    const c = fpgaButton(lang), sim = await boot(c);
+    const c = made('button', lang), sim = await boot(c);
     const s = c.parts.find((p) => p.id === 's')!, seen: boolean[] = [];
     for (const pressed of [0, 1, 0, 1, 0]) {
       s.p.pressed = pressed;
@@ -83,11 +89,11 @@ describe('the board in a circuit', () => {
     expect(seen).toEqual([false, true, true, false, false]);
   });
   it.each(['vhdl', 'sv'] as const)('7-segment counter (%s)', async (lang) => {
-    const seen = await lit(fpgaSeg7(lang), ['ra', 'rb', 'rc', 'rd', 're', 'rf', 'rg'], [0.25, 0.75, 1.25]);
+    const seen = await lit(made('seg7', lang), ['ra', 'rb', 'rc', 'rd', 're', 'rf', 'rg'], [0.25, 0.75, 1.25]);
     expect(seen.map((r) => r.map(Number).join(''))).toEqual(['1111110', '0110000', '1101101']);
   });
   it.each(['vhdl', 'sv'] as const)('PWM faster than the simulation steps: the LED has the right brightness on average (%s)', async (lang) => {
-    const sim = await boot(fpgaLed('pwm', lang));
+    const sim = await boot(made('pwm', lang));
     const mean = (from: number, to: number) => {
       sim.advance(from - sim.t, 10_000);
       let sum = 0, n = 0;
@@ -107,12 +113,8 @@ describe('the board in a circuit', () => {
       logic [18:0] wait_for = 0;
       always_ff @(posedge clk) if (wait_for < 160000) wait_for <= wait_for + 1; else if (n < 1003 * 16) n <= n + 1;
       assign pin_13 = n[3];`);
-    const b = board('blink', 'sv');
-    b.parts[0].p = { ...b.parts[0].p, src, pcf: '' };
-    const c = { parts: [...b.parts, part('ic', 'cd4017', 20, 10)], wires: b.wires };
-    const ic = (id: string) => { const p = PART.cd4017.pins.find((q) => q.id === String(KIND_PINS.cd4017.indexOf(id) + 1))!; return [20 + p.x, 10 + p.y] as const; };
-    const to = (id: string, pin: string, x: number, y: number) => { const [px, py] = ic(pin); return wire(id, px, py < 9 ? py - 1 : py + 1, x, y); };
-    c.wires.push(to('a', 'clk', 15, 14), to('b', 'clkinh', 2, 13), to('c', 'reset', 2, 14), to('d', 'gnd', 3, 5), to('e', 'vcc', 4, 3));
+    const ic = (id: string) => `ic.${KIND_PINS.cd4017.indexOf(id) + 1}`;
+    const c = bench({ fpga: ['tinyfpga', { src, lang: 'sv', pcf: '' }], ic: ['cd4017'] }, [`fpga.pin_13 ${ic('clk')}`, `fpga.gnd ${ic('clkinh')} ${ic('reset')} ${ic('gnd')}`, `fpga.3v3 ${ic('vcc')}`]);
     const sim = await boot(c);
     sim.advance(0.03, 100);
     const r = sim.read();

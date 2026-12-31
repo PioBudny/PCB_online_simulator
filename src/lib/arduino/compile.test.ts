@@ -1,11 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { compile, toCpp, type Factory, type Toolchain } from './compile';
 import { packFiles } from '../../../tools/arduino/compiler-files.mjs';
-import { Sim } from '../simulate';
 import { ready } from '../mcu';
-import { part } from '../examples';
 import { codeOf, starter } from '../blocks';
 import { ARDUINO_EXAMPLES } from '../parts/mcu';
+import { Sim, part } from '../testboard';
 
 // The real compiler, read from node_modules (the page loads the same files from avr/).
 const fs = (globalThis as unknown as { process: { getBuiltinModule(m: string): { readFileSync(p: string): Uint8Array } } }).process.getBuiltinModule('fs');

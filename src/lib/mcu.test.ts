@@ -1,15 +1,10 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { Sim } from './simulate';
 import { PART } from './parts';
 import { ARDUINO_EXAMPLES, PICO_EXAMPLES } from './parts/mcu';
-import { diagnose } from './messages';
 import { ReplReader, NUCLEO_FIRMWARE, PICO2_CHIP, PICO2_FIRMWARE, PICO_FIRMWARE, ready } from './mcu';
-import { part } from './examples';
 import { pinPositions, type Circuit } from './circuit';
-import { holeAt } from './board';
-import { clean } from './share';
-import { BEHIND } from './place';
 import { symbolOf } from './schematic/symbols';
+import { BEHIND, Sim, diagnose, part, sent } from './testboard';
 
 // Node's file system, without Node's type definitions (the project has none).
 const fs = (globalThis as unknown as { process: { getBuiltinModule(m: string): { readFileSync(p: string): Uint8Array } } }).process.getBuiltinModule('fs');
@@ -40,14 +35,6 @@ describe('microcontroller boards', () => {
     await ready('raspberry_pi_pico', fromDisk);
     await ready('raspberry_pi_pico2', fromDisk);
     await ready('nucleo_g0b1re', fromDisk);
-  });
-
-  it('the plug-in boards sit across the center channel with every pin in a hole', () => {
-    for (const [type, at] of [['nano', part('n', 'nano', 2, 12)], ['pico', part('p', 'pico', 2, 12)], ['pico2', part('p', 'pico2', 2, 12)]] as const) {
-      for (const p of pinPositions(at)) expect(holeAt(p.x, p.y), `${type}.${p.id}`).toBeDefined();
-      const strips = pinPositions(at).map((p) => holeAt(p.x, p.y)!.strip);
-      expect(new Set(strips).size).toBe(strips.length);
-    }
   });
 
   it('Arduino Nano runs Blink: D13 goes high and low, and the serial monitor shows its greeting', async () => {
@@ -191,7 +178,7 @@ print(1/0)
   });
 
   it('programs survive a link round trip', () => {
-    const c = clean(JSON.parse(JSON.stringify({ parts: [part('n', 'nano', 2, 12, { hex: ':00000001FF\n', src: 'x', program: 'mine' })], wires: [] })));
+    const c = sent({ parts: [part('n', 'nano', 2, 12, { hex: ':00000001FF\n', src: 'x', program: 'mine' })], wires: [] });
     expect(c.parts[0].p).toMatchObject({ hex: ':00000001FF\n', src: 'x', program: 'mine' });
   });
 

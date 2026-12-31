@@ -1,9 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { e12Above, ledResistor, wiringHints } from './hints';
-import { diagnose, type Msg } from './messages';
-import { Sim, simulate } from './simulate';
-import { EXAMPLES, fixtures, lead, part, wire } from './examples';
-import { syncEnds, type Circuit } from './circuit';
+import { type Msg } from './messages';
+import { type Circuit } from './circuit';
+import { READY, Sim, diagnose, fixtures, lead, part, simulate, syncEnds, wire } from './testboard';
 
 const all = (c: Circuit) => (syncEnds(c), diagnose(c, simulate(c)));
 const about = (c: Circuit, id: string, re: RegExp): Msg => {
@@ -49,15 +48,15 @@ describe('why nothing works', () => {
     c.parts.push(part('m', 'buzzer', 15, 7));
     expect(all(c).filter((m) => /no power supply/.test(m.text)).length).toBe(1);
   });
-  it('a missing wire: names the leg and the hole where the path stops', () => {
+  it('a missing wire: names the leg where the path stops', () => {
     const m = about(without(fixtures.led(), 'w2'), 'd', /not closed at its leg "cathode/);
-    expect(m.text).toMatch(/stops at hole/);
+    expect(m.text).toMatch(/The path stops at/);
     about(without(fixtures.led(), 'w1'), 'd', /not closed at its leg "anode/);
   });
-  it('a wire one column off: names the hole it is in', () => {
+  it('a wire one column off: names the leg that has nothing', () => {
     const c = without(fixtures.led(), 'w1');
     c.wires.push(wire('w1', 2, 0, 4, 3));
-    expect(about(c, 'd', /not closed/).fix).toMatch(/C4/); // the resistor's hole, one to the left
+    expect(about(c, 'd', /not closed/).fix).toMatch(/from r, "leg 1"/);
   });
   it('a voltmeter in the way of the current, but not one that only measures', () => {
     const c = without(fixtures.led(), 'w2'); // the cathode goes to − through the meter
@@ -73,7 +72,7 @@ describe('why nothing works', () => {
     about({ parts: [...s.parts, ...c.parts], wires: [...s.wires, ...c.wires] }, 'u', /output is off/);
   });
   it('a chip without its supply wire', () => {
-    const c = structuredClone(fixtures.blinker);
+    const c = structuredClone(fixtures.blinker());
     const chip = c.parts.find((p) => p.type === 'ne555')!;
     expect(wiringHints(c).supply.has(chip.id)).toBe(true);
     for (const w of [...c.wires]) {
@@ -117,14 +116,14 @@ describe('dangerous wiring', () => {
 
 it('every message says what to change', () => {
   const c = fixtures.led(10);
-  c.wires.push(wire('w3', 3, 5, 3, 0), wire('w4', 5, 0, 5, 1));
+  c.parts.push(part('z', 'buzzer', 20, 5));
   const list = all(c);
   expect(list.length).toBeGreaterThan(1);
   for (const m of list) expect(m.fix, m.text).toBeTruthy();
 });
 
 it('ready-made circuits stay free of messages while they run', () => {
-  for (const ex of EXAMPLES) {
+  for (const ex of READY) {
     const c = ex.circuit();
     const wiring = wiringHints(c);
     const sim = new Sim();

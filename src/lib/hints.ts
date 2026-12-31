@@ -124,7 +124,7 @@ export function wiringHints(c: Circuit): WiringHints {
     const from = meters.length ? poles(live, part) : [];
     const meter = meters.find((m) => [['red', 'com'], ['com', 'red']].some(([p, q]) => side.has(net(m.id, p)) && poles(net(m.id, q), part).some((n) => !from.includes(n))));
     if (meter) return { text: tr` The path stops at ${name(meter)}, which lets no current through when it measures voltage.`, fix: tr('Connect the meter across the part and close the circuit with a wire, or set the meter to current (A).') };
-    const ends = [...side].map((n) => pinsOn.get(n) ?? []).filter((l) => l.length === 1 && !l[0].startsWith(`${part}.`)).map((l) => l[0].split('.'));
+    const ends = [...side].map((n) => pinsOn.get(n) ?? []).filter((l) => l.length === 1).map((l) => l[0].split('.'));
     const end = ends.length === 1 && c.parts.find((p) => p.id === ends[0][0]);
     if (!end) return { text: '', fix: c.pcb ? tr('Follow the tracks from that leg and add the missing connection.') : tr('Follow the wires from that leg and add the missing connection.') };
     const where = `${end.id}, ${pinName(end, ends[0][1])}`;

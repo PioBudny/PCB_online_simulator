@@ -15,20 +15,63 @@ export type FileFormat = {
 };
 
 const CIRCUIT = `{
-  "format": "breadboard-circuit",
+  "format": "pcb-project",
   "version": 1,
-  "circuit": {
-    "parts": [
-      { "id": "bat", "type": "battery", "x": -1, "y": -6, "rot": 0, "p": {} },
-      { "id": "r", "type": "resistor", "x": 3, "y": 5, "rot": 0, "p": { "resistance": 330 } },
-      { "id": "d", "type": "led", "x": 7, "y": 7, "rot": 0, "p": { "color": "green" } }
-    ],
-    "wires": [
-      { "id": "w1", "a": { "x": 0, "y": 0, "on": "bat.pos" }, "b": { "x": 1, "y": 0 }, "color": "red" },
-      { "id": "w2", "a": { "x": 0, "y": 0, "on": "bat.neg" }, "b": { "x": 1, "y": 1 }, "color": "black" },
-      { "id": "w3", "a": { "x": 2, "y": 0 }, "b": { "x": 3, "y": 3 }, "color": "red" },
-      { "id": "w4", "a": { "x": 8, "y": 3 }, "b": { "x": 8, "y": 1 }, "color": "black" }
-    ]
+  "doc": {
+    "pcb": {
+      "parts": [
+        {"id": "BT1", "type": "battery", "x": -5, "y": -3, "rot": 0, "p": {}},
+        {"id": "R1", "type": "resistor", "x": 8, "y": 3, "rot": 1, "p": {}},
+        {"id": "D1", "type": "led", "x": 6, "y": 7, "rot": 2, "p": {}},
+        {"id": "J1", "type": "screw2", "x": 5, "y": 3, "rot": 2, "p": {}}
+      ],
+      "wires": [
+        {"id": "w1", "a": {"x": -1.8, "y": -4.2, "on": "BT1.pos"}, "b": {"x": 5, "y": 3, "on": "J1.1", "pad": true}, "color": "red"},
+        {"id": "w2", "a": {"x": -3.8, "y": -4.2, "on": "BT1.neg"}, "b": {"x": 3, "y": 3, "on": "J1.2", "pad": true}, "color": "black"}
+      ],
+      "pcb": {
+        "w": 10,
+        "h": 10,
+        "layers": 1,
+        "tracks": [
+          {"id": "t1", "layer": "B", "w": 0.0984, "a": {"x": 6, "y": 7}, "b": {"x": 8, "y": 7}},
+          {"id": "t2", "layer": "B", "w": 0.1969, "a": {"x": 8, "y": 3}, "b": {"x": 5, "y": 3}},
+          {"id": "t3", "layer": "B", "w": 0.1969, "a": {"x": 5, "y": 7}, "b": {"x": 3, "y": 5}},
+          {"id": "t4", "layer": "B", "w": 0.1969, "a": {"x": 3, "y": 5}, "b": {"x": 3, "y": 3}}
+        ],
+        "vias": [],
+        "zones": [
+          {"id": "z1", "layer": "B", "net": "n1", "pts": [{"x": 0, "y": 0}, {"x": 10, "y": 0}, {"x": 10, "y": 10}, {"x": 0, "y": 10}]}
+        ],
+        "nets": [
+          {"id": "n1", "name": "GND", "pins": ["D1.k", "J1.2"], "cls": "power"},
+          {"id": "n2", "name": "VCC", "pins": ["R1.a", "J1.1"], "cls": "power"},
+          {"id": "n3", "name": "N1", "pins": ["D1.a", "R1.b"]}
+        ],
+        "rules": {"track": 0.25, "power": 0.5, "min": 0.2, "clear": 0.2, "via": 0.8, "drill": 0.4, "ring": 0.15, "edge": 0.5, "holes": 0.25}
+      }
+    },
+    "sch": {
+      "parts": [
+        {"id": "BT1", "type": "battery", "x": 0, "y": 0, "rot": 0, "p": {}},
+        {"id": "R1", "type": "resistor", "x": 0, "y": 0, "rot": 0, "p": {}},
+        {"id": "D1", "type": "led", "x": 0, "y": 0, "rot": 0, "p": {}}
+      ],
+      "wires": [],
+      "sch": {
+        "at": {"BT1": {"x": 1, "y": 2, "rot": 1}, "R1": {"x": 8, "y": 2, "rot": 0}, "D1": {"x": 17, "y": 2, "rot": 1}},
+        "power": [
+          {"id": "$1", "kind": "gnd", "name": "GND", "x": 1, "y": 7, "rot": 0},
+          {"id": "$2", "kind": "gnd", "name": "GND", "x": 17, "y": 7, "rot": 0}
+        ],
+        "wires": [
+          ["BT1.neg", "$1.p"],
+          ["D1.k", "$2.p"],
+          ["BT1.pos", "R1.a"],
+          ["D1.a", "R1.b"]
+        ]
+      }
+    }
   }
 }
 `;
@@ -74,15 +117,15 @@ const HEX = `:06000000259A2D9AFFCFA6
 export const FILE_FORMATS: FileFormat[] = [
   {
     id: 'circuit',
-    title: 'Saved circuit',
-    ext: ['.circuit.json', '.json'],
-    what: 'A whole breadboard with its parts, wires and scopes, as File → Save writes it.',
-    how: 'File → Open file… (Ctrl+O) replaces the open circuit; File → Insert saved circuit… adds it next to the open one. Dropping it on the page opens it.',
+    title: 'Saved project',
+    ext: ['.pcb.json', '.json'],
+    what: 'The board with its parts, tracks, copper areas and cables, and the schematic, as File → Save writes them.',
+    how: 'File → Open file… (Ctrl+O) replaces the open project; File → Insert saved project… adds it next to the open one. Dropping it on the page opens it.',
     notes: [
-      'x and y count holes from the top left hole of the board; "on" joins a wire to a terminal of an instrument or battery.',
-      'Imported parts used in the circuit are saved in the file.',
+      'x, y and the sizes of copper are in steps of 2.54 mm from the top left corner of the board, the rules in millimetres; "on" joins the end of a cable to a pad or a terminal ("R1.a").',
+      'Imported parts used in the project are saved in the file.',
     ],
-    example: { file: 'green-led.circuit.json', does: 'A 9 V battery, a 330 Ω resistor and a green LED.', text: CIRCUIT },
+    example: { file: 'led.pcb.json', does: 'A 9 V battery, a 330 Ω resistor and an LED, as a board and as a schematic.', text: CIRCUIT },
   },
   {
     id: 'part',

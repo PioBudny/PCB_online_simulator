@@ -2,9 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { FILE_FORMATS } from './file-formats';
 import { parse } from './files';
 import { addParts, isPartFileName, looksLikePartFile, readParts } from './partfile';
-import { Sim } from './simulate';
 import { ready } from './mcu';
-import { part, wire, withBattery } from './examples';
+import { Sim, part, wire, withBattery } from './testboard';
 
 const example = (id: string) => FILE_FORMATS.find((f) => f.id === id)!.example;
 const run = (c: Parameters<Sim['load']>[0], t = 0.05) => {
@@ -19,13 +18,11 @@ describe('file examples in Help', () => {
     for (const f of FILE_FORMATS) expect(f.ext.some((e) => f.example.file.endsWith(e)), f.id).toBe(true);
   });
 
-  it('the circuit opens with every part and wire, and its LED is lit', () => {
+  it('the project opens with every part, and its LED is lit on the board and on the schematic', () => {
     const c = parse(example('circuit').text);
-    expect(c.parts.map((p) => p.type)).toEqual(['battery', 'resistor', 'led']);
-    expect(c.wires).toHaveLength(4);
-    const v = run(c).pinV;
-    const mA = ((v['r.a'] - v['r.b']) / 330) * 1000;
-    expect(Math.abs(mA)).toBeGreaterThan(15);
+    expect(c.pcb.parts.map((p) => p.type)).toEqual(['battery', 'resistor', 'led', 'screw2']);
+    expect(c.sch.parts.map((p) => p.type)).toEqual(['battery', 'resistor', 'led']);
+    for (const side of [c.pcb, c.sch]) expect(run(side).partI.D1[0]).toBeGreaterThan(0.015);
   });
 
   it('the part file imports, and the part halves the voltage', () => {

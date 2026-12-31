@@ -1,10 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { Sim, simulate, Sweep, SCOPE_N } from './simulate';
+import { Sweep, SCOPE_N } from './simulate';
 import { readout } from './editor';
 import type { Trigger } from './parts/types';
-import { pinPositions, syncEnds } from './circuit';
-import { holeAt } from './board';
-import { fixtures, lead, part, wire } from './examples';
+import { pinPositions } from './circuit';
+import { Sim, boardOf, fixtures, lead, part, simulate, strip, syncEnds, wire } from './testboard';
 
 describe('simulate', () => {
   it('LED with 330 Ω from 9 V: about 21 mA', () => {
@@ -15,12 +14,12 @@ describe('simulate', () => {
     expect(r.pinV['d.a'] - r.pinV['d.k']).toBeGreaterThan(1.6);
   });
 
-  it('current flows through the strip and wires (dots)', () => {
-    const r = simulate(fixtures.led());
-    const strip = r.segments.filter((s) => s.d === 'M3 3 L3 4' || s.d === 'M3 4 L3 5'); // column 4 strip: wire (3,3) -> resistor (3,5)
-    expect(strip.length).toBe(2);
-    for (const s of strip) expect(s.i).toBeCloseTo(r.partI.d[0], 4);
-    expect(Math.abs(r.wireI.w1)).toBeCloseTo(r.partI.d[0], 4);
+  it('current flows through the tracks (dots)', () => {
+    const c = boardOf('LED with resistor'), r = simulate(c);
+    const flows = r.segments.filter((s) => s.track && Math.abs(s.i) > 1e-4);
+    expect(flows.length).toBeGreaterThan(1);
+    for (const s of flows) expect(Math.abs(s.i)).toBeCloseTo(r.partI.D1[0], 4);
+    for (const w of c.wires) expect(Math.abs(r.wireI[w.id])).toBeCloseTo(r.partI.D1[0], 4);
   });
 
   it('LED without a resistor burns out', () => {
@@ -61,13 +60,13 @@ describe('simulate', () => {
       const sums = new Map<string, number>();
       for (const inst of c.parts)
         for (const p of pinPositions(inst)) {
-          const s = holeAt(p.x, p.y)?.strip;
+          const s = strip(p.x, p.y);
           if (s) sums.set(s, (sums.get(s) ?? 0) + (r.pinI[`${inst.id}.${p.id}`] ?? 0));
         }
       for (const w of c.wires) {
         for (const [pt, sign] of [[w.a, 1], [w.b, -1]] as const) {
           if (pt.on) continue; // battery lead
-          const s = holeAt(pt.x, pt.y)!.strip;
+          const s = strip(pt.x, pt.y)!;
           sums.set(s, (sums.get(s) ?? 0) + sign * r.wireI[w.id]);
         }
       }
@@ -84,7 +83,7 @@ describe('simulate', () => {
 
   it('potentiometer changes LED brightness', () => {
     const at = (position: number) => {
-      const c = structuredClone(fixtures.dimmer);
+      const c = structuredClone(fixtures.dimmer());
       c.parts[1].p.position = position;
       return simulate(c).partI.d[0];
     };

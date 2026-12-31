@@ -3,11 +3,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import ts from 'typescript';
 import { BACKDROPS } from './backdrops';
 import { bom, SECTION_NAMES } from './bom';
-import { BOARD_SIZES } from './board';
-import { EXAMPLES } from './examples';
 import { FILE_FORMATS } from './file-formats';
 import { browserLang, LANGS, setLang, tr } from './i18n';
-import { LESSONS } from './lessons';
 import * as de from './lang/de';
 import * as es from './lang/es';
 import * as fr from './lang/fr';
@@ -20,6 +17,9 @@ import { HDL_EXAMPLES } from './hdl/examples';
 import { ARDUINO_EXAMPLES, NUCLEO_EXAMPLES, PICO_EXAMPLES } from './parts/mcu';
 import { FIDELITY } from './parts/models';
 import { GROUPS } from './parts/types';
+import { EXAMPLES } from './examples-list';
+import { LAYER_NAMES, PRESETS } from './pcb/types';
+import { READY } from './testboard';
 
 const ALL = { pl, de, fr, es, it };
 const LANGUAGES = Object.keys(ALL) as (keyof typeof ALL)[];
@@ -32,7 +32,7 @@ afterEach(async () => {
 /** The texts given to tr('…') and tr`…` in the sources. */
 function used(): Map<string, string> {
   const out = new Map<string, string>();
-  const files = ['src/App.svelte', ...['src/components', 'src/lib', 'src/lib/parts'].flatMap((d) => readdirSync(d).filter((f) => /\.(svelte|ts)$/.test(f) && !/i18n|test\.ts$/.test(f)).map((f) => `${d}/${f}`))];
+  const files = ['src/App.svelte', ...['src/components', 'src/lib', 'src/lib/parts', 'src/lib/pcb', 'src/lib/schematic'].flatMap((d) => readdirSync(d).filter((f) => /\.(svelte|ts)$/.test(f) && !/i18n|test\.ts$/.test(f)).map((f) => `${d}/${f}`))];
   for (const f of files) {
     const src = readFileSync(f, 'utf8');
     for (const m of src.matchAll(/\btr(?=['"`(])/g)) {
@@ -66,7 +66,6 @@ function tables(): Map<string, string> {
     for (const m of d.models ?? []) add(d.type, m.about, m.values, ...(m.omits ?? []), ...(m.id === 'generic' ? [m.name] : []));
   }
   add('families', ...FAMILIES.map((f) => f.name));
-  add('lessons', ...LESSONS.flatMap((l) => [l.title, l.goal, l.learned, ...l.steps.flatMap((s) => [s.text, s.hint])]));
   add('groups', ...GROUPS);
   add('examples', ...EXAMPLES.flatMap((e) => [e.name, e.group]));
   add('programs', ...[...ARDUINO_EXAMPLES, ...PICO_EXAMPLES, ...NUCLEO_EXAMPLES].map((e) => e.name));
@@ -74,10 +73,10 @@ function tables(): Map<string, string> {
   add('backdrops', ...BACKDROPS.map((b) => b.label));
   add('overlays', ...OVERLAYS.flatMap((o) => [o.name, o.hint]));
   add('models', ...Object.values(FIDELITY).flatMap((f) => [f.label, f.tip]));
-  add('boards', ...BOARD_SIZES.map((b) => b.name));
+  add('layers', ...Object.values(LAYER_NAMES), ...PRESETS.map((p) => p.name));
   add('files', ...FILE_FORMATS.flatMap((f) => [f.title, f.what, f.how, ...f.notes, f.example.does]));
   add('bom', ...Object.values(SECTION_NAMES), 'Section', 'Qty', 'Designators', 'Type', 'Value');
-  for (const e of EXAMPLES) for (const l of bom(e.circuit()).lines) add('bom', l.item, l.kind, l.value, l.pkg, l.notes);
+  for (const e of READY) for (const l of bom(e.circuit()).lines) add('bom', l.item, l.kind, l.value, l.pkg, l.notes);
   return out;
 }
 

@@ -1,11 +1,11 @@
 // Quartz crystals: exact clocks of the CD4060 and of a gate, and what the messages say.
 import { describe, expect, it } from 'vitest';
 import type { Circuit } from './circuit';
-import { crystalBlink, crystalSeconds } from './examples-digital';
 import { diagnose } from './messages';
 import type { Params } from './parts/types';
 import type { Sim } from './simulate';
 import { bench, boot, set } from './testbench';
+import { readyCircuit } from './testboard';
 
 /** Rising edges of a pin during `s` seconds, and the time between the first and the last. */
 const edges = (sim: Sim, pin: string, s: number, step: number) => {
@@ -23,14 +23,14 @@ const counter = (p: Params, out: string, more: string[] = []) => bench({ v: ['ps
 
 describe('crystal with a CD4060', () => {
   it('example: Q14 is exactly 2 Hz, without messages', async () => {
-    const c = crystalBlink(), sim = await boot(c);
+    const c = readyCircuit('Watch crystal blinks'), sim = await boot(c);
     const { n, period } = edges(sim, 'u.3', 2.2, 0.005);
     expect(n).toBeGreaterThanOrEqual(4);
     expect(Math.abs(period - 0.5)).toBeLessThan(0.004);
     expect(diagnose(c, sim.read()).map((m) => m.text)).toEqual([]);
   }, 60_000);
   it('example: one count a second', async () => {
-    const c = crystalSeconds(), sim = await boot(c);
+    const c = readyCircuit('Seconds counted'), sim = await boot(c);
     const { n, period } = edges(sim, 'ff.1', 4.2, 0.01);
     expect(n).toBeGreaterThanOrEqual(3);
     expect(Math.abs(period - 1)).toBeLessThan(0.02);
@@ -55,7 +55,7 @@ describe('crystal with a CD4060', () => {
     expect(texts(fast, await boot(fast)).join()).toContain('pin 7 of the CD4060 changes too fast');
   }, 60_000);
   it('its clock goes on when something else is changed', async () => {
-    const c = crystalBlink(), sim = await boot(c);
+    const c = readyCircuit('Watch crystal blinks'), sim = await boot(c);
     sim.advance(0.4, 1e6);
     set(sim, c, 'r', { resistance: 2000 });
     const { period } = edges(sim, 'u.3', 1.4, 0.005);

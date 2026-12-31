@@ -1,21 +1,17 @@
 // The display modules with the four microcontroller boards: the example circuits, the libraries, both kinds of I²C.
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Sim } from './simulate';
 import { ready } from './mcu';
 import type { Circuit } from './circuit';
 import { Hd44780, LcdI2cModule } from './displays';
 import { withLibraries } from './micropython';
-import { nanoLcd, nanoLcdI2c, nanoOled, nucleoLcdI2c, nucleoOled, picoLcd, picoOled } from './examples-mcu';
-import { useBoards } from './board';
-import { diagnose } from './messages';
 import { compile, type Factory, type Toolchain } from './arduino/compile';
+import { bench } from './testbench';
 import { packFiles } from '../../tools/arduino/compiler-files.mjs';
-import { part } from './examples';
+import { Sim, cut, diagnose, on } from './testboard';
 
 const fs = (globalThis as unknown as { process: { getBuiltinModule(m: string): { readFileSync(p: string): Uint8Array } } }).process.getBuiltinModule('fs');
 const fromDisk = async (path: string) => new Uint8Array(fs.readFileSync(`public/${path}`));
 const boot = async (c: Circuit) => {
-  useBoards(c.boards);
   const sim = new Sim();
   sim.load(c);
   await new Promise((r) => setTimeout(r, 0));
@@ -90,7 +86,7 @@ describe('displays on the boards', () => {
   });
 
   it('Nano, LCD wired pin by pin: text, its own character, the time goes on; dark without its supply', async () => {
-    const c = nanoLcd();
+    const c = on('nano', 'character LCD 16');
     const sim = await boot(c);
     until(sim, () => false, 1.6);
     expect(text(sim)[0]).toBe(' Hello, world!\0 ');
@@ -99,14 +95,14 @@ describe('displays on the boards', () => {
     expect(r.partI.lcd[2]).toBeGreaterThan(0.005); // the backlight
     const glass = r.pinV['lcd.vdd'] - r.pinV['lcd.vo'];
     expect(glass).toBeGreaterThan(4), expect(glass).toBeLessThan(4.5);
-    c.wires = c.wires.filter((w) => w.id !== 'lv');
+    cut(c, 'lcd.vdd'), cut(c, 'lcd.a');
     sim.load(c);
     sim.advance(0.1, 1e6);
     expect(sim.read().partI.lcd[2] ?? 0).toBeLessThan(0.001);
   });
   it('says why an LCD stays empty: R/W open, no contrast', async () => {
-    const c = nanoLcd();
-    c.wires = c.wires.filter((w) => w.id !== 'lw' && w.id !== 'lc');
+    const c = on('nano', 'character LCD 16');
+    cut(c, 'lcd.rw'), cut(c, 'lcd.vo');
     const sim = await boot(c);
     sim.advance(0.2, 1e6);
     const said = diagnose(c, sim.read()).map((m) => m.text).join('\n');
@@ -135,11 +131,7 @@ void loop() {}
 `;
     const r = await compile(src, tc);
     if (r.hex === null) throw new Error(JSON.stringify(r.diagnostics));
-    const c = nanoOled();
-    c.parts = [part('nano', 'nano', 2, 12, { hex: r.hex, src }), part('oled', 'oled32', 5, 34)];
-    const old = c.wires.filter((w) => w.id.startsWith('ng') || w.id === 'v5');
-    const to = (id: string, pin: string, x: number, y: number) => ({ id, a: { x: 0, y: 0, on: `oled.${pin}` }, b: { x, y }, color: 'green' });
-    c.wires = [...old, to('a', 'gnd', 1, 17), to('b', 'vcc', 2, 16), to('c', 'sda', 9, 14), to('d', 'scl', 10, 14)];
+    const c = bench({ nano: ['nano', { hex: r.hex, src }], oled: ['oled32'] }, ['nano.gnd oled.gnd', 'nano.5v oled.vcc', 'nano.a4 oled.sda', 'nano.a5 oled.scl']);
     const sim = await boot(c);
     until(sim, () => false, 1.5);
     const s = sim.read().screens!.oled;
@@ -157,30 +149,30 @@ void loop() {}
     expect(row(18, 121, 128)).toBe('0010001');
   }, 30_000);
   it('Nano, LCD with I²C: shows the voltage of the potentiometer, and nothing at another address', async () => {
-    const sim = await boot(nanoLcdI2c());
+    const sim = await boot(on('nano', 'character LCD with'));
     until(sim, () => false, 0.6);
     expect(text(sim)[0]).toBe('Knob on A0:     ');
     expect(text(sim)[1]).toMatch(/^2\.\d\d V  \xff{3,4}\.{4,5}/);
-    const c = nanoLcdI2c();
+    const c = on('nano', 'character LCD with');
     c.parts.find((p) => p.id === 'lcd')!.p.address = 0x3f;
     const other = await boot(c);
     until(other, () => false, 0.6);
     expect(other.read().screens!.lcd).toMatchObject({ raw: true });
   });
   it('Nano, OLED', async () => {
-    const sim = await boot(nanoOled());
+    const sim = await boot(on('nano', 'OLED display 128'));
     until(sim, () => lit(sim, 20) > 200, 1.5);
     expect(lit(sim, 0, 16)).toBeGreaterThan(100);
     expect(lit(sim, 20)).toBeGreaterThan(150);
   });
-  it.each([['Pico', () => picoOled()], ['Pico 2', () => picoOled('pico2')], ['NUCLEO', nucleoOled]] as const)('%s, OLED on the chip’s I²C', async (_, c) => {
+  it.each([['Pico', () => on('pico', 'OLED display 128')], ['Pico 2', () => on('pico2', 'OLED display 128')], ['NUCLEO', () => on('nucleo', 'OLED')]] as const)('%s, OLED on the chip’s I²C', async (_, c) => {
     const sim = await boot(c());
     until(sim, () => lit(sim, 20) > 150, 4);
     expect(Object.values(sim.serial).join('')).toContain("['0x3c']");
     expect(lit(sim, 0, 12)).toBeGreaterThan(100);
     expect(lit(sim, 20)).toBeGreaterThan(150);
   }, 60_000);
-  it.each([['Pico', () => picoOled(), 'sda=Pin(4), scl=Pin(5)'], ['Pico 2', () => picoOled('pico2'), 'sda=Pin(4), scl=Pin(5)'], ['NUCLEO', nucleoOled, 'sda=Pin("D14"), scl=Pin("D15")']] as const)('%s, OLED on pins the program moves (SoftI2C)', async (_, make, pins) => {
+  it.each([['Pico', () => on('pico', 'OLED display 128'), 'sda=Pin(4), scl=Pin(5)'], ['Pico 2', () => on('pico2', 'OLED display 128'), 'sda=Pin(4), scl=Pin(5)'], ['NUCLEO', () => on('nucleo', 'OLED'), 'sda=Pin("D14"), scl=Pin("D15")']] as const)('%s, OLED on pins the program moves (SoftI2C)', async (_, make, pins) => {
     const c = make();
     const board = c.parts[0].p;
     board.script = `from machine import Pin, SoftI2C\nimport ssd1306\ni2c = SoftI2C(${pins})\nprint(i2c.scan())\nd = ssd1306.SSD1306_I2C(128, 64, i2c)\nd.fill_rect(0, 0, 10, 10, 1)\nd.show()\nprint("done")\n`;
@@ -190,7 +182,7 @@ void loop() {}
     expect(lit(sim)).toBe(100);
   }, 60_000);
   it('Pico, LCD wired pin by pin', async () => {
-    const sim = await boot(picoLcd());
+    const sim = await boot(on('pico', 'character'));
     until(sim, () => /Time/.test(text(sim)[1]), 4);
     expect(Object.values(sim.serial).join('')).toBe('');
     expect(text(sim)[0]).toBe(' Hello, world!\0 ');
@@ -198,7 +190,7 @@ void loop() {}
     expect(sim.read().pinV['pico.vsys']).toBeGreaterThan(4.5); // VBUS through the board's diode
   }, 60_000);
   it('NUCLEO, LCD with I²C', async () => {
-    const sim = await boot(nucleoLcdI2c());
+    const sim = await boot(on('nucleo', 'character'));
     until(sim, () => /V/.test(text(sim)[1]), 4);
     expect(text(sim)[0]).toBe('Knob on A0:     ');
     expect(text(sim)[1]).toMatch(/^1\.[67]\d V/);

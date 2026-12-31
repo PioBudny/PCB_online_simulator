@@ -22,13 +22,13 @@ describe('background setting', () => {
     store.clear();
     globalThis.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } as Storage;
   });
-  it('is plain by default and survives a reload', () => {
+  it('is the default and survives a reload', () => {
     expect(loadSettings().backdrop).toBe(DEFAULTS.backdrop);
-    store.set('breadboard-settings', JSON.stringify({ backdrop: 'workshop' }));
+    store.set('pcb-settings', JSON.stringify({ backdrop: 'workshop' }));
     expect(loadSettings().backdrop).toBe('workshop');
   });
   it('an unknown saved background (removed in a newer version) gives the default', () => {
-    store.set('breadboard-settings', JSON.stringify({ backdrop: 'moon' }));
+    store.set('pcb-settings', JSON.stringify({ backdrop: 'moon' }));
     expect(loadSettings().backdrop).toBe('plain');
   });
 });

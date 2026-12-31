@@ -1,10 +1,10 @@
 // Waveshare's OLED modules on the boards: each controller through its library, on SPI and I²C; the reset pin; the examples.
 import { beforeAll, describe, expect, it } from 'vitest';
-import { nanoSh1106, picoOledSpi } from './examples-modules';
 import { diagnose } from './messages';
 import type { Params } from './parts/types';
 import type { Sim } from './simulate';
 import { bench, boot, bootBoards, hear, sketch, until } from './testbench';
+import { on } from './testboard';
 
 beforeAll(() => bootBoards('arduino_nano', 'raspberry_pi_pico', 'nucleo_g0b1re'));
 
@@ -106,7 +106,7 @@ describe('the modules', () => {
     sim.advance(0.05, 1e6);
     expect(diagnose(c, sim.read()).filter((m) => m.text.includes('its maker gives')).map((m) => m.part)).toEqual(['o']);
   });
-  it.each([['Nano, 1.3″', nanoSh1106], ['Pico, gray', () => picoOledSpi('oled_gray')], ['Pico, color', () => picoOledSpi('oled_rgb')]] as const)('example: %s', async (_, make) => {
+  it.each([['Nano, 1.3″', () => on('nano', 'OLED display 1.3')], ['Pico, gray', () => on('pico', 'OLED display 1.5″, 16')], ['Pico, color', () => on('pico', 'OLED display 1.5″, color')]] as const)('example: %s', async (_, make) => {
     const c = make(), sim = await boot(c);
     sim.advance(1.5, 1e6);
     const s = sim.read().screens!.oled;

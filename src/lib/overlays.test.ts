@@ -1,7 +1,6 @@
 // Overlays: part heat against its rating, wire widths by current, the overlay list and its keys.
 import { describe, expect, it } from 'vitest';
-import { simulate } from './simulate';
-import { nandLatch } from './examples-digital';
+import { cut, nandLatch, simulate } from './testboard';
 import { OVERLAYS, OVERLAY_KEYS, heatColor, heatOf, partPower, pinWarnings, ratingOf, voltColor, wireWidth } from './overlays';
 import { logicLevels, planLogic } from './levels';
 import { PART } from './parts';
@@ -35,10 +34,10 @@ describe('overlays', () => {
     expect(light(heatColor(1))).toBeGreaterThan(light(heatColor(2)));
   });
 
-  it('warnings: a pin alone on its strip and a floating CMOS input', () => {
+  it('warnings: a pin alone on its net and a floating CMOS input', () => {
     const c = nandLatch(0, 0);
-    // A resistor with one leg on a strip of its own, far from everything.
-    c.parts.push({ id: 'rx', type: 'resistor', x: 20, y: 15, rot: 0, p: { ...PART.resistor.defaults } });
+    // A resistor with legs on nets of their own, far from everything.
+    c.parts.push({ id: 'rx', type: 'resistor', x: 900, y: 15, rot: 0, p: { ...PART.resistor.defaults } });
     const lv = logicLevels(planLogic(c), simulate(c, 0.01), 'ttl');
     const w = pinWarnings(c, lv);
     expect(w.filter((x) => x.key.startsWith('rx.')).map((x) => x.kind)).toEqual(['open', 'open']);
@@ -46,7 +45,7 @@ describe('overlays', () => {
     expect(w.filter((x) => !x.key.startsWith('rx.'))).toEqual([]);
     // A CMOS input on a strip of its own floats.
     const loose = nandLatch(0, 0);
-    loose.wires = loose.wires.filter((x) => x.id !== 'w5'); // pin 1 of the chip loses its wire
+    cut(loose, 'u.1');
     const w2 = pinWarnings(loose, logicLevels(planLogic(loose), simulate(loose, 0.01), 'ttl'));
     expect(w2.find((x) => x.kind === 'floating')).toBeTruthy();
   });
