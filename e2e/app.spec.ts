@@ -148,7 +148,7 @@ test('options and help windows open from the menu', async ({ page }) => {
   const help = page.getByRole('dialog', { name: 'How to use' });
   await expect(help).toBeVisible();
   // Grouped by topic: the first group is open, the others open on a click.
-  await expect(help.locator('.help > details')).toHaveCount(12);
+  await expect(help.locator('.help > details')).toHaveCount(13);
   await expect(help.locator('summary', { hasText: 'FPGA: VHDL and SystemVerilog' })).toBeVisible();
   await expect(help.getByText('Add a part:')).toBeVisible();
   await expect(help.getByText('5 Warnings')).toBeHidden();

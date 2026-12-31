@@ -6,7 +6,10 @@ sister of a breadboard simulator and shares its parts, its engine and its overla
 
 - **Board**: 1, 2 or 4 copper layers, tracks with 45° bends that push others aside or go around them, vias as you change the
   layer, filled copper areas, an autorouter, automatic placement, missing connections, design rule check.
-- **Schematic**: a circuit of its own beside the board, with its own simulation.
+- Any outline, holes, slots and cut-outs, own texts, pads changed by hand, net classes, differential pairs, meanders,
+  impedance, maps of the board's temperature and of voltage drops, hints against interference (EMC).
+- **Files**: imports KiCad (`.kicad_pcb`) and Altium (`.PcbDoc`) boards; makes Gerber, drill, position (pos) and parts list files.
+- **Schematic**: a circuit of its own beside the board, with its own simulation; compared with the board and carried over to it.
 - **3D view** of the finished board, both sides.
 - **Overlays**: voltage, current, power, logic levels, nets, load of the tracks and more.
 - About 290 parts, among them an Arduino Nano, Raspberry Pi Pico and Pico 2, an STM32 Nucleo and an FPGA board that run
@@ -35,10 +38,21 @@ rules in millimeters.
 - `pcb/search.ts` (A* on a grid, pulled straight into 45° lines), `pcb/router.ts` (what a click or a drag would do: draw, push,
   go around), `pcb/autoroute.ts` (all the missing connections, with rip-up), `pcb/autoplace.ts` (annealing).
 - `pcb/zones.ts`: fills a copper area, with gaps and thermal spokes. `pcb/drc.ts`: the design rule check.
+- `pcb/edge.ts`: outline, holes and cut-outs. `pcb/strokes.ts`: letters as strokes. `pcb/sync.ts`: schematic against board.
+- `pcb/pair.ts`, `pcb/length.ts` (meanders), `pcb/impedance.ts` (field in a cut across the board), `pcb/emc.ts` (hints, ground vias).
+- `pcb/thermal.ts` and `pcb/drop.ts`: the two maps, networks of conductances on a grid (`pcb/raster.ts`).
+- `pcb/fab.ts`: Gerber X2, Excellon drill, position and parts list files, in one ZIP (`zip.ts`).
 - `pcb/tool.svelte.ts`: the tools in hand; `components/Board.svelte` draws the board and tells the tool where the mouse is.
 - `pcb/paint.ts`: the board as it is made (mask, gold, print), for the 3D view (`scene3d.ts`).
 
 Instruments, batteries and other things that stand beside the board are joined to its pads with wires.
+
+## Boards from other programs
+
+`src/lib/boards/`: `kicad.ts` reads KiCad 5 to 10, `altium.ts` binary Altium files (a compound file, `cfb.ts`). Both make a
+`RawBoard` in millimeters (`raw.ts`), which `build()` turns into a project. `match.ts` finds the simulator's part from the
+designator, value and footprint; a part it does not know becomes a part of its own with pads only. The rules are loosened to
+what the board has. `samples/boards/` has a small board to try.
 
 ## The schematic
 

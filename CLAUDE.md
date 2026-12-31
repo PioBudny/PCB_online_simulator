@@ -36,6 +36,12 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Pads, holes, surface-mount cases, parts from above | `lib/pcb/footprints.ts`, `lib/pcb/topview.ts` | `parts`, e2e `app.spec.ts` (boxes) |
 | Drawing and pushing tracks, autorouter, placement | `lib/pcb/search.ts`, `router.ts`, `autoroute.ts`, `autoplace.ts`; tools in hand `tool.svelte.ts` | `pcb/router`, `pcb/autoroute`, e2e `board` |
 | Design rules | `lib/pcb/drc.ts`, texts `drc-text.ts`, fields `RULE_FIELDS` in `types.ts`; `components/BoardProps.svelte` | `pcb/autoroute`, e2e `board` |
+| Outline, holes, cut-outs; texts; pads by hand (`PartInst.pads`) | `lib/pcb/edge.ts`, `strokes.ts`; `footprints.ts`, `components/BoardProps.svelte` | `pcb/shape`, `pcb/footprints`, e2e `design` |
+| Schematic against board, carried over | `lib/pcb/sync.ts`, `components/SyncDialog.svelte` | `pcb/sync`, e2e `design` |
+| Differential pairs, lengths, impedance, EMC | `lib/pcb/pair.ts`, `length.ts`, `impedance.ts`, `emc.ts`, `components/ImpedanceDialog.svelte` | same names, e2e `design` |
+| Maps of temperature and voltage drop | `lib/pcb/thermal.ts`, `drop.ts`, `raster.ts`, `maps.svelte.ts`, `components/BoardMaps.svelte` | `pcb/maps`, e2e `design` |
+| Gerber, drill, pos, parts list | `lib/pcb/fab.ts`, `lib/zip.ts`, `components/FabDialog.svelte` | `pcb/fab`, e2e `design` |
+| Import of KiCad and Altium boards | `lib/boards/` (`kicad.ts`, `altium.ts` + `cfb.ts` → `raw.ts`, `match.ts`), `components/ImportDialog.svelte` | `boards/boards`, e2e `import` |
 | 2D board / 3D board | `components/Board.svelte`, `BoardTools.svelte` / `components/Board3D.svelte` + `lib/scene3d.ts`, `lib/pcb/paint.ts` (the made board), `lib/wires3d.ts` | e2e `board`, `view3d` |
 | Schematic | `lib/schematic/*`, `components/Schematic.svelte` | `schematic/*`, e2e `schematic` |
 | Ready circuits (Circuits menu) | `lib/examples.ts`; made by `scripts/examples/make.test.ts` from `circuits.json` | `examples` |
