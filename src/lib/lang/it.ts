@@ -2981,7 +2981,7 @@ export const texts: Record<string, string> = {
   'Too many vias': 'Troppi via',
   'Pairs of uneven length': 'Coppie di lunghezza diversa',
   'The copper round the hole of {0} is {1}: the least is {2}.': 'Il rame attorno al foro di {0} è {1}: il minimo è {2}.',
-  'The hole of {0} is {1}: the smallest is {2}.': 'Il foro di {0} è {1}: il più piccolo è {2}.',
+  'The hole of {0} is {1}: the smallest is {2}.': '{0}: foro di {1}, il più piccolo ammesso è {2}.',
   '{0} is {1} from pad {2}: {3} is needed.': '{0} è a {1} dalla piazzola {2}: servono {3}.',
   '{0} lies on pad {1}: solder does not hold there.': '{0} sta sulla piazzola {1}: lì lo stagno non tiene.',
   'Net {0} is {1} long: its class allows {2}.': 'Il nodo {0} è lungo {1}: la sua classe ammette {2}.',
