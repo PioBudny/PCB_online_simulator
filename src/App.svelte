@@ -26,6 +26,7 @@
   import SaveDialog from './components/SaveDialog.svelte';
   import BomDialog from './components/BomDialog.svelte';
   import FabDialog from './components/FabDialog.svelte';
+  import SyncDialog from './components/SyncDialog.svelte';
   import HistoryDialog from './components/HistoryDialog.svelte';
   import { open as openVersion } from './lib/versions';
   import { MAX_PANES, MAX_TRACES, defaultSpan, exists, newPane } from './lib/scopes';
@@ -72,6 +73,7 @@
   let saveOpen = $state(false);
   let bomOpen = $state(false);
   let fabOpen = $state(false);
+  let syncOpen = $state(false);
   let historyOpen = $state(false);
   /** The view on the stage (2D, 3D board or schematic); the schematic view also has its own keys and actions. */
   let board = $state<{ resetView(): void; cancel(): boolean | void; gridAt(x: number, y: number): Pt | null; spot?(type: string, at?: Pt | null): Place | undefined; key?(e: KeyboardEvent): boolean; focus?(id: string, at?: Pt): void; rotate?(): void; remove?(): void; exportPicture?(): Picture; exportPng?(): string | undefined }>();
@@ -382,6 +384,7 @@
     {
       label: tr('Board'),
       items: [
+        { label: tr('Schematic and board: compare, carry over…'), action: () => (syncOpen = true) },
         { label: tr('Lay all tracks (autorouter)'), action: () => onBoard(() => tool.autorun()), disabled: !!tool.auto },
         { label: tr('Take all tracks off'), action: () => onBoard(() => tool.unroute()), disabled: !doc.pcb.pcb!.tracks.length },
         { label: tr('Copper area over the whole board'), action: () => onBoard(() => tool.addZone()) },
@@ -538,6 +541,9 @@
 <BomDialog bind:open={bomOpen} circuit={() => plain} name={files.name} tell={files.tell} />
 <HistoryDialog bind:open={historyOpen} circuit={copy} restore={(v) => files.load(openVersion(v), v.name)} />
 <FabDialog bind:open={fabOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => ((settings.view = '2d'), (settings.showRules = true))} />
+<SyncDialog bind:open={syncOpen} doc={() => $state.snapshot(doc) as Doc}
+  show={(part, where) => (where === 'sch' ? (settings.view = 'sch') : (settings.view = settings.layer), tick().then(() => (selected = part)))}
+  put={(c, route, text) => onBoard(() => (snapshot(), (doc.pcb = c), route ? tool.autorun() : files.tell(text)))} />
 <SaveDialog bind:open={saveOpen} name={files.name} bind:format={settings.saveFormat} view={schematic ? tr('schematic') : viewName === '3d' ? tr('3D view') : tr('board')} noSvg={settings.view === '3d'} save={(name, format) => ((settings.saveFormat = format), files.save(name, format))} />
 <ImportDialog bind:open={files.reportOpen} report={files.report} />
 <OfflineDialog bind:open={offlineOpen} />

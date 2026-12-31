@@ -6,7 +6,7 @@ sister of a breadboard simulator and shares its parts, its engine and its overla
 
 - **Board**: 1, 2 or 4 copper layers, tracks with 45° bends that push others aside or go around them, vias as you change the
   layer, filled copper areas, an autorouter, automatic placement, missing connections, design rule check.
-- **Schematic**: a circuit of its own beside the board, with its own simulation (nothing is carried from one to the other).
+- **Schematic**: a circuit of its own beside the board, with its own simulation.
 - **3D view** of the finished board, both sides.
 - **Overlays**: voltage, current, power, logic levels, nets, load of the tracks and more.
 - About 290 parts, among them an Arduino Nano, Raspberry Pi Pico and Pico 2, an STM32 Nucleo and an FPGA board that run

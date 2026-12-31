@@ -184,7 +184,7 @@
 {:else if text}
   {@render title(tr('Text'), layerName(text.layer))}
   <label class="field wide">{tr('Text')}
-    <textarea rows="2" maxlength="200" spellcheck="false" data-board-text value={text.text} onfocus={() => snapshot()} oninput={(e) => (text!.text = e.currentTarget.value)}></textarea>
+    <textarea rows="2" maxlength="200" spellcheck="false" data-board-text onkeydown={(e) => e.key === 'Escape' && e.currentTarget.blur()} value={text.text} onfocus={() => snapshot()} oninput={(e) => (text!.text = e.currentTarget.value)}></textarea>
   </label>
   <div class="grid">
     {@render num(tr('Height of capitals'), text.size, 0.5, 50, (v) => (text!.size = v))}
