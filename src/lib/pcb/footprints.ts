@@ -326,6 +326,18 @@ export function numbered(def: PartDef, f: Footprint): string[] {
   return f.pads.map((p) => String(pins.indexOf(p.pin) + 1));
 }
 
+/** How far (degrees, counterclockwise) a part is turned from how KiCad's library has its case, which machines that put parts on
+ *  go by: pin 1 (a diode's cathode) left, or at the top left of a case with two rows. */
+export function standardTurn(inst: PartInst): number {
+  const f = footprintOf(inst), def = PART[inst.type];
+  let more = 0;
+  if (!def.imported && footprintsOf(inst.type).some((q) => q.id === f.id)) {
+    if (/^(SOT|DPAK|SOIC|TSSOP|SMDIP|DFS)/.test(f.id)) more = 90;
+    else if (f.smd && f.pads.length === 2 && f.pads[numbered(def, f).indexOf('1')]?.x > 0) more = 180;
+  }
+  return ((((inst.side === 'b' ? 180 - more : more) - inst.rot * 90) % 360) + 360) % 360;
+}
+
 /** The pin of a part each pad number is. */
 export function pinNumbers(type: string, smd = true): Map<string, string> {
   const def = PART[type], l = footprintsOf(type), f = l.find((q) => q.smd === smd && q.id) ?? l[0], num = numbered(def, f);

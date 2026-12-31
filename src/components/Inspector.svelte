@@ -47,9 +47,11 @@
     /** Opens the window of footprints, or the editor of an imported part (at one of its tabs). */
     onfoot?: (id: string) => void;
     onpart?: (id: string, tab: 'symbol' | 'foot' | 'model') => void;
+    /** Turns a part with two legs round in place. */
+    onswap?: (id: string) => void;
     tell?: (text: string, bad?: boolean) => void;
   };
-  let { circuit, result, id, x, y, series, advanced = $bindable(), snapshot, close, scopes = 0, viewInScope, pinned = false, pin, openProgram, tool, onfoot, onpart, tell }: Props = $props();
+  let { circuit, result, id, x, y, series, advanced = $bindable(), snapshot, close, scopes = 0, viewInScope, pinned = false, pin, openProgram, tool, onfoot, onpart, onswap, tell }: Props = $props();
 
   const inst = $derived(circuit.parts.find((p) => p.id === id));
   /** The window of the board, a track, a via or a copper area (BoardProps). */
@@ -345,6 +347,7 @@
       </div>
       <button class="more" data-edit-pads onclick={() => tool!.openWindow(`p:${inst!.id}.0`, { x, y })}><span aria-hidden="true">›</span> {inst.pads ? tr('Pads (changed)…') : tr('Pads…')}</button>
     {/if}
+    {#if onswap && def.pins.length === 2}<button class="more" data-swap-legs title={tr('The part turns round where it stands, so each leg meets what the other one met')} onclick={() => onswap(inst!.id)}><span aria-hidden="true">⇄</span> {tr('Swap its legs')}</button>{/if}
     <p class="readout">
       {#if def.pins.length === 2}
         <span>{tr('Voltage across')}</span><b>{across(def.pins[0].id, def.pins[1].id)}</b>

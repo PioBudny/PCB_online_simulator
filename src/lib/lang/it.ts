@@ -3295,6 +3295,10 @@ export const texts: Record<string, string> = {
   "Working…": "In corso…",
   "Download": "Scarica",
   "<b>3D model:</b> File → Export a 3D model (STEP) makes the board with its parts as solids for mechanical programs such as FreeCAD or Fusion.": "<b>Modello 3D:</b> File → Esporta un modello 3D (STEP) salva la scheda con i suoi componenti come solidi per programmi meccanici come FreeCAD o Fusion.",
+  "Swap its legs": "Scambia i piedini",
+  "The part turns round where it stands, so each leg meets what the other one met": "Il componente si gira sul posto: ogni piedino va dove era l’altro",
+  "Its pads lie unevenly, so it cannot be turned round in place.": "Le sue piazzole non sono simmetriche, quindi non si può girare sul posto.",
+  "Its plus leg (anode) must be on the side of the battery’s plus. Use “Swap its legs” here or in its window (right-click); turning it with R takes its tracks along.": "Il suo piedino positivo (anodo) deve stare dal lato del più della batteria. Usa «Scambia i piedini» qui o nella sua finestra (clic destro); girandolo con R le piste lo seguono.",
 };
 
 /** Texts put together from pieces (see pl.ts). */

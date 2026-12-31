@@ -1,12 +1,12 @@
 // The board as it looks when it is made, painted for the 3D view: green mask over the copper, gold pads, white print.
 // `colors`: overlay colors of the nets (their nodes), painted over the copper.
 import type { Circuit } from '../circuit';
-import { area } from '../place';
 import { copperOf } from './copper';
 import { cutRing, edgeOf } from './edge';
 import { offBoard } from './footprints';
 import { outline } from './geom';
-import { strokesOf, textLines } from './strokes';
+import { PRINT, printOf } from './silk';
+import { textLines } from './strokes';
 import { finishOf, maskOfStack } from './stack';
 import { BIT, layersOf, mm } from './types';
 
@@ -60,16 +60,13 @@ export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 
       g.fill();
     }
   }
-  // The print: where each part goes, and its name.
+  // The print: where each part goes, which way round, and its name.
   g.strokeStyle = g.fillStyle = look.print;
-  g.lineWidth = 0.06;
+  g.lineWidth = PRINT;
   for (const p of c.parts) {
     if (offBoard(p.type) || (p.side === 'b') !== (side === 'B')) continue;
-    const a = area(p);
-    g.strokeRect(a.x0, a.y0, a.x1 - a.x0, a.y1 - a.y0);
-    const m = side === 'B' ? -1 : 1, [x, y] = [(a.x0 + a.x1) / 2, a.y0 - 0.3];
     g.beginPath();
-    strokesOf(p.id, mm(1)).forEach((l) => run(l.map((q) => ({ x: x + m * q.x, y: y + q.y }))));
+    printOf(p).forEach(run);
     g.stroke();
   }
   for (const t of b.texts ?? []) if (t.layer === `${side}S`) { g.beginPath(); textLines(t).forEach(run); g.lineWidth = mm(t.w); g.stroke(); }

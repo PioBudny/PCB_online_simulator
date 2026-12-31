@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { empty, newPart, pinPositions, type Circuit, type Pt } from '../circuit';
 import { copperOf } from './copper';
 import { drc } from './drc';
-import { apply, dragTrack, dragVia, finish, follow, loops, merge, route, tiesOf, viaPlan, type From, type Mode } from './router';
+import { apply, dragTrack, dragVia, finish, follow, joins, loops, merge, relay, route, tiesOf, viaPlan, type From, type Mode } from './router';
 import { airwires, declare } from './ratsnest';
 import { emptyPcb, mm, type Layer } from './types';
 
@@ -143,4 +143,20 @@ test('a via needs room on every layer', () => {
   c.pcb!.tracks.push({ id: 't1', layer: 'B', w: W, a: { x: 1, y: 10 }, b: { x: 20, y: 10 } });
   expect(viaPlan(c, { x: 8, y: 10 }, copperOf(c).node.get('R1.a'), VIA).ok).toBe(false);
   expect(viaPlan(c, { x: 8, y: 12 }, copperOf(c).node.get('R1.a'), VIA).ok).toBe(true);
+});
+
+test('a part turned all the way round keeps its legs apart', () => {
+  for (const type of ['led', 'resistor']) {
+    const c = board({ T1: ['testpoint', 4, 10], D1: [type, 11, 10, 0, '1206'], T2: ['testpoint', 18, 10] }), [a, b] = c.parts[1].type === 'led' ? ['a', 'k'] : ['a', 'b'];
+    draw(c, 'T1.p', `D1.${a}`), draw(c, `D1.${b}`, 'T2.p');
+    let now = c;
+    for (let k = 0; k < 8; k++) {
+      const next = { ...now, parts: now.parts.map((p) => (p.id === 'D1' ? { ...p, rot: (p.rot + 1) % 4 } : p)) }, ties = tiesOf(now, new Set(['D1']));
+      let f = follow(now, next, ties, true), then: Circuit = { ...next, pcb: { ...now.pcb!, tracks: f.tracks, vias: f.vias } };
+      if (joins(now, then)) (f = relay(now, next, ties)), (then = { ...next, pcb: { ...now.pcb!, tracks: f.tracks, vias: f.vias } });
+      expect([type, k, f.lost, joins(now, then)]).toEqual([type, k, 0, false]);
+      expect([type, k, joined(then, 'T1.p', `D1.${a}`), joined(then, 'T2.p', `D1.${b}`), joined(then, 'T1.p', 'T2.p')]).toEqual([type, k, true, true, false]);
+      now = then;
+    }
+  }
 });

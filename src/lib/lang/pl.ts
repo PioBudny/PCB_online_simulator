@@ -3296,6 +3296,10 @@ export const texts: Record<string, string> = {
   "Working…": "Pracuję…",
   "Download": "Pobierz",
   "<b>3D model:</b> File → Export a 3D model (STEP) makes the board with its parts as solids for mechanical programs such as FreeCAD or Fusion.": "<b>Model 3D:</b> Plik → Eksportuj model 3D (STEP) zapisuje płytkę z elementami jako bryły dla programów mechanicznych, takich jak FreeCAD czy Fusion.",
+  "Swap its legs": "Zamień nóżki miejscami",
+  "The part turns round where it stands, so each leg meets what the other one met": "Element odwraca się w miejscu, więc każda nóżka trafia tam, gdzie była druga",
+  "Its pads lie unevenly, so it cannot be turned round in place.": "Pola tego elementu leżą niesymetrycznie, więc nie da się go odwrócić w miejscu.",
+  "Its plus leg (anode) must be on the side of the battery’s plus. Use “Swap its legs” here or in its window (right-click); turning it with R takes its tracks along.": "Jej nóżka plus (anoda) musi być po stronie plusa baterii. Użyj „Zamień nóżki miejscami” tutaj albo w jej okienku (prawy przycisk myszy). Obrót klawiszem R zabiera ze sobą ścieżki.",
 };
 
 /** Texts put together from pieces (pin names, parts lists): the first pattern that fits is used, and the pieces that

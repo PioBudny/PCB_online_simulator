@@ -3295,6 +3295,10 @@ export const texts: Record<string, string> = {
   "Working…": "Läuft…",
   "Download": "Herunterladen",
   "<b>3D model:</b> File → Export a 3D model (STEP) makes the board with its parts as solids for mechanical programs such as FreeCAD or Fusion.": "<b>3D-Modell:</b> Datei → 3D-Modell exportieren (STEP) speichert die Platine mit ihren Bauteilen als Volumenkörper für mechanische Programme wie FreeCAD oder Fusion.",
+  "Swap its legs": "Beinchen vertauschen",
+  "The part turns round where it stands, so each leg meets what the other one met": "Das Bauteil dreht sich an Ort und Stelle um, sodass jedes Beinchen dort liegt, wo vorher das andere war",
+  "Its pads lie unevenly, so it cannot be turned round in place.": "Die Pads liegen ungleichmäßig, deshalb lässt es sich nicht an Ort und Stelle umdrehen.",
+  "Its plus leg (anode) must be on the side of the battery’s plus. Use “Swap its legs” here or in its window (right-click); turning it with R takes its tracks along.": "Ihr Plus-Beinchen (Anode) muss auf der Seite des Batterie-Pluspols liegen. Nutze „Beinchen vertauschen“ hier oder in ihrem Fenster (Rechtsklick); beim Drehen mit R wandern die Leiterbahnen mit.",
 };
 
 /** Texts put together from pieces (see pl.ts). */

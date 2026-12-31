@@ -362,6 +362,46 @@ export function tiesOf(c: Circuit, parts: ReadonlySet<string>): Tie[] {
   return out;
 }
 
+/** Pads joined by copper now that were apart before. */
+export function joins(before: Circuit, now: Circuit): boolean {
+  const [old, cu] = [copperOf(before), copperOf(now)], was = new Map<string, string>();
+  return cu.items.some((x) => {
+    if (x.kind !== 'pad') return false;
+    const n = cu.node.get(x.ref)!, o = old.node.get(x.ref);
+    if (o === undefined) return false;
+    if (was.has(n) && was.get(n) !== o) return true;
+    was.set(n, o);
+    return false;
+  });
+}
+/** Like `follow`, but the whole way of each track to its next joint is taken up and laid anew: for a part whose pads now lie
+ *  on tracks that belong to others of its pads. */
+export function relay(before: Circuit, now: Circuit, ties: Tie[]): { tracks: Track[]; vias: Pcb['vias']; lost: number } {
+  const old = copperOf(before), mine = new Map(ties.map((t) => [t.id, t])), seen = new Set<string>(), jobs: { t: Track; ends: { ref?: string; p: Pt }[] }[] = [];
+  for (const tie of ties) {
+    if (seen.has(tie.id)) continue;
+    const t = before.pcb!.tracks.find((x) => x.id === tie.id)!, way = chainOf(old, tie.id) ?? { ids: [tie.id], pts: [t.a, t.b] };
+    way.ids.forEach((id) => seen.add(id));
+    // An end is on a pad of the moved parts when the track there is tied to it.
+    const end = (p: Pt) => { for (const id of way.ids) { const q = mine.get(id), u = q && before.pcb!.tracks.find((x) => x.id === id)!; if (q?.a && same(u!.a, p)) return { ref: q.a, p }; if (q?.b && same(u!.b, p)) return { ref: q.b, p }; } return { p }; };
+    jobs.push({ t, ends: [end(way.pts[0]), end(way.pts.at(-1)!)] });
+  }
+  const rest: Circuit = { ...now, pcb: { ...now.pcb!, tracks: now.pcb!.tracks.filter((t) => !seen.has(t.id)), vias: [...now.pcb!.vias] } }, bare = copperOf(rest);
+  let lost = 0;
+  for (const { t, ends } of jobs) {
+    const cu = copperOf(rest), node = old.node.get(t.id)!, own = new Set<string>(), bit = BIT[t.layer];
+    for (const n of family(old, node)) for (const x of old.members.get(n) ?? []) { const m = cu.node.get(x.ref); if (m) own.add(m); }
+    const stops = ends.map((e) => { const pad = e.ref ? bare.items.find((x) => x.kind === 'pad' && x.ref === e.ref) : undefined; return pad ? { p: { ...pad.c }, mask: pad.mask } : { p: e.p, mask: bit }; });
+    if (same(stops[0].p, stops[1].p)) continue;
+    const cls = classOf(rest.pcb!, rest.pcb!.nets.find((n) => old.nets.get(node)?.has(n.id))), via = { d: snap(mm(cls.via)), h: snap(mm(cls.drill)) };
+    const f = search(new Space(rest, own), [stops[0]], [stops[1]], { w: t.w, layers: layersOf(rest.pcb!), vias: kindsOf([via]), margin: 12 });
+    if (!f) { lost++; continue; }
+    for (const l of f.legs) for (const s of lines(l.layer ?? t.layer, t.w, l.pts)) rest.pcb!.tracks.push({ id: nextId([...rest.pcb!.tracks, ...before.pcb!.tracks], 't'), ...s });
+    for (const v of f.vias) rest.pcb!.vias.push({ id: nextId([...rest.pcb!.vias, ...before.pcb!.vias], 'v'), ...v });
+  }
+  return { tracks: rest.pcb!.tracks, vias: rest.pcb!.vias, lost };
+}
+
 /** The tracks of moved parts, led to where their pads are now. `before`: the circuit as it was, `now`: with the parts moved
  *  (its tracks still the old ones). `careful`: where that breaks a rule, a new way is looked for (when the part is dropped).
  *  Returns the board's tracks and vias. */

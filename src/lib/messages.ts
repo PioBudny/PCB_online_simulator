@@ -14,7 +14,7 @@ import { GATE_SHOWN, SHOWN, STAGES, hertz, oscillators } from './crystal';
 
 /** A diagnostic: what happened and why (`text`), and what to change (`fix`). `part` is the part it is about (shown in its hover tip),
  *  `wire` the cable, `track` the track, via or area it is about, `at` the spot on the board. */
-export type Msg = { track?: string; rule?: string; level: 'error' | 'warn' | 'info'; text: string; fix?: string; part?: string; wire?: string; at?: Pt };
+export type Msg = { track?: string; rule?: string; level: 'error' | 'warn' | 'info'; text: string; fix?: string; part?: string; wire?: string; at?: Pt; /** Turning this part round (`swapLegs`) puts it right. */ swap?: string };
 
 /** A resistor with this many times its rated power burns: it is drawn scorched (the simulation keeps its resistance). */
 const BURNS = 4;
@@ -94,7 +94,7 @@ export function diagnose(c: Circuit, r: Result, wiring: WiringHints = wiringHint
       else if (i > 0.03)
         out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name}: ${amps(i)} flows, but the LED is rated for about 20 mA.`, fix: ledFix(inst, wiring.top || span(r), wiring.series.get(inst.id)) });
       else if (v('k') - v('a') > 1)
-        out.push({ part: inst.id, level: 'info', at: pins[0], text: tr`${name} is reversed and does not light.`, fix: tr("The longer leg (anode) must face the battery's plus: select the LED and rotate it with R.") });
+        out.push({ part: inst.id, level: 'info', at: pins[0], text: tr`${name} is reversed and does not light.`, fix: tr('Its plus leg (anode) must be on the side of the battery’s plus. Use “Swap its legs” here or in its window (right-click); turning it with R takes its tracks along.'), swap: inst.id });
     }
     if ((inst.type === 'rgbled' || inst.type === 'seg7') && r.failed.has(inst.id))
       out.push({ part: inst.id, level: 'error', at: pins[0], text: tr`${name} burnt out: one of its LEDs got too much current (${burnReason(c, r, inst.id)}).`, fix: tr('Give every color or segment its own resistor (330 Ω–1 kΩ), then Reset the simulation.') });
@@ -121,7 +121,7 @@ export function diagnose(c: Circuit, r: Result, wiring: WiringHints = wiringHint
     } else if (inst.type === 'psu' && +inst.p.iLimit && Math.abs(i) >= 0.98 * +inst.p.iLimit)
       out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name} is at its current limit (${amps(+inst.p.iLimit)}), so its voltage dropped to ${si(v('pos') - v('neg'), 'V')}.`, fix: tr('Look for a part that takes too much current (a missing resistor, a short), or raise the limit.') });
     if (inst.type === 'electrolytic' && v('neg') - v('pos') > 1)
-      out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name} is reversed: ${si(v('neg') - v('pos'), 'V')} the wrong way round. A real one heats up and can burst.`, fix: tr('Turn it round: the leg on the side with the stripe goes to −.') });
+      out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name} is reversed: ${si(v('neg') - v('pos'), 'V')} the wrong way round. A real one heats up and can burst.`, fix: tr('Turn it round: the leg on the side with the stripe goes to −.'), swap: inst.id });
     const supply = wiring.supply.get(inst.id);
     if (supply && v(supply[1]) - v(supply[0]) > 0.5)
       out.push({ part: inst.id, level: 'error', at: pins[0], text: tr`${name}: + and − of its supply are swapped. A real chip would be destroyed.`, fix: tr('Swap the two supply wires.') });

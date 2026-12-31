@@ -19,7 +19,7 @@ import { pairDims, pairEnd, pairOf, pairPlan, type PairPlan, type PairState } fr
 import { airwires, declare, foreign, newNet, syncNets } from './ratsnest';
 import type { Violation } from './drc';
 import { gridOptions, viaGrid, zoneVias, type GridOptions, type GridPlace } from './viagrid';
-import { apply, dragTrack, dragVia, finish, follow, itemAt, loops, merge, route, snapAt, splitAt, tiesOf, viaPlan, type From, type Plan, type Tie, type ViaSize } from './router';
+import { apply, dragTrack, dragVia, finish, follow, itemAt, joins, loops, merge, relay, route, snapAt, splitAt, tiesOf, viaPlan, type From, type Plan, type Tie, type ViaSize } from './router';
 import { ALL, BIT, classOf, layersOf, mm, nextId, snap, spanMask, toMm, type Cut, type Layer, type Net, type Pcb, type TextLayer } from './types';
 
 export type ToolName = 'select' | 'route' | 'pair' | 'tune' | 'via' | 'zone' | 'text' | 'shape' | 'cable' | 'connect' | 'measure';
@@ -836,7 +836,16 @@ export class BoardTool {
     if (change.side === undefined && 'side' in change) delete next.side;
     if (!next.fp) delete next.fp;
     if (!force && collides(base, next)) return false;
-    const now = this.moved(base, base.parts.map((p) => (p.id === id ? next : p)), this.tiesFor(base, new Set([id])), true);
+    const ties = this.tiesFor(base, new Set([id])), parts = base.parts.map((p) => (p.id === id ? next : p));
+    let now = this.moved(base, parts, ties, true);
+    // Turned onto its own tracks: their ways are laid anew. What would still join pads that were apart is not done.
+    if ('rot' in change && joins(base, now)) {
+      const bare: Circuit = { ...base, parts, wires: structuredClone(base.wires) }, f = relay(base, bare, ties);
+      now = { ...bare, pcb: { ...base.pcb!, tracks: f.tracks, vias: f.vias } };
+      syncEnds(now);
+      if (joins(base, now)) { if (!force) return false; }
+      else if (f.lost) this.host.tell(tr('A track found no way to the pad where it is now and was taken off.'), true);
+    }
     this.host.snapshot();
     const c = this.host.circuit(), k = c.parts.findIndex((p) => p.id === id);
     c.parts[k] = structuredClone(next);

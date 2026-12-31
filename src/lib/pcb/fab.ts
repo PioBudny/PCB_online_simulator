@@ -4,12 +4,12 @@
 import type { Circuit, Pt } from '../circuit';
 import { bom, csvField, specOf } from '../bom';
 import { PART } from '../parts';
-import { area } from '../place';
 import { copperOf, type Item } from './copper';
 import { cutRing, edgeOf } from './edge';
-import { footprintOf, offBoard } from './footprints';
+import { footprintOf, offBoard, standardTurn } from './footprints';
 import { inside } from './geom';
-import { strokesOf, textLines } from './strokes';
+import { PRINT, printOf } from './silk';
+import { textLines } from './strokes';
 import { kindOf } from './stack';
 import { BIT, LAYER_NAMES, layersOf, mm, toMm, type Layer } from './types';
 
@@ -94,9 +94,7 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
     const print = new Gerber(attributes(`Legend,${top ? 'Top' : 'Bot'}`), h);
     for (const p of c.parts) {
       if (offBoard(p.type) || (p.side === 'b') === top) continue;
-      const a = area(p), m = top ? 1 : -1, x = (a.x0 + a.x1) / 2, y = a.y0 - 0.3;
-      print.line([{ x: a.x0, y: a.y0 }, { x: a.x1, y: a.y0 }, { x: a.x1, y: a.y1 }, { x: a.x0, y: a.y1 }, { x: a.x0, y: a.y0 }], mm(0.15));
-      for (const l of strokesOf(p.id, mm(1))) print.line(l.map((q) => ({ x: x + m * q.x, y: y + q.y })), mm(0.15));
+      for (const l of printOf(p)) print.line(l, PRINT);
     }
     for (const t of b.texts ?? []) if (t.layer === `${side}S`) for (const l of textLines(t)) print.line(l, mm(t.w));
     // No print on pads.
@@ -127,12 +125,12 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
   for (const v of blind.values()) { const k = `${layers.indexOf(v.from!) + 1},${layers.indexOf(v.to!) + 1},${kindOf(b, v) === 'buried' ? 'Buried' : 'Blind'}`; (spans.get(k) ?? spans.set(k, []).get(k)!).push({ p: v, d: toMm(v.h) }); }
   for (const [k, holes] of [...spans].sort()) { const [i, j] = k.split(','); add(`PTH-L${i}-L${j}.drl`, `Plated holes, layers ${i} to ${j}`, drill(holes, true, k)); }
 
-  // Places of the parts: the middle of their pads; turned counterclockwise, as KiCad writes it.
+  // Places of the parts: the middle of their pads; turned counterclockwise from how KiCad's library has the case.
   const rows = c.parts.filter((p) => PART[p.type] && !offBoard(p.type) && p.type !== 'hole').map((p) => {
     const own = pads.filter((x) => x.ref.startsWith(`${p.id}.`)), s = specOf(p);
     const mid = (k: 'x' | 'y') => (Math.min(...own.map((x) => x[`${k}0`])) + Math.max(...own.map((x) => x[`${k}1`]))) / 2;
     const x = own.length ? mid('x') : p.x, y = own.length ? mid('y') : p.y;
-    return [p.id, s.value || s.item || s.kind, footprintOf(p).id || s.pkg || 'THT', toMm(x).toFixed(4), toMm(h - y).toFixed(4), String(((p.side ? 180 : 360) - p.rot * 90 + 360) % 360), p.side ? 'bottom' : 'top'];
+    return [p.id, s.value || s.item || s.kind, footprintOf(p).id || s.pkg || 'THT', toMm(x).toFixed(4), toMm(h - y).toFixed(4), String(standardTurn(p)), p.side ? 'bottom' : 'top'];
   });
   const csv = (l: string[][]) => l.map((r) => r.map(csvField).join(',')).join('\r\n') + '\r\n';
   add('pos.csv', 'Places of the parts (pos, CPL)', csv([['Designator', 'Val', 'Package', 'Mid X', 'Mid Y', 'Rotation', 'Layer'], ...rows]));

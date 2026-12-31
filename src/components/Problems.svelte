@@ -4,7 +4,7 @@
 
   /** The problems button of the menu bar: the number of current diagnostics, and a list of them. Picking one
    *  selects the part or wire it is about (`onpick`). */
-  let { messages, onpick }: { messages: Msg[]; onpick: (m: Msg) => void } = $props();
+  let { messages, onpick, onswap }: { messages: Msg[]; onpick: (m: Msg) => void; onswap: (id: string) => void } = $props();
   let open = $state(false);
   let root: HTMLElement;
 
@@ -49,6 +49,7 @@
             <span class="text">{m.text}</span>
             {#if m.fix}<span class="fix"><b>{tr('Fix:')}</b> {m.fix}</span>{/if}
           </button>
+          {#if m.swap}<button class="do" data-swap={m.swap} onclick={() => ((open = false), onswap(m.swap!))}>{tr('Swap its legs')}</button>{/if}
         </li>
       {/each}
     </ul>
@@ -72,6 +73,7 @@
   .item { display: flex; flex-direction: column; gap: 0.1rem; width: 100%; text-align: left; border: none; border-radius: 0; background: none; padding: 0.4rem 0.7rem 0.4rem 0.6rem; border-left: 3px solid; font-size: 0.8rem; line-height: 1.35; color: var(--fg); }
   .item:hover, .item:focus-visible { background: var(--hover); }
   li + li .item { border-top: 1px solid var(--line); }
+  .do { margin: 0 0.7rem 0.5rem; font-size: 0.8rem; }
   .head { font-size: 0.72rem; color: var(--muted); }
   .level { font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
   .error { border-left-color: var(--error); }

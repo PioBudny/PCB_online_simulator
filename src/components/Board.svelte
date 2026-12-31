@@ -581,7 +581,7 @@
     </defs>
 
     <g bind:this={world} class:flip={tool.flipped} transform={tool.flipped ? `translate(${pcb.w} 0) scale(-1 1)` : undefined}>
-    {#if edge.plain}<rect class="board" class:real class:clear={plate && real} class:chosen={selected === 'board'} width={pcb.w} height={pcb.h} rx="0.35" data-board />
+    {#if edge.plain}<rect class="board" class:real class:clear={plate && real} class:chosen={selected === 'board'} width={pcb.w} height={pcb.h} data-board />
     {:else}<path class="board" class:real class:clear={plate && real} class:chosen={selected === 'board'} d={boardD} fill-rule="evenodd" data-board />{/if}
     {#if !real && vb.w / tool.grid < 170}<path class="dotgrid" d={boardD} fill-rule="evenodd" fill="url(#dotgrid)" />{/if}
 

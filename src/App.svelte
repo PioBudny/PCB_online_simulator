@@ -56,6 +56,7 @@
   import { decode, WIRE_COLORS } from './lib/share';
   import { emptyDoc, type Circuit, type PartInst, type Doc, type Pt } from './lib/circuit';
   import { placeNew, nearestFree } from './lib/place';
+  import { swapLegs } from './lib/swap';
   import { EXAMPLES, example, isExample } from './lib/examples';
   import { BOARD_FILES } from './lib/boards';
   import { linkIsOld, restoreAutosave } from './lib/files';
@@ -348,6 +349,13 @@
     const p = circuit.parts.find((p) => p.id === selected);
     if (p && !tool.change(p.id, { rot: (p.rot + 1) % 4 })) files.tell(tr('There is no room to turn it here.'), true);
   };
+  /** Turns a part with two legs round, so that they change places. */
+  function swap(id: string) {
+    const before = copy();
+    snapshot();
+    if (!swapLegs(circuit, id)) (restore(before), files.tell(tr('Its pads lie unevenly, so it cannot be turned round in place.'), true));
+    selected = id;
+  }
   function remove() {
     if (schematic) return board?.remove?.();
     const ids = tool.group.length ? tool.group : selected && selected !== 'board' ? [selected] : [];
@@ -575,7 +583,7 @@
   <MenuBar {menus}>
     {#if failed}<span class="failed" role="status">{tr('Cannot solve this circuit – undo (Ctrl+Z)')}</span>{/if}
     {#if files.notice}<span class="notice" class:failed={files.notice.error} role={files.notice.error ? 'alert' : 'status'}>{files.notice.text}</span>{/if}
-    <Problems {messages} onpick={showProblem} />
+    <Problems {messages} onpick={showProblem} onswap={swap} />
     {#if settings.speedBar}
       <!-- Like Falstad's side bar: simulation speed and current dot speed always at hand. -->
       <label class="slider" title={tr`Simulation speed: ${si(settings.speed, 's')} of simulated time per second`}>
@@ -622,7 +630,7 @@
 </div>
 
 {#each pinned.filter((w) => w.sch === schematic && editable(w.id)) as w (w.key)}
-  <Inspector {circuit} {result} id={w.id} x={w.x} y={w.y} pinned series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (pinned = pinned.filter((o) => o !== w))} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} onfoot={(id) => openLibrary('feet', '', id)} onpart={editPart} tell={files.tell} />
+  <Inspector {circuit} {result} id={w.id} x={w.x} y={w.y} pinned series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (pinned = pinned.filter((o) => o !== w))} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} onfoot={(id) => openLibrary('feet', '', id)} onpart={editPart} onswap={swap} tell={files.tell} />
 {/each}
 {#if programFor && circuit.parts.some((p) => p.id === programFor)}
   {@const Pane = PART[circuit.parts.find((p) => p.id === programFor)!.type].program === 'hdl' ? HdlPane : ProgramPane}
@@ -630,7 +638,7 @@
 {/if}
 {#if editing && editable(editing.id)}
   {@const e = editing}
-  <Inspector {circuit} {result} {...e} series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (editing = null)} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} onfoot={(id) => ((editing = null), openLibrary('feet', '', id))} onpart={editPart} tell={files.tell}
+  <Inspector {circuit} {result} {...e} series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (editing = null)} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} onfoot={(id) => ((editing = null), openLibrary('feet', '', id))} onpart={editPart} onswap={swap} tell={files.tell}
     pin={(x, y) => ((pinned = [...pinned, { id: e.id, x, y, key: ++pins, sch: schematic }]), (editing = null))} />
 {/if}
 

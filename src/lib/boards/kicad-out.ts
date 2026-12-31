@@ -4,12 +4,14 @@ import type { Circuit, PartInst, Pt } from '../circuit';
 import { toBoard } from '../circuit';
 import { specOf } from '../bom';
 import { PART } from '../parts';
+import { area } from '../place';
 import { copperOf } from '../pcb/copper';
 import { cutRing, edgeOf } from '../pcb/edge';
-import { bodyBox, footprintOf, offBoard } from '../pcb/footprints';
+import { bodyBox, footprintOf, offBoard, standardTurn } from '../pcb/footprints';
 import { inside } from '../pcb/geom';
+import { marksOf } from '../pcb/silk';
 import { FINISHES, MASKS, MATERIALS, kindOf, stackOf, thickness } from '../pcb/stack';
-import { classesOf, classOf, layersOf, toMm, type Layer, type TextLayer } from '../pcb/types';
+import { classesOf, classOf, layersOf, mm, toMm, type Layer, type TextLayer } from '../pcb/types';
 import { n4, word, write, type List } from './kicad-list';
 import { numbered } from './match';
 
@@ -74,17 +76,21 @@ export function kicadPcb(c: Circuit, title: string): string {
     ['copper_finish', FINISHES[b.stack?.finish ?? 'enig']?.name ?? 'ENIG'], ['dielectric_constraints', word('no')]];
 
   const parts = c.parts.filter((p) => PART[p.type] && !offBoard(p.type)).map((p): List => {
-    const f = footprintOf(p), back = p.side === 'b', S = back ? 'B' : 'F', turn = (((back ? 2 : 4) - p.rot) * 90 + 360) % 360, a = (turn * Math.PI) / 180, s = specOf(p), num = numbered(PART[p.type], f);
+    const f = footprintOf(p), back = p.side === 'b', S = back ? 'B' : 'F', turn = standardTurn(p), a = (turn * Math.PI) / 180, s = specOf(p), num = numbered(PART[p.type], f);
     /** A place of the part, in the directions of KiCad's footprint. */
-    const local = (x: number, y: number): Pt => { const q = toBoard(p, x, y), [dx, dy] = [q.x - p.x, q.y - p.y]; return { x: dx * Math.cos(a) - dy * Math.sin(a), y: dx * Math.sin(a) + dy * Math.cos(a) }; };
-    const [x0, y0, x1, y1] = bodyBox(p), [u, v] = [local(x0, y0), local(x1, y1)], lo = { x: Math.min(u.x, v.x), y: Math.min(u.y, v.y) }, hi = { x: Math.max(u.x, v.x), y: Math.max(u.y, v.y) }, mid = (lo.x + hi.x) / 2;
+    const into = (q: Pt): Pt => { const [dx, dy] = [q.x - p.x, q.y - p.y]; return { x: dx * Math.cos(a) - dy * Math.sin(a), y: dx * Math.sin(a) + dy * Math.cos(a) }; }, local = (x: number, y: number) => into(toBoard(p, x, y));
+    const [x0, y0, x1, y1] = bodyBox(p), [u, v] = [local(x0, y0), local(x1, y1)], lo = { x: Math.min(u.x, v.x), y: Math.min(u.y, v.y) }, hi = { x: Math.max(u.x, v.x), y: Math.max(u.y, v.y) };
+    // The texts stand upright over and under the part, whichever way it is turned.
+    const on = area(p), over = into({ x: (on.x0 + on.x1) / 2, y: on.y0 - mm(1) }), under = into({ x: (on.x0 + on.x1) / 2, y: on.y1 + mm(1) });
     const frame = (layer: string, w: number, by = 0): List => ['fp_rect', ['start', toMm(lo.x) - by, toMm(lo.y) - by], ['end', toMm(hi.x) + by, toMm(hi.y) + by], stroke(w), ['fill', word('none')], ['layer', layer], uuid()];
-    const text = (name: string, value: string, at: [number, number], layer: string, hide = false): List => ['property', name, value, ['at', ...at, turn], ['layer', layer], ...(hide ? [['hide', word('yes')] as List] : []), uuid(), font(1, 0.15, back)];
+    const text = (name: string, value: string, at: [number, number], layer: string, hide = false): List => ['property', name, value, ['at', ...at, 0], ['layer', layer], ...(hide ? [['hide', word('yes')] as List] : []), uuid(), font(1, 0.15, back)];
     const lib = libraryName(p), [where, name] = lib.split(':');
     return ['footprint', lib, ['layer', `${S}.Cu`], uuid(), ['at', toMm(p.x), toMm(p.y), turn], ['descr', `${PART[p.type].name}${f.name ? `, ${f.name}` : ''}`],
-      text('Reference', p.id, [toMm(mid), toMm(lo.y) - 1], `${S}.SilkS`), text('Value', s.value || s.item || s.kind || PART[p.type].name, [toMm(mid), toMm(hi.y) + 1], `${S}.Fab`),
+      text('Reference', p.id, [toMm(over.x), toMm(over.y)], `${S}.SilkS`), text('Value', s.value || s.item || s.kind || PART[p.type].name, [toMm(under.x), toMm(under.y)], `${S}.Fab`),
       ['attr', word(f.smd ? 'smd' : 'through_hole')],
-      frame(`${S}.SilkS`, 0.12, 0.1), frame(`${S}.Fab`, 0.1), frame(`${S}.CrtYd`, 0.05, 0.25),
+      frame(`${S}.SilkS`, 0.12, 0.1),
+      ...marksOf(p).flatMap((l) => l.slice(1).map((q, k): List => ['fp_line', xy('start', into(l[k])), xy('end', into(q)), stroke(0.12), ['layer', `${S}.SilkS`], uuid()])),
+      frame(`${S}.Fab`, 0.1), frame(`${S}.CrtYd`, 0.05, 0.25),
       ...f.pads.map((q, k): List => {
         const at = local(q.x, q.y), far = !!q.far !== back ? 'B' : 'F', ref = `${p.id}.${q.pin}`, name = nets.of(ref);
         const angle = (((-(back ? -(q.turn ?? 0) : q.turn ?? 0) - p.rot * 90) % 360) + 360) % 360, plain = q.shape === 'round';
