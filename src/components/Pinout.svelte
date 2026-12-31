@@ -3,11 +3,22 @@
   import { tr } from '../lib/i18n';
   import { nameOf, pinText } from '../lib/parts/names';
   import { PART } from '../lib/parts';
+  import { choicesFor, familyOf, type Choice } from '../lib/parts/families';
+  import type { Params } from '../lib/parts/types';
+  import { footprintsOf, offBoard, smdOf } from '../lib/pcb/footprints';
   import { symbolOf } from '../lib/schematic/symbols';
 
   /** Pinout of a part type (right click in the components panel): the part as it sits on the board and its
    *  schematic symbol, each pin numbered, and a list of what every pin does. `top`: preferred top edge, `right`: distance of the right edge from the window's right (px). */
-  let { type, top, right, close, remove }: { type: string; top: number; right: number; close: () => void; remove?: (type: string) => void } = $props();
+  let { type: first, top, right, close, remove, add }: { type: string; top: number; right: number; close: () => void; remove?: (type: string) => void; /** puts the chosen model in the chosen case on the board */ add?: (type: string, params: Params, fp?: string) => void } = $props();
+
+  /** The model chosen (one of the family of the entry) and its case; the entry's own first. */
+  const choices = $derived(choicesFor(first, (t) => PART[t])), start = $derived(choices.find((c) => c.type === first && c.model === (PART[first].defaults.model ?? '')) ?? choices[0]);
+  let taken = $state<Choice | null>(null), fp = $state('');
+  const choice = $derived(taken ?? start), type = $derived(choice.type), groups = $derived([...new Set(choices.map((c) => c.group))].map((g) => ({ g, list: choices.filter((c) => c.group === g) })));
+  const feet = $derived(offBoard(type) ? [] : footprintsOf(type));
+  $effect(() => { fp = feet.length ? smdOf(type, { ...PART[type].defaults, ...(choice.model && { model: choice.model }) }) ?? '' : ''; });
+  const place = () => { add!(type, choice.model ? { model: choice.model } : {}, feet.length ? fp : undefined); close(); };
 
   const def = $derived(PART[type]);
   const sym = $derived(symbolOf(type));
@@ -56,9 +67,26 @@
 
 <div class="pinout" bind:this={win} use:floating style:top="{y}px" style:right="{right}px" role="dialog" aria-label={tr`Pinout of ${nameOf(def)}`}>
   <header>
-    <h2>{nameOf(def)} <small>{tr('pinout')}</small></h2>
+    <h2>{familyOf(first) ? tr(familyOf(first)!.name) : nameOf(def)}{#if familyOf(first) || choices.length > 1}{' '}<small>{tr(choice.name)}</small>{/if}</h2>
     <button aria-label={tr('Close')} onclick={close}>✕</button>
   </header>
+  {#if add}
+    <div class="choose">
+      {#if choices.length > 1}
+        <label>{tr('Model')}
+          <select size={Math.min(8, choices.length + (groups.length > 1 ? groups.length : 0))} data-variant value={`${choice.type}|${choice.model}`} onchange={(e) => (taken = choices.find((c) => `${c.type}|${c.model}` === e.currentTarget.value) ?? null)} ondblclick={place}>
+            {#each groups as { g, list }}
+              {#if groups.length > 1}<optgroup label={tr(g)}>{#each list as c}<option value={`${c.type}|${c.model}`}>{tr(c.name)}</option>{/each}</optgroup>{:else}{#each list as c}<option value={`${c.type}|${c.model}`}>{tr(c.name)}</option>{/each}{/if}
+            {/each}
+          </select>
+        </label>
+      {/if}
+      {#if feet.length}
+        <label>{tr('Case')}<select bind:value={fp} data-variant-foot>{#each feet as f}<option value={f.id}>{f.smd ? f.name : tr('Through hole')}</option>{/each}</select></label>
+      {/if}
+      <button class="put" data-variant-add onclick={place}>{tr('Place this one')}</button>
+    </div>
+  {/if}
   <div class="pictures">
     <figure>
       <svg viewBox={artBox} class="art" aria-hidden="true">
@@ -90,7 +118,7 @@
     <div class="imported">
       {#if def.detail}<p>{def.detail(def.defaults)}</p>{/if}
       {#if def.imported.notes.length}<details><summary>{tr`Not simulated (${def.imported.notes.length})`}</summary><ul>{#each def.imported.notes as n}<li>{tr(n)}</li>{/each}</ul></details>{/if}
-      {#if remove}<button class="remove" onclick={() => remove(type)}>{tr('Remove part type')}</button>{/if}
+      {#if remove}<button class="remove" onclick={() => remove(first)}>{tr('Remove part type')}</button>{/if}
     </div>
   {/if}
 </div>
@@ -101,6 +129,11 @@
   h2 { font-size: 0.95rem; margin: 0.6rem 0 0.4rem; }
   h2 small { font-weight: normal; color: var(--muted); }
   header button { border: none; background: none; }
+  .choose { display: grid; gap: 0.4rem; margin-bottom: 0.6rem; }
+  .choose label { display: grid; gap: 0.15rem; color: var(--muted); }
+  .choose select { width: 100%; }
+  .choose select[size] { padding: 0.2rem; }
+  .put { background: var(--accent); border-color: var(--accent); color: #fff; }
   .pictures { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
   figure { margin: 0; background: var(--stage); border: 1px solid var(--line); border-radius: 6px; padding: 0.3rem; }
   figcaption { font-size: 0.72rem; color: var(--muted); text-align: center; }

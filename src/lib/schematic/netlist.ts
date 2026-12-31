@@ -27,11 +27,12 @@ export type Nets = Map<string, string>;
 export function schNets(c: Circuit, s: Schematic): Nets {
   const j = new Joint();
   for (const [a, b] of s.wires) j.join(a, b);
-  for (const p of s.power) j.join(`${p.id}.p`, `power:${p.kind}:${p.name}`);
+  // A port and the pin of its name on the block of its sheet are one net, on that sheet alone.
+  for (const p of s.power) j.join(`${p.id}.p`, p.kind === 'port' ? `${s.on?.[p.id] ?? ''}.${p.name}` : `power:${p.kind}:${p.name}`);
   // Pins a part joins inside (the legs of a push button).
   for (const inst of c.parts) for (const group of symbolOf(inst.type).merge ?? []) for (const p of group.slice(1)) j.join(`${inst.id}.${group[0]}`, `${inst.id}.${p}`);
   const out: Nets = new Map();
-  for (const inst of c.parts) if (PART[inst.type]) for (const pin of schPins(inst.type)) out.set(`${inst.id}.${pin}`, j.find(`${inst.id}.${pin}`));
+  for (const inst of c.parts) if (PART[inst.type] || inst.type[0] === '#') for (const pin of schPins(inst.type)) out.set(`${inst.id}.${pin}`, j.find(`${inst.id}.${pin}`));
   return out;
 }
 

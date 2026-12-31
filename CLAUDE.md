@@ -9,7 +9,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 
 ## Save tokens
 - Read only the files the task needs. Every source file starts with a comment that says what it holds: `head -3` first.
-- Never read `package-lock.json`, `public/firmware/*`, `src/lib/arduino-examples.ts`, `src/lib/examples-data.json`,
+- Never read `package-lock.json`, `public/firmware/*`, `public/kicad/*`, `src/lib/arduino-examples.ts`, `src/lib/examples-data.json`,
   `scripts/examples/circuits.json`, `src/lib/lang/*`, `src/lib/parts/pcb-*.ts` (generated) or `samples/` unless the task is about them.
 - Big files: search them (`grep -n`) and read the part you need: `src/lib/scene3d.ts` (3D), `src/App.svelte`,
   `src/components/Board.svelte` (2D), `src/lib/pcb/tool.svelte.ts`, `e2e/app.spec.ts`.
@@ -46,9 +46,12 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Gerber, drill, pos, parts list | `lib/pcb/fab.ts`, `lib/zip.ts`, `components/FabDialog.svelte` | `pcb/fab`, e2e `design` |
 | Gerber and drill files read back, the viewer | `lib/pcb/gerber.ts`, `lib/zip.ts`, `components/GerberDialog.svelte` | `pcb/gerber`, e2e `design` |
 | Import of KiCad and Altium boards | `lib/boards/` (`kicad.ts`, `altium.ts` + `cfb.ts` → `raw.ts`, `match.ts`), `components/ImportDialog.svelte` | `boards/boards`, e2e `import` |
+| Libraries: search, KiCad's and Altium's files, models for them | `lib/library.ts` (lists in `public/kicad`), `library-files.ts` (opened files), `library-part.ts`, `library-models.ts`, `boards/kicad-lib.ts`, `boards/altium-lib.ts`, `components/LibraryDialog.svelte` | `library-part`, `boards/boards`, e2e `library` |
+| Own footprints, symbols and parts; editors | `lib/pcb/ownfp.ts`, `fpgen.ts`, `fpview.ts`, `lib/schematic/draw.ts`, `components/FootprintEditor.svelte`, `PartEditor.svelte` | `schematic/draw`, e2e `library` |
+| Kinds of parts with their models (right-click in the list), changed pins | `lib/parts/families.ts`, `components/Pinout.svelte`, `lib/pcb/variants.ts` | `families`, `pcb/variants`, e2e `library` |
 | Export to KiCad (board, rules, schematic) | `lib/boards/kicad-out.ts`, `kicad-sch.ts`, `kicad-list.ts`, `lib/schematic/shapes.ts` (`KICAD_OUT=<folder>` keeps the test's files) | `boards/kicad-out`, e2e `design` |
 | 2D board / 3D board (tools and overlays in 3D: the 2D board's SVG laid on the 3D board, `lib/plate.ts`) | `components/Board.svelte`, `BoardTools.svelte` / `components/Board3D.svelte` + `lib/scene3d.ts`, `lib/pcb/paint.ts` (the made board), `lib/wires3d.ts` | e2e `board`, `view3d` |
-| Schematic | `lib/schematic/*`, `components/Schematic.svelte` | `schematic/*`, e2e `schematic` |
+| Schematic; sheets with blocks and ports (one list of parts, `Schematic.on` says where each is drawn) | `lib/schematic/*` (`sheets.ts`), `components/Schematic.svelte` | `schematic/*`, e2e `schematic` |
 | Ready circuits (Circuits menu) | `lib/examples.ts`; made by `scripts/examples/make.test.ts` from `circuits.json` | `examples` |
 | Displays (LCD, OLED), I²C bus, libraries for programs | `lib/parts/display.ts`, `lib/displays.ts`, Waveshare OLEDs `lib/parts/oled-modules.ts` + `lib/oleds.ts`, `lib/i2c.ts`, `lib/engine/module.ts`, `lib/micropython.ts`, `tools/arduino/libraries` | `displays`, `oleds`, `arduino/compile` |
 | Parts (one file per kind, registry in `lib/parts/index.ts`, shape in `types.ts`) | `lib/parts/*` (tables of real models: `discrete-models`, `opamp-models`, `logic-chips`; types made from them: `discretes`, `power`, `analog`, `analog-more`, `passive-more`) | `parts`, `ics`, `digital`, `families`, `logic-chips`, `real-parts`, `power-parts` |

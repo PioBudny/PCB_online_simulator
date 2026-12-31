@@ -9,7 +9,7 @@
 import type { Circuit } from '../circuit';
 import { PART } from '../parts';
 import { groups, schNets, type Nets } from './netlist';
-import { POWER, dirWorld, extent, schPins, symbolOf, toWorld, type Box } from './symbols';
+import { powerSym, dirWorld, extent, schPins, symbolOf, toWorld, type Box } from './symbols';
 import type { Place, Power, SchWire, Schematic } from './types';
 import { captions, wireGroups } from './route';
 
@@ -18,16 +18,16 @@ const GAP = 4;
 
 /** Sources, their plus and minus pins, the ground net (minus of the main source) and the supply net (its plus, if it
  *  is a DC source). */
-export function roles(c: Circuit, nets: Nets) {
+export function roles(c: Circuit, nets: Nets, ground?: string) {
   const sources = new Map<string, { pos: string; neg: string; dc: boolean }>();
   for (const inst of c.parts) {
-    const el = PART[inst.type].sim(inst.p).find((e) => SOURCES.has(e.kind));
+    const el = PART[inst.type]?.sim(inst.p).find((e) => SOURCES.has(e.kind));
     if (el) sources.set(inst.id, { pos: el.pins[0], neg: el.pins[1], dc: el.kind !== 'signal_gen' });
   }
   const main = [...sources].find(([, s]) => s.dc) ?? [...sources][0];
   return {
     sources,
-    gnd: main && nets.get(`${main[0]}.${main[1].neg}`),
+    gnd: ground ?? (main && nets.get(`${main[0]}.${main[1].neg}`)),
     supply: main?.[1].dc ? nets.get(`${main[0]}.${main[1].pos}`) : undefined,
   };
 }
@@ -37,7 +37,7 @@ const sink = (c: Circuit, id: string) => {
   const inst = c.parts.find((p) => p.id === id)!;
   return inst.type === 'scope' || (inst.type === 'multimeter' && inst.p.mode !== 'A');
 };
-const attached = (c: Circuit, id: string) => schPins(c.parts.find((p) => p.id === id)!.type).length === 1;
+const attached = (c: Circuit, id: string) => !id.startsWith('$S') && schPins(c.parts.find((p) => p.id === id)!.type).length === 1;
 
 const ORIENT: Place[] = [0, 1, 2, 3].flatMap((rot) => [false, true].map((flip) => ({ x: 0, y: 0, rot, flip })));
 const grow = (b: Box, m: number): Box => [b[0] - m, b[1] - m, b[2] + m, b[3] + m];
@@ -67,8 +67,9 @@ function reserve(c: Circuit, id: string, at: Place, nets: Nets, gnd?: string): B
 }
 
 /** Full automatic layout of a circuit with these connections. */
-export function layout(c: Circuit, nets: Nets = schNets(c, c.sch!)): Schematic {
-  const { sources, gnd, supply } = roles(c, nets);
+/** `ground`: the net that is ground, when no source on the sheet says it. */
+export function layout(c: Circuit, nets: Nets = schNets(c, c.sch!), ground?: string): Schematic {
+  const { sources, gnd, supply } = roles(c, nets, ground);
   const ids = c.parts.map((p) => p.id);
   const pinsOf = (id: string) => schPins(c.parts.find((p) => p.id === id)!.type).map((pin) => `${id}.${pin}`);
   const netParts = new Map<string, string[]>();
@@ -116,7 +117,7 @@ export function layout(c: Circuit, nets: Nets = schNets(c, c.sch!)): Schematic {
     };
     let best = ORIENT[0];
     let score = -Infinity;
-    for (const o of ORIENT) {
+    for (const o of id.startsWith('$S') ? ORIENT.slice(0, 1) : ORIENT) { // the block of a sheet stands upright
       let s = -0.01 * o.rot - (o.flip ? 0.05 : 0);
       for (const [pin, [, , dx, dy]] of Object.entries(sym.pins)) {
         const d = dirWorld(o, dx, dy);
@@ -182,7 +183,7 @@ export function layout(c: Circuit, nets: Nets = schNets(c, c.sch!)): Schematic {
   for (const id of ids.filter((id) => attached(c, id) && !sink(c, id))) {
     const ref = pinsOf(id)[0];
     const there = [...(placed.get(nets.get(ref)!) ?? [])].sort((a, b) => a.y - b.y || b.x - a.x)[0];
-    const base = there ? { x: there.x + 1, y: there.y - 2 } : { x: x0, y: 0 };
+    const base = there ? { x: there.x + 1, y: there.y - 2 } : { x: Math.round(x0), y: 0 };
     spot: for (let k = 0; k < 40; k++)
       for (const dx of [0, 1, -1, 2, -2, 3]) {
         const p = { x: base.x + dx, y: base.y - k, rot: 3 };
@@ -191,15 +192,15 @@ export function layout(c: Circuit, nets: Nets = schNets(c, c.sch!)): Schematic {
           break spot;
         }
       }
-    if (!at[id]) put(id, { x: x0, y: bottom + 3, rot: 3 });
+    if (!at[id]) put(id, { x: Math.round(x0), y: Math.round(bottom + 3), rot: 3 });
   }
-  return rewire(c, { at, power: [], wires: [] }, nets);
+  return rewire(c, { at, power: [], wires: [] }, nets, ground);
 }
 
 /** Wires the nets between the placed symbols: a ground symbol at every ground pin, the shortest tree
  *  (by grid distance) between the pins of every other net. Keeps the placements, replaces wires and power symbols. */
-export function rewire(c: Circuit, s: Schematic, nets: Nets): Schematic {
-  const { gnd } = roles(c, nets);
+export function rewire(c: Circuit, s: Schematic, nets: Nets, ground?: string): Schematic {
+  const { gnd } = roles(c, nets, ground);
   const power: Power[] = [];
   const wires: SchWire[] = [];
   const pos = (ref: string) => {
@@ -249,7 +250,7 @@ export function freeSpot(c: Circuit, s: Schematic, type: string, near?: { x: num
       const sym = symbolOf(inst.type);
       return [extent(sym, at), ...captions(c, [{ ref: id, sym, at }]).map((t) => t.box)].map((b) => grow(b, 0.5));
     }),
-    ...s.power.map((p) => grow(extent(POWER[p.kind], p), 0.5)),
+    ...s.power.map((p) => grow(extent(powerSym(p), p), 0.5)),
   ];
   const sym = symbolOf(type);
   // Room for the new symbol and its caption (above it, or right of a tall symbol).
@@ -270,11 +271,15 @@ export function freeSpot(c: Circuit, s: Schematic, type: string, near?: { x: num
 }
 
 /** The circuit's schematic with a place for every part, and without what belonged to parts that are gone. */
-export function syncSchematic(c: Circuit): Schematic {
+export function syncSchematic(c: Circuit, on = ''): Schematic {
   const s = c.sch!, ids = new Set(c.parts.map((p) => p.id));
-  const pins = new Set([...c.parts.flatMap((p) => schPins(p.type).map((pin) => `${p.id}.${pin}`)), ...s.power.map((p) => `${p.id}.p`)]);
-  const next: Schematic = { at: Object.fromEntries(Object.entries(s.at).filter(([id]) => ids.has(id))), power: s.power, wires: s.wires.filter((w) => w.every((r) => pins.has(r))) };
-  for (const inst of c.parts) if (!next.at[inst.id]) next.at[inst.id] = freeSpot(c, next, inst.type);
+  const pins = new Set([...c.parts.flatMap((p) => schPins(p.type).map((pin) => `${p.id}.${pin}`)), ...s.power.map((p) => `${p.id}.p`)]), block = (r: string) => r.startsWith('$S') && !!s.sheets?.some((t) => t.id === r.split('.')[0]);
+  const next: Schematic = { ...(s.sheets && { sheets: s.sheets }), ...(s.on && { on: Object.fromEntries(Object.entries(s.on).filter(([r]) => r.startsWith('$') || ids.has(r))) }), at: Object.fromEntries(Object.entries(s.at).filter(([id]) => ids.has(id))), power: s.power, wires: s.wires.filter((w) => w.every((r) => pins.has(r) || block(r))) };
+  // A new part goes on the sheet that is shown (`on`).
+  for (const inst of c.parts) if (!next.at[inst.id]) {
+    next.at[inst.id] = freeSpot(c, on ? { ...next, at: Object.fromEntries(Object.entries(next.at).filter(([r]) => next.on?.[r] === on)), power: next.power.filter((p) => next.on?.[p.id] === on) } : next, inst.type);
+    if (on) (next.on ??= {})[inst.id] = on;
+  }
   return next;
 }
 
@@ -322,7 +327,7 @@ export function disconnect(s: Schematic, pin: string) {
 }
 
 /** Adds a ground symbol or a supply label. */
-export function addPower(s: Schematic, kind: Power['kind'], at: Place, name = kind === 'gnd' ? 'GND' : 'VCC'): Power {
+export function addPower(s: Schematic, kind: Power['kind'], at: Place, name = kind === 'gnd' ? 'GND' : kind === 'vcc' ? 'VCC' : 'IN'): Power {
   let n = 1;
   while (s.power.some((p) => p.id === `$${n}`)) n++;
   const p: Power = { id: `$${n}`, kind, name, x: at.x, y: at.y, rot: 0 };

@@ -8,9 +8,10 @@
   import { badgeSvg } from '../lib/place';
   import { Flow, MIN_FLOW, dotGaps, notesFor, partTip, pressDown, pressUp, readout, steadyCurrent } from '../lib/editor';
   import { captions, flowPath, netFlows, pinMap, route, symbols, type Pt, type WireFlow } from '../lib/schematic/route';
-  import { POWER, extent, symbolOf, toLocal, transformOf, upright, type Box } from '../lib/schematic/symbols';
+  import { extent, symbolOf, toLocal, transformOf, upright, type Box } from '../lib/schematic/symbols';
   import { operate } from '../lib/controls';
-  import { addPower, connect, disconnect, freeSpot, layout, nearestOnWire, removeSymbol } from '../lib/schematic/layout';
+  import { addPower, connect, disconnect, freeSpot, nearestOnWire, removeSymbol } from '../lib/schematic/layout';
+  import { addPort, addSheet, collapse, dropLoose, netsWith, portName, removeSheet, renamePort, sheetOf, tidySheet, tree, under, unpack, where } from '../lib/schematic/sheets';
   import { schNets } from '../lib/schematic/netlist';
   import type { Place, Schematic } from '../lib/schematic/types';
   import Tip from './Tip.svelte';
@@ -38,13 +39,13 @@
   const logic = $derived(settings?.showVoltage ? levels : null);
   /** Logic level of a drawn net (by its first part pin). */
   const netLevel = (g: { pins: string[] }) => {
-    const ref = g.pins.find((p) => !p.startsWith('$'));
+    const ref = pinOf(g);
     return ref ? logic?.level(ref) : undefined;
   };
   const range = $derived(voltRange(result));
   /** Voltage color of a drawn net (Falstad: green +, gray 0 V, red −); none when floating or the overlay is off. */
   const netColor = (g: { pins: string[] }) => {
-    const ref = g.pins.find((p) => !p.startsWith('$'));
+    const ref = pinOf(g);
     const n = ref ? logic?.of(ref) : undefined;
     return n && n.level !== 'Z' ? voltColor(n.v, range) : undefined;
   };
@@ -87,10 +88,16 @@
 
   const plain = <T,>(x: T): T => $state.snapshot(x) as T;
   const sch = $derived(circuit.sch);
-  const syms = $derived(sch ? symbols(plain(circuit), plain(sch)) : []);
+  /** The sheet that is shown ('': the first one), as a circuit of its own; the list of all. */
+  let on = $state('');
+  $effect(() => { if (on && !sch?.sheets?.some((t) => t.id === on)) on = ''; });
+  export const onSheet = () => on;
+  const view = $derived(sch ? sheetOf(plain(circuit), sch.sheets?.some((t) => t.id === on) ? on : '') : plain(circuit)), pages = $derived(sch ? tree(plain(sch)) : []);
+  function enter(id: string) { if (id === on) return; choose([]), cancel(), (hover = null), (menu = null), (on = id); requestAnimationFrame(resetView); }
+  const syms = $derived(view.sch ? symbols(view, view.sch) : []);
   const pins = $derived(pinMap(syms));
-  const drawn = $derived(sch ? route(plain(circuit), plain(sch)) : []);
-  const texts = $derived(captions(plain(circuit), syms));
+  const drawn = $derived(view.sch ? route(view, view.sch) : []);
+  const texts = $derived(captions(view, syms));
   const netOfPin = $derived(new Map(drawn.flatMap((g, i) => g.pins.map((p) => [p, i] as const))));
 
   // Current flow: dots along the wires (each stretch carries what the pins beyond it take, see flow.ts) and straight
@@ -98,7 +105,14 @@
   const flows = $derived.by((): WireFlow[] => {
     if (!settings?.showCurrent || !settings.running) return [];
     const at = (ref: string) => pins.get(ref)?.p;
-    const into = (ref: string) => result.pinI[ref] ?? 0;
+    // Into a block flows what the parts in it take from that net.
+    const inside = new Map<string, Set<string>>();
+    const into = (ref: string) => {
+      const [id] = ref.split('.');
+      if (!id.startsWith('$S')) return result.pinI[ref] ?? 0;
+      const all = inside.get(id) ?? inside.set(id, under(view0!, id)).get(id)!, net = netKey(ref);
+      return [...nets].reduce((sum, [r, n]) => (n === net && all.has(where(view0!, r.split('.')[0])) ? sum + (result.pinI[r] ?? 0) : sum), 0);
+    }, view0 = sch && plain(sch);
     const wires = drawn.flatMap((g, gi) => netFlows(g, at, into, `n${gi}:`));
     const parts = circuit.parts.flatMap((inst): WireFlow[] => {
       const i = partCurrent(result, inst);
@@ -162,6 +176,7 @@
   }
   /** Centers the view on a part's symbol (problems list), keeping the zoom. */
   export function focus(id: string) {
+    if (sch && circuit.parts.some((p) => p.id === id)) on = where(sch, id);
     const s = syms.find((s) => s.ref === id);
     if (!s) return;
     const [x0, y0, x1, y1] = extent(s.sym, s.at);
@@ -178,7 +193,7 @@
   export const gridAt = (x: number, y: number): Pt => toGrid({ clientX: x, clientY: y });
   /** A free place for a new symbol: near `at` (dropped there), or near the middle of the view. */
   export const spot = (type: string, at?: Pt | null): Place | undefined =>
-    circuit.sch && freeSpot(plain(circuit), plain(circuit.sch), type, at ?? { x: vb.x + vb.w / 2 - 2, y: vb.y + vb.h / 2 });
+    view.sch && freeSpot(view, view.sch, type, at ?? { x: vb.x + vb.w / 2 - 2, y: vb.y + vb.h / 2 });
 
   let fitted = false;
   $effect(() => {
@@ -204,6 +219,7 @@
   }
   /** Left button: a selection box (a click on empty space clears the selection); right or middle: moves the view. */
   function down(e: PointerEvent) {
+    menu = null;
     panned = false;
     if (e.button === 0) {
       const p = toGrid(e);
@@ -224,7 +240,7 @@
       return a <= x1 && d >= x0 && c <= y1 && e >= y0;
     }).map((s) => s.ref);
   }
-  const placeOf = (id: string): Place | undefined => circuit.sch?.at[id] ?? circuit.sch?.power.find((p) => p.id === id);
+  const placeOf = (id: string): Place | undefined => circuit.sch?.at[id] ?? circuit.sch?.power.find((p) => p.id === id) ?? circuit.sch?.sheets?.find((p) => p.id === id);
   function symDown(e: PointerEvent, id: string) {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -318,7 +334,7 @@
   }
 
   export function rotate() {
-    const all = chosen().map((id) => placeOf(id)).filter((p): p is Place => !!p);
+    const all = chosen().filter((id) => !id.startsWith('$S')).map((id) => placeOf(id)).filter((p): p is Place => !!p); // a block stands upright
     if (!all.length) return;
     snapshot();
     for (const at of all) at.rot = (at.rot + 1) % 4;
@@ -340,35 +356,99 @@
       cancel();
       return change((s) => disconnect(s, pin));
     }
-    const ids = chosen().filter((id) => s.power.some((p) => p.id === id) || circuit.parts.some((p) => p.id === id));
+    const ids = chosen().filter((id) => s.power.some((p) => p.id === id) || s.sheets?.some((p) => p.id === id) || circuit.parts.some((p) => p.id === id));
     choose([]);
     if (!ids.length) return;
     change((s) => {
       for (const id of ids) {
+        if (s.sheets?.some((t) => t.id === id)) {
+          // A block goes with everything on its sheet.
+          const gone = new Set(removeSheet(s, id));
+          circuit.parts = circuit.parts.filter((p) => !gone.has(p.id));
+          continue;
+        }
         const power = s.power.find((p) => p.id === id);
         const inst = circuit.parts.find((p) => p.id === id);
-        removeSymbol(s, id, Object.keys((power ? POWER[power.kind] : symbolOf(inst!.type)).pins));
+        removeSymbol(s, id, power ? ['p'] : Object.keys(symbolOf(inst!.type).pins));
+        delete s.on?.[id];
         if (inst) circuit.parts = circuit.parts.filter((p) => p.id !== id);
       }
+      dropLoose(s);
     });
   }
-  function addSymbol(kind: 'gnd' | 'vcc') {
+  function addSymbol(kind: 'gnd' | 'vcc' | 'port') {
     if (!circuit.sch) return;
     snapshot();
-    const at = freeSpot(plain(circuit), plain(circuit.sch), 'resistor', { x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 });
+    const at = freeSpot(view, view.sch!, 'resistor', { x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 });
+    if (kind === 'port') {
+      const names = circuit.sch.power.filter((p) => p.kind === 'port' && where(circuit.sch!, p.id) === on).map((p) => p.name);
+      let n = 1;
+      while (names.includes(`P${n}`)) n++;
+      return void (selected = addPort(circuit.sch, on, at, `P${n}`).id);
+    }
     selected = addPower(circuit.sch, kind, at).id;
+    if (on) (circuit.sch.on ??= {})[selected] = on;
   }
   function tidy() {
     snapshot();
-    circuit.sch = layout(plain(circuit));
+    circuit.sch = tidySheet(plain(circuit), on);
     resetView();
   }
+  /** The selected symbols on a sheet of their own, or an empty sheet. */
+  function newSheet() {
+    if (!circuit.sch) return;
+    const refs = chosen().filter((r) => syms.some((s) => s.ref === r)), name = tr`Sheet ${(circuit.sch.sheets?.length ?? 0) + 2}`;
+    snapshot();
+    if (refs.length) {
+      const made = collapse(plain(circuit), on, refs, name);
+      circuit.sch = made.sch;
+      choose([made.id]);
+    } else {
+      const at = freeSpot(view, view.sch!, 'nano', { x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 });
+      choose([addSheet(circuit.sch, on, at, name).id]);
+    }
+  }
+  /** The small window of a block, a port or a supply label. */
+  let menu = $state<{ id: string; x: number; y: number; name: string; pin: string } | null>(null);
   function rename(e: MouseEvent, id: string) {
     e.preventDefault();
-    const p = circuit.sch?.power.find((q) => q.id === id);
-    if (!p || p.kind !== 'vcc') return;
-    const name = prompt(tr('Net name (labels with the same name are connected)'), p.name)?.replace(/[^\w+\-.]/g, '').slice(0, 8);
-    if (name) change(() => void (p.name = name));
+    e.stopPropagation();
+    const p = circuit.sch?.power.find((q) => q.id === id), t = circuit.sch?.sheets?.find((q) => q.id === id);
+    if (!t && (!p || p.kind === 'gnd')) return;
+    choose([id]), (hover = null);
+    const r = svg.getBoundingClientRect();
+    menu = { id, x: Math.min(e.clientX - r.x, r.width - 260), y: Math.min(e.clientY - r.y, r.height - 200), name: (t ?? p)!.name, pin: '' };
+  }
+  function named() {
+    if (!menu) return;
+    const { id, name } = menu;
+    menu = null;
+    change((s) => {
+      const p = s.power.find((q) => q.id === id), t = s.sheets?.find((q) => q.id === id);
+      if (t) t.name = name.trim().slice(0, 40) || t.name;
+      else if (p?.kind === 'port') renamePort(s, id, name);
+      else if (p) p.name = name.replace(/[^\w+\-.]/g, '').slice(0, 8) || p.name;
+    });
+  }
+  /** A new port on the sheet of the block whose window is open. */
+  function addPin() {
+    const id = menu?.id, name = portName(menu?.pin ?? '');
+    if (!id || !name || !circuit.sch) return;
+    change((s) => {
+      const there = s.power.filter((p) => p.kind === 'port' && where(s, p.id) === id);
+      if (there.some((p) => p.name === name)) return false;
+      const all = sheetOf({ ...plain(circuit), sch: s }, id), xs = symbols(all, all.sch!).map((q) => extent(q.sym, q.at));
+      addPort(s, id, { x: there.length ? Math.min(...there.map((p) => p.x)) : Math.floor(Math.min(4, ...xs.map((b) => b[0]))) - 4, y: there.length ? Math.max(...there.map((p) => p.y)) + 2 : 0, rot: 0 }, name);
+    });
+    menu!.pin = '';
+  }
+  function takeOut() {
+    const id = menu?.id;
+    menu = null;
+    if (!id) return;
+    snapshot();
+    circuit.sch = unpack(plain(circuit), id);
+    choose([]);
   }
 
   /** Keys of the schematic view; true if the key was used. */
@@ -395,13 +475,13 @@
     e.preventDefault();
     e.stopPropagation();
     if (panned) return;
-    const ref = drawn[gi].pins.find((p) => !p.startsWith('$'));
+    const ref = pinOf(drawn[gi]);
     if (ref) (hover = null), onedit(`n:${ref}`, e.clientX, e.clientY);
   }
 
   function netTip(e: PointerEvent, gi: number) {
     litNet = gi;
-    const ref = drawn[gi].pins.find((p) => !p.startsWith('$'));
+    const ref = pinOf(drawn[gi]);
     let text = tr('Net (not connected to a part)');
     if (ref) {
       const v = result.pinV[ref];
@@ -410,6 +490,14 @@
     hover = { text, x: e.clientX, y: e.clientY };
   }
   const nets = $derived(sch ? schNets(plain(circuit), plain(sch)) : new Map<string, string>());
+  /** The net of any pin, also of a block or a port; a pin of a part on a drawn net, on another sheet when there is none here. */
+  const netKey = $derived(netsWith(plain(circuit), nets));
+  const pinOf = (g: { pins: string[] }) => {
+    const here = g.pins.find((p) => !p.startsWith('$'));
+    if (here || !sch?.sheets?.length || !g.pins.length) return here;
+    const net = netKey(g.pins[0]);
+    return [...nets].find(([, n]) => n === net)?.[0];
+  };
   const pts = (list: Pt[]) => list.map((p) => `${p.x},${p.y}`).join(' ');
   const lit = (id: string) => {
     const inst = circuit.parts.find((p) => p.id === id);
@@ -429,6 +517,7 @@
     onpointerup={up}
     onpointercancel={up}
     onlostpointercapture={up}
+    ondblclick={(e) => { const p = toGrid(e), hit = inBox({ a: p, b: p }).find((r) => r.startsWith('$S')); if (hit) enter(hit); }}
     oncontextmenu={(e) => e.preventDefault()}
   >
     <defs>
@@ -448,6 +537,7 @@
     {#each syms as s (s.ref)}
       {@const inst = circuit.parts.find((p) => p.id === s.ref)}
       {@const power = circuit.sch?.power.find((p) => p.id === s.ref)}
+      {@const block = circuit.sch?.sheets?.find((t) => t.id === s.ref)}
       {@const box = extent(s.sym, s.at)}
       {@const glow = lit(s.ref)}
       {#if glow}<circle class="glow" cx={(box[0] + box[2]) / 2} cy={(box[1] + box[3]) / 2} r="1.6" fill={glow} />{/if}
@@ -464,7 +554,7 @@
         style:--upright={upright(s.at)}
         role="button"
         tabindex="0"
-        aria-label={inst ? `${nameOf(PART[inst.type])} ${s.ref}` : power?.kind === 'gnd' ? tr('Ground') : tr`Supply label ${power?.name}`}
+        aria-label={inst ? `${nameOf(PART[inst.type])} ${s.ref}` : block ? tr`Sheet ${block.name}` : power?.kind === 'gnd' ? tr('Ground') : power?.kind === 'port' ? tr`Port ${power.name}` : tr`Supply label ${power?.name}`}
         data-sym={s.ref}
         onpointerdown={(e) => symDown(e, s.ref)}
         onpointermove={(e) => inst && !drag && (hover = { text: partTip(circuit, s.ref), x: e.clientX, y: e.clientY, part: s.ref })}
@@ -472,6 +562,7 @@
         oncontextmenu={(e) => (panned ? (e.preventDefault(), e.stopPropagation()) : inst ? (e.preventDefault(), e.stopPropagation(), choose([s.ref]), (hover = null), onedit(s.ref, e.clientX, e.clientY)) : rename(e, s.ref))}
         onfocus={() => !multi.includes(s.ref) && (selected = s.ref)}
       >
+        {#if block}<title>{tr('Double-click opens the sheet, right-click: name and ports')}</title>{/if}
         <rect class="pad" x={s.sym.body[0]} y={s.sym.body[1]} width={s.sym.body[2] - s.sym.body[0]} height={s.sym.body[3] - s.sym.body[1]} />
         {@html s.sym.svg(inst?.p ?? {})}
       </g>
@@ -575,9 +666,34 @@
     {/if}
   </svg>
 
+  {#if pages.length}
+    <div class="pages" role="tablist" aria-label={tr('Sheets')}>
+      <button role="tab" aria-selected={on === ''} data-sheet="" onclick={() => enter('')}>{tr('Main sheet')}</button>
+      {#each pages as { sheet: t, depth } (t.id)}<button role="tab" aria-selected={on === t.id} data-sheet={t.id} onclick={() => enter(t.id)}>{'›'.repeat(depth)} {t.name}</button>{/each}
+    </div>
+  {/if}
+  {#if menu}
+    {@const block = circuit.sch?.sheets?.some((t) => t.id === menu!.id)}
+    <div class="menu" role="dialog" aria-label={block ? tr('Sheet') : tr('Name')} style:left="{menu.x}px" style:top="{menu.y}px">
+      <form onsubmit={(e) => (e.preventDefault(), named())}>
+        <label>{tr('Name')} <!-- svelte-ignore a11y_autofocus --><input bind:value={menu.name} maxlength={block ? 40 : 16} autofocus data-sheet-name onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Escape') menu = null; }} /></label>
+        <button>{tr('OK')}</button>
+      </form>
+      {#if block}
+        <form onsubmit={(e) => (e.preventDefault(), addPin())}>
+          <label>{tr('New port')} <input bind:value={menu.pin} maxlength="16" data-sheet-port onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Escape') menu = null; }} /></label>
+          <button>{tr('Add')}</button>
+        </form>
+        <div class="row"><button data-sheet-open onclick={() => enter(menu!.id)}>{tr('Open the sheet')}</button><button data-sheet-unpack onclick={takeOut} title={tr('Puts what is on the sheet back here and takes the block away')}>{tr('Unpack')}</button></div>
+      {:else}<p>{circuit.sch?.power.find((p) => p.id === menu!.id)?.kind === 'port' ? tr('A port is a pin of this sheet\'s block. Its name is the pin\'s name.') : tr('Net name (labels with the same name are connected)')}</p>{/if}
+    </div>
+  {/if}
+
   <div class="tools" role="toolbar" aria-label={tr('Schematic tools')} use:inBar>
     <button onclick={() => addSymbol('gnd')} title={tr('Add a ground symbol (all grounds are one net)')}>{tr('⏚ Ground')}</button>
     <button onclick={() => addSymbol('vcc')} title={tr('Add a supply label (labels with the same name are one net; right-click to rename)')}>{tr('↑ Label')}</button>
+    <button onclick={newSheet} data-new-sheet title={tr('Moves the selected symbols to a sheet of their own, with ports for the nets that cross; without a selection it adds an empty sheet')}>{chosen().length ? tr('Selection to a sheet') : tr('+ Sheet')}</button>
+    {#if on}<button onclick={() => addSymbol('port')} data-new-port title={tr('Add a port: a pin of the block that stands for this sheet')}>{tr('+ Port')}</button>{/if}
     <button onclick={tidy} title={tr('Place the symbols again so that the drawing is easy to read')}>{tr('Tidy up')}</button>
   </div>
   <p class="hint">
@@ -649,6 +765,17 @@
   .caption { font-size: 0.7px; fill: var(--muted); pointer-events: none; }
   .tools { display: flex; gap: 0.35rem; }
   .tools button { font-size: 0.8rem; padding: 0.2rem 0.55rem; }
+  .sym :global(.sheet) { fill: color-mix(in srgb, var(--accent) 7%, var(--stage)); }
+  .pages { position: absolute; left: 0.6rem; top: 0.5rem; max-width: calc(100% - 1.2rem); display: flex; flex-wrap: wrap; gap: 0.2rem; }
+  .pages button { font-size: 0.78rem; padding: 0.2rem 0.6rem; }
+  .pages [aria-selected='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .menu { position: absolute; z-index: 3; width: 15.5rem; padding: 0.6rem; display: grid; gap: 0.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px #0003; font-size: 0.8rem; }
+  .menu form { display: flex; gap: 0.35rem; align-items: end; }
+  .menu label { flex: 1; min-width: 0; display: grid; gap: 0.15rem; color: var(--muted); }
+  .menu input { width: 100%; min-width: 0; box-sizing: border-box; }
+  .menu p { margin: 0; color: var(--muted); }
+  .menu .row { display: flex; gap: 0.35rem; }
+  .menu button { font-size: 0.8rem; }
   .hint { position: absolute; left: 0.7rem; bottom: 0.4rem; margin: 0; font-size: 0.78rem; color: var(--muted); pointer-events: none; }
   .error { color: var(--error); }
 </style>

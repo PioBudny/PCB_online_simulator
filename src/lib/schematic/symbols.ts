@@ -13,6 +13,8 @@ import { logicSymbols } from './logic';
 export type SymPin = [x: number, y: number, dx: number, dy: number];
 export type Box = [x0: number, y0: number, x1: number, y1: number];
 export type Sym = {
+  /** The body reaches to the pins at its left and right edges (the block of a sheet): no wire runs along them. */
+  edges?: true;
   pins: Record<string, SymPin>;
   /** Body (without leads): wires stay out of it. */
   body: Box;
@@ -319,6 +321,7 @@ function generic(type: string): Sym {
 const cache = new Map<string, Sym>();
 /** The schematic symbol of a part type. */
 export function symbolOf(type: string): Sym {
+  if (type[0] === '#') return cache.get(type) ?? made(type);
   const own = PART[type]?.schematic;
   if (own) return own();
   let s = cache.get(type);
@@ -330,7 +333,28 @@ export function symbolOf(type: string): Sym {
   return s;
 }
 
-export const POWER: Record<Power['kind'], Sym> = {
+/** Symbols that are no parts, by a name that says all of them: `#port:NAME`, and the block of a sheet with its ports on the left
+ *  and on the right, `#sheet:name|A,B|C`. */
+function made(type: string): Sym {
+  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), [, kind, rest] = /^#(\w+):(.*)$/s.exec(type)!;
+  let s: Sym;
+  if (kind === 'vcc' || kind === 'gnd') s = POWER[kind];
+  else if (kind === 'port') {
+    const w = 0.7 + rest.length * 0.5;
+    s = { pins: { p: [0, 0, 1, 0] }, body: [-w - 0.5, -0.55, -0.6, 0.55], svg: () => `<path d='M0 0L-0.5 -0.55H${-w - 0.5}V0.55H-0.5Z'/><text x='${-w / 2 - 0.4}' y='0.28' text-anchor='middle'>${esc(rest)}</text>` };
+  } else {
+    const [name, l, r] = rest.split('|'), sides = [l, r].map((t) => (t ? t.split(',') : [])), long = (t: string[]) => Math.max(0, ...t.map((p) => p.length));
+    const w = Math.max(6, Math.ceil(name.length * 0.55 + 1), Math.ceil((long(sides[0]) + long(sides[1])) * 0.5 + 2.5)), h = Math.max(4, 2 * Math.max(sides[0].length, sides[1].length) + 2), pins: Record<string, SymPin> = {};
+    sides.forEach((t, k) => t.forEach((p, i) => (pins[p] = [k ? w : 0, 2 + 2 * i, k ? 1 : -1, 0])));
+    s = { pins, edges: true, body: [0.3, 0, w - 0.3, h], svg: () => `<rect class='sheet' x='0' y='0' width='${w}' height='${h}'/><path d='M0 1H${w}'/><text x='${w / 2}' y='0.75' text-anchor='middle'>${esc(name)}</text>${Object.entries(pins).map(([p, [x, y]]) => `<path d='M${x ? w : 0} ${y - 0.3}L${x ? w - 0.4 : 0.4} ${y}L${x ? w : 0} ${y + 0.3}'/><text x='${x ? w - 0.6 : 0.6}' y='${y + 0.28}' text-anchor='${x ? 'end' : 'start'}'>${esc(p)}</text>`).join('')}` };
+  }
+  cache.set(type, s);
+  return s;
+}
+/** The symbol of a power symbol or port. */
+export const powerSym = (p: { kind: Power['kind']; name: string }): Sym => (p.kind === 'port' ? symbolOf(`#port:${p.name}`) : POWER[p.kind]);
+
+const POWER: Record<'gnd' | 'vcc', Sym> = {
   gnd: { pins: { p: [0, 0, 0, -1] }, body: [-0.8, 0.7, 0.8, 1.4], svg: () => "<path d='M0 0V0.7M-0.8 0.7H0.8M-0.5 1.05H0.5M-0.2 1.4H0.2'/>" },
   vcc: { pins: { p: [0, 0, 0, 1] }, body: [-0.8, -1.7, 0.8, -0.7], svg: () => "<path d='M0 0V-0.7M-0.7 -0.7H0.7'/>" },
 };

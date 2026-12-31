@@ -364,7 +364,7 @@ const ATTRIBUTES: Record<string, RegExp> = {
   opacity: NUMBER, 'fill-opacity': NUMBER, 'stroke-opacity': NUMBER, 'fill-rule': WORD,
   'font-size': LENGTH, 'font-weight': /^(bold|normal|[1-9]00)$/, 'text-anchor': /^(start|middle|end)$/,
   'font-family': /^[a-z0-9 ,-]{1,60}$/i,
-  class: /^fill$/,
+  class: /^(fill|pins)$/,
 };
 
 export class SvgError extends Error {}

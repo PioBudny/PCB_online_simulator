@@ -36,6 +36,20 @@ export const FAMILIES: Family[] = [
   { name: '555 timer', types: ['ne555', 'ne556'] },
   { name: 'Voltage regulator', types: ['l7805', 'reg78l', 'reg1117', 'regldo', 'lm317', 'lm317l', 'reg79', 'reg79l', 'lm337'] },
   { name: 'Voltage reference', types: ['tl431', 'lm385', 'ref02'] },
+  { name: 'Pin header', types: ['header2', 'header3', 'header4', 'header6', 'header8'] },
+  { name: 'Screw terminal', types: ['screw2', 'screw3'] },
+  { name: 'Push button', types: ['button', 'button2'] },
+  { name: 'Fuse', types: ['fuse', 'ptc'] },
+  { name: 'Thermistor', types: ['thermistor', 'inrush'] },
+  { name: 'Hall sensor', types: ['hall', 'hall_lin'] },
+  { name: 'Current sensor', types: ['acs712', 'ina219'] },
+  { name: 'PWM controller', types: ['tl494', 'uc3843'] },
+  { name: 'Switching converter', types: ['lm2596', 'mc34063'] },
+  { name: 'Character LCD', types: ['lcd', 'lcd_i2c'] },
+  { name: 'OLED display', types: ['oled', 'oled32', 'oled_ws', 'oled_gray', 'oled_rgb'] },
+  { name: 'Stepper motor', types: ['stepper28', 'stepper17'] },
+  { name: 'DC motor', types: ['motor', 'gearmotor'] },
+  { name: 'Pressure sensor', types: ['bmp280', 'bme280'] },
   { name: 'Keypad', types: ['keypad', 'keypad12'] },
   { name: 'Load driver', types: ['uln2003', 'uln2803', 'l293d', 'tc4420'] },
   { name: 'Half-bridge driver', types: ['ir2104', 'ir2110'] },
@@ -48,7 +62,7 @@ export const FAMILIES: Family[] = [
   { name: 'NPN transistor', types: ['transistor', 'npn_ebc', 'npn_ecb', 'npn_126', 'npn_220'] },
   { name: 'PNP transistor', types: ['pnp', 'pnp_ebc', 'pnp_ecb', 'pnp_126', 'pnp_220'] },
   { name: 'Temperature and humidity sensor', types: ['dht_module', 'dht'] },
-  { name: 'MOSFET (N)', types: ['mosfet', 'mosfet_sgd', 'mosfet220'] },
+  { name: 'MOSFET (N)', types: ['mosfet', 'mosfet_sgd', 'mosfet220', 'fs8205'] },
   { name: 'MOSFET (P)', types: ['pmos', 'pmos_sgd', 'pmos220'] },
   { name: 'JFET', types: ['jfet', 'jfet_dgs', 'jfet_gsd', 'pjfet'] },
 ];
@@ -74,7 +88,7 @@ export function choicesFor(type: string, part: (type: string) => PartDef | undef
   return types.flatMap((t) => {
     const def = part(t);
     if (!def) return [];
-    const models: Pick<Model, 'id' | 'name'>[] = def.models?.length ? def.models : [{ id: '', name: def.label(def.defaults) }];
+    const models: Pick<Model, 'id' | 'name'>[] = def.models?.length ? def.models : [{ id: '', name: def.label(def.defaults) || def.name }];
     return models.map((m) => ({ type: t, model: m.id, name: m.name, group: def.name }));
   });
 }

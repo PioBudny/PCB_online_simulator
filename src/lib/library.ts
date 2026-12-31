@@ -9,6 +9,8 @@ export type LibSymbol = { lib: string; name: string; pins: number; sim: 'o' | 'l
 export type LibFoot = { lib: string; name: string; key: string };
 
 const SERVER = 'https://gitlab.com/api/v4/projects/kicad%2Flibraries%2Fkicad-', plainKey = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}.]+/gu, ' ');
+/** What is searched: the words without signs, and the name as it is. */
+export const symbolKey = (name: string, lib: string, about: string, words: string) => ` ${plainKey(`${name} ${lib} ${about} ${words}`)} ${name.toLowerCase()}`;
 const lines = (text: string) => text.split('\n').filter((l) => l && !l.startsWith('#'));
 export function readSymbolList(text: string): LibSymbol[] {
   const out: LibSymbol[] = [];
@@ -17,7 +19,7 @@ export function readSymbolList(text: string): LibSymbol[] {
     if (l[0] === '@') { lib = l.slice(1); continue; }
     const [file, pins, sim, footprint, a, b] = l.split('\t'), name = file.replace(/\{slash\}/g, '/');
     if (a !== '"') (about = a ?? ''), (words = b ?? '');
-    out.push({ lib, name, pins: +pins, sim: sim as LibSymbol['sim'], footprint, about, words, key: ` ${plainKey(`${name} ${lib} ${about} ${words}`)} ${name.toLowerCase()}` });
+    out.push({ lib, name, pins: +pins, sim: sim as LibSymbol['sim'], footprint, about, words, key: symbolKey(name, lib, about, words) });
   }
   return out;
 }

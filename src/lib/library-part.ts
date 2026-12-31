@@ -54,13 +54,14 @@ export function partFile(s: KiSymbol, fp: FpFile, model: ModelSpec, source = KIC
 
 /** The part for a symbol of KiCad's library `lib` with one of its footprints (none: rows of pins). `kind`: what its model was taken
  *  from; null: it is not simulated, undefined: there is nothing in it to simulate. */
-export function libraryPart(s: KiSymbol, lib: string, footprint?: FpFile): { part: LibPart; kind?: string | null } {
+/** `look`: only what it would be, no footprint is kept. */
+export function libraryPart(s: KiSymbol, lib: string, footprint?: FpFile, look = false): { part: LibPart; kind?: string | null } {
   const m = modelOfSymbol(s, lib);
   if (m.how === 'own') {
-    if (!footprint) return { part: { type: m.type, params: m.params }, kind: PART[m.type].name };
+    if (!footprint || look) return { part: { type: m.type, params: m.params }, kind: PART[m.type].name };
     const fp = addFootprint({ ...footprint, pins: m.pins }, false);
     if (fits(m.type, fp)) return { part: { type: m.type, params: m.params, fp }, kind: PART[m.type].name };
     return { part: { type: m.type, params: m.params }, kind: PART[m.type].name };
   }
-  return { part: { file: partFile(s, footprint ?? plainFootprint(s), m.how === 'like' ? m.model : { elements: [] }) }, kind: m.how === 'like' ? m.kind : m.how === 'none' ? null : undefined };
+  return { part: { file: partFile(s, footprint ?? plainFootprint(s), m.how === 'like' ? m.model : { elements: [] }, s.source) }, kind: m.how === 'like' ? m.kind : m.how === 'none' ? null : undefined };
 }

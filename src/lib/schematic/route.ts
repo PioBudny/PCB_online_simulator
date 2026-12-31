@@ -7,7 +7,7 @@ import { nameOf } from '../parts/names';
 import type { Circuit } from '../circuit';
 import { PART } from '../parts';
 import { Joint } from './netlist';
-import { POWER, dirWorld, extent, symbolOf, toWorld, boxWorld, type Box, type Sym } from './symbols';
+import { powerSym, dirWorld, extent, symbolOf, toWorld, boxWorld, type Box, type Sym } from './symbols';
 import type { Place, Schematic } from './types';
 
 export type Pt = { x: number; y: number };
@@ -21,7 +21,7 @@ type SymAt = { ref: string; sym: Sym; at: Place };
 export function symbols(c: Circuit, s: Schematic): SymAt[] {
   const out: SymAt[] = [];
   for (const inst of c.parts) if (s.at[inst.id]) out.push({ ref: inst.id, sym: symbolOf(inst.type), at: s.at[inst.id] });
-  for (const p of s.power) out.push({ ref: p.id, sym: POWER[p.kind], at: p });
+  for (const p of s.power) out.push({ ref: p.id, sym: powerSym(p), at: p });
   return out;
 }
 
@@ -49,7 +49,7 @@ export function captions(c: Circuit, list: SymAt[]): Caption[] {
   const out: Caption[] = [];
   for (const { ref, sym, at } of list) {
     const inst = c.parts.find((p) => p.id === ref);
-    if (!inst || sym.center) continue;
+    if (!inst || sym.center || !PART[inst.type]) continue;
     const def = PART[inst.type];
     const text = `${ref} ${tr(def.label(inst.p)) || nameOf(def)}`;
     const [x0, y0, x1, y1] = extent(sym, at);
@@ -151,6 +151,7 @@ function attempt(c: Circuit, s: Schematic, first: number[]): Group[] {
     for (let x = Math.ceil(b[0] - 0.25); x <= b[2] + 0.25; x++)
       for (let y = Math.ceil(b[1] - 0.25); y <= b[3] + 0.25; y++)
         if (x > b[0] - 0.25 && x < b[2] + 0.25 && y > b[1] - 0.25 && y < b[3] + 0.25) blocked.add(K(x, y));
+    if (sym.edges) for (const x of [Math.floor(b[0]), Math.ceil(b[2])]) for (let y = Math.ceil(b[1]); y <= b[3]; y++) if (!Object.values(sym.pins).some(([px, py]) => at.x + px === x && at.y + py === y)) blocked.add(K(x, y));
     for (const pin of Object.keys(sym.pins)) {
       const { p, d } = pins.get(`${ref}.${pin}`)!;
       pinAt.set(K(p.x, p.y), `${ref}.${pin}`);
@@ -359,7 +360,7 @@ export function netFlows(g: Group, pinAt: (ref: string) => Pt | undefined, into:
   for (const ref of g.pins) {
     const p = pinAt(ref);
     if (!p || !adj.has(FK(p))) continue;
-    if (ref.startsWith('$')) root ??= FK(p);
+    if (ref.startsWith('$') && !ref.startsWith('$S')) root ??= FK(p);
     else inj.set(FK(p), (inj.get(FK(p)) ?? 0) - into(ref));
   }
   root ??= [...adj.keys()].find((k) => inj.has(k)) ?? adj.keys().next().value;

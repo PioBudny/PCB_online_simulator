@@ -7,7 +7,8 @@ import { emptyPcb, mm, toMm, type Pcb } from '../pcb/types';
 import type { Circuit } from '../circuit';
 import { readBoard } from './index';
 import { kicadPcb, kicadProject } from './kicad-out';
-import { kicadSch, padNumbers } from './kicad-sch';
+import { collapse, portsOf } from '../schematic/sheets';
+import { kicadSch, kicadSheets, padNumbers } from './kicad-sch';
 import { symbolOf } from '../schematic/symbols';
 import { groups, schNets } from '../schematic/netlist';
 
@@ -50,13 +51,29 @@ test('the project file has the rules and the classes', () => {
   expect(p.net_settings.classes.length).toBeGreaterThan(1);
 });
 
+/** What KiCad should find: pads together, by designator and number. */
+const wanted = (c: Circuit) => groups(schNets(c, c.sch!)).map((g) => [...new Set(g.flatMap((r) => { const [id, pin] = r.split('.'), p = c.parts.find((q) => q.id === id)!; return [pin, ...(symbolOf(p.type).merge?.find((m) => m[0] === pin)?.slice(1) ?? [])].flatMap((q) => padNumbers(p).get(q) ?? []).map((n) => `${id}-${n}`); }))].sort()).filter((g) => g.length > 1);
+
+test('a schematic of three sheets is written as three files that belong together', async () => {
+  for (const e of EXAMPLES.filter((x) => x.sch)) {
+    const c = await example(e.name, 'sch'), ids = c.parts.map((p) => p.id);
+    if (ids.length < 4) continue;
+    const a = collapse(c, '', ids.slice(ids.length >> 1), 'Second half'), b = collapse({ ...c, sch: a.sch }, a.id, ids.slice(-1), 'Deep'), whole = { ...c, sch: b.sch }, name = `S_${e.name.replace(/\W+/g, '_')}`, files = kicadSheets(whole, name);
+    expect(files.map((f) => f.name)).toEqual([`${name}.kicad_sch`, 'Second half.kicad_sch', 'Deep.kicad_sch']);
+    expect(files.map((f) => f.data.match(/\n\t\(sheet\n/g)?.length ?? 0)).toEqual([1, 1, 0]);
+    expect(files.flatMap((f) => f.data.match(/\n\t\(symbol\n/g) ?? []).length).toBe(ids.length + b.sch.power.filter((p) => p.kind !== 'port').length);
+    const labels = (t: string) => new Set([...t.matchAll(/\(hierarchical_label "([^"]+)"/g)].map((m) => m[1])).size;
+    expect(labels(files[1].data)).toBe(portsOf(b.sch, a.id).l.length + portsOf(b.sch, a.id).r.length);
+    if (process.env.KICAD_OUT) { const d = `${process.env.KICAD_OUT}/sheets/${name}`; mkdirSync(d, { recursive: true }); for (const f of files) writeFileSync(`${d}/${f.name}`, f.data); writeFileSync(`${process.env.KICAD_OUT}/sheets/${name}.nets.json`, JSON.stringify(wanted(c))); }
+  }
+});
+
 test('every ready schematic written for KiCad has its symbols, wires and labels', async () => {
   for (const e of EXAMPLES.filter((x) => x.sch)) {
     const c = await example(e.name, 'sch'), text = kicadSch(c, e.name, boardOf(e.name)), at = `${e.name}:`;
     if (process.env.KICAD_OUT) {
       writeFileSync(`${process.env.KICAD_OUT}/${e.name.replace(/\W+/g, '_')}.kicad_sch`, text);
-      // What KiCad should find: pads together, by designator and number.
-      const nets = groups(schNets(c, c.sch!)).map((g) => [...new Set(g.flatMap((r) => { const [id, pin] = r.split('.'), p = c.parts.find((q) => q.id === id)!; return [pin, ...(symbolOf(p.type).merge?.find((m) => m[0] === pin)?.slice(1) ?? [])].flatMap((q) => padNumbers(p).get(q) ?? []).map((n) => `${id}-${n}`); }))].sort()).filter((g) => g.length > 1);
+      const nets = wanted(c);
       writeFileSync(`${process.env.KICAD_OUT}/${e.name.replace(/\W+/g, '_')}.nets.json`, JSON.stringify(nets));
     }
     expect([at, text.match(/\n\t\(symbol\n?/g)?.length]).toEqual([at, c.parts.length + c.sch!.power.length]);

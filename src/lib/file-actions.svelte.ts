@@ -1,5 +1,6 @@
 // What the File menu does with the open circuit: new and opened files, saving and exporting, importing parts, the link
 // in the address, autosave and version history. The page (App.svelte) gives it the circuit and draws its windows.
+import { isLibraryName } from './library-names';
 import { tick } from 'svelte';
 import { bom, bomCsv } from './bom';
 import { isBoardName, openBoard } from './boards';
@@ -33,6 +34,8 @@ export type Page = {
   viewName(): string;
   /** Opens the components panel at the imported parts. */
   showImported(): void;
+  /** Opens library files (Altium's, or single ones of KiCad) in the library window. */
+  openLibraries(files: File[]): void;
 };
 
 /** Files dragged onto the page; parts dragged from the panel are handled by the stage. */
@@ -185,6 +188,7 @@ export class FileActions {
   async open(file?: File | null) {
     if (!file) return;
     if (isBoardName(file.name)) return this.openBoard(file);
+    if (isLibraryName(file.name)) return this.page.openLibraries([file]);
     // A part file or a SPICE library opened like a circuit is imported instead.
     if (isPartFileName(file.name) || (file.size < 1e6 && looksLikePartFile(await file.text()))) return this.importParts([file]);
     try {
@@ -237,6 +241,8 @@ export class FileActions {
     e.preventDefault();
     const files = [...e.dataTransfer!.files];
     // Dropped SPICE netlists (.cir) are read for their models too (File → Open file says it is not a circuit).
+    const libs = files.filter((f) => isLibraryName(f.name));
+    if (libs.length) return this.page.openLibraries(libs);
     const parts = files.filter((f) => isPartFileName(f.name) || /\.cir$/i.test(f.name));
     if (parts.length) this.importParts(parts);
     else this.open(files[0]);
@@ -244,6 +250,10 @@ export class FileActions {
 
   /** Imported parts (File → Import part…, or dropping part files / SPICE libraries on the page). */
   async importParts(files: File[]) {
+    const libs = files.filter((f) => isLibraryName(f.name));
+    if (libs.length) this.page.openLibraries(libs);
+    files = files.filter((f) => !libs.includes(f));
+    if (!files.length) return;
     const report = (this.report = await importFiles(files));
     if (report.parts.length) this.page.showImported();
     if (report.notes.length || report.errors.length) this.reportOpen = true;
@@ -268,9 +278,9 @@ export class FileActions {
   }
   /** The board, its rules and the schematic as a KiCad project in one ZIP. */
   async exportKicad() {
-    const { pcb, sch } = this.page.doc(), name = this.name, [{ kicadPcb, kicadProject }, { kicadSch }, { zip }] = await Promise.all([import('./boards/kicad-out'), import('./boards/kicad-sch'), import('./zip')]);
+    const { pcb, sch } = this.page.doc(), name = this.name, [{ kicadPcb, kicadProject }, { kicadSheets }, { zip }] = await Promise.all([import('./boards/kicad-out'), import('./boards/kicad-sch'), import('./zip')]);
     const file = name.replace(/[\\/:*?"<>|]/g, '_');
-    const files = [{ name: `${file}/${file}.kicad_pro`, data: kicadProject(pcb, file) }, { name: `${file}/${file}.kicad_pcb`, data: kicadPcb(pcb, name) }, ...(sch.parts.length ? [{ name: `${file}/${file}.kicad_sch`, data: kicadSch(sch, file, pcb) }] : [])];
+    const files = [{ name: `${file}/${file}.kicad_pro`, data: kicadProject(pcb, file) }, { name: `${file}/${file}.kicad_pcb`, data: kicadPcb(pcb, name) }, ...(sch.parts.length ? kicadSheets(sch, file, pcb).map((f) => ({ ...f, name: `${file}/${f.name}` })) : [])];
     download(`${file}-kicad.zip`, new Blob([zip(files)], { type: 'application/zip' }), 'application/zip');
   }
   exportSpice() {

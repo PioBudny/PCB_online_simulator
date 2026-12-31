@@ -1,7 +1,7 @@
 // Which simulation a symbol of KiCad's library gets: a part of the simulator itself when it is one (a resistor, BC547, 74HC595),
 // else an approximate model of its family from its pins and its description (a regulator, an op-amp, a transistor), else none.
 import type { KiPin, KiSymbol } from './boards/kicad-lib';
-import { partNumber } from './boards/match';
+import { partNumber, valueOf } from './boards/match';
 import { PART } from './parts';
 import type { Params } from './parts/types';
 import type { ElementSpec, ModelSpec } from './partfile/format';
@@ -47,6 +47,9 @@ export function modelOfSymbol(s: KiSymbol, lib: string): Found {
   // Plain devices, the same parts as here.
   if (lib === 'Device') {
     const [a, b] = [pin('1'), pin('2')], two = pins.length === 2;
+    // Resistors, capacitors and coils of other libraries: known by their letter, with the value that is written.
+    const kind = s.source && two && /^[RCL]$/.test(s.ref) ? (s.ref as 'R' | 'C' | 'L') : null, value = kind && (valueOf(s.value, kind) ?? valueOf(name, kind) ?? valueOf(s.description, kind));
+    if (kind) return own({ R: 'resistor', C: 'capacitor', L: 'inductor' }[kind], value ? { [{ R: 'resistance', C: 'capacitance', L: 'inductance' }[kind]]: value } : {}, { a: pins[0], b: pins[1] });
     if (two && /^R(_US)?(_Small.*)?$/.test(name)) return own('resistor', {}, { a, b });
     if (two && /^C(_Small)?$/.test(name)) return own('capacitor', {}, { a, b });
     if (two && /^C_Polarized/.test(name)) return own('electrolytic', {}, { pos: a, neg: b });

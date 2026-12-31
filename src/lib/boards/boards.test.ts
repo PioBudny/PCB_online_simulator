@@ -7,6 +7,9 @@ import { toMm } from '../pcb/types';
 import { clean, packed } from '../share';
 import { simulate } from '../simulate';
 import { CompoundFile } from './cfb';
+import { readAltiumLib } from './altium-lib';
+import { kindOf } from '../library-files';
+import { libraryPart } from '../library-part';
 import { readBoard } from './index';
 import { partNumber, valueOf } from './match';
 
@@ -88,6 +91,7 @@ function cfb(files: Record<string, Uint8Array>): Uint8Array {
       const n = Math.ceil(b.length / 64);
       for (let j = 0; j < n; j++) { mini.push(j === n - 1 ? END : mini.length + 1); for (let i = 0; i < 64; i++) small.push(b[j * 64 + i] ?? 0); }
     }
+    if (name === undefined) { dir.push({ name: folder, type: 2, right: k === list.length - 1 ? FREE : dir.length + 1, child: FREE, start, size: b.length }); return; } // beside the folders
     dir.push({ name: folder, type: 1, right: k === list.length - 1 ? FREE : dir.length + 2, child: dir.length + 1, start: 0, size: 0 }, { name, type: 2, right: FREE, child: FREE, start, size: b.length });
   });
   dir[0].size = small.length;
@@ -161,4 +165,18 @@ test('an Altium board out of a compound file', () => {
   // "EBC" in the name of the case: pad 1 is the emitter.
   expect(node.get('Q2.e')).toBe(node.get('P1.2'));
   expect(node.get('Q2.b')).toBe(node.get('R7.b'));
+});
+
+test('an Altium schematic library is read, also from inside an integrated one', async () => {
+  const join = (...l: Uint8Array[]) => Uint8Array.from(l.flatMap((b) => [...b])), u = (n: number, size: number) => Uint8Array.from({ length: size }, (_, k) => (n >> (8 * k)) & 255), text = (s: string) => join(u(s.length, 1), bytes(s));
+  const record = (s: string) => { const b = bytes(`${s}\0`); return join(u(b.length, 4), b); };
+  const pin = (num: string, name: string, x: number, look: number) => { const b = join(u(2, 4), u(0, 1), u(1, 2), u(0, 1), u(0, 4), text(''), u(0, 1), u(4, 1), u(look, 1), u(20, 2), u(x, 2), u(0, 2), u(0, 4), text(name), text(num)); return join(u(b.length | (1 << 24), 4), b); };
+  const sch = cfb({ FileHeader: record('|HEADER=Protel for Windows - Schematic Library Editor Binary File Version 5.0'), 'BC1/Data': join(record('|RECORD=1|LIBREFERENCE=RES 4k7|COMPONENTDESCRIPTION=Resistor'), pin('1', 'A', -10, 2), pin('2', 'B', 10, 0), record('|RECORD=14|OWNERPARTID=1|LOCATION.X=-10|LOCATION.Y=-5|CORNER.X=10|CORNER.Y=5'), record('|RECORD=34|TEXT=R?'), record('|RECORD=41|NAME=Comment|TEXT=4k7')) });
+  const packed = join(u(2, 1), new Uint8Array(await new Response(new Blob([sch as BlobPart]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()));
+  for (const file of [sch, cfb({ 'SchLib/0.schlib': packed })]) {
+    const { symbols: [s], feet } = await readAltiumLib(file, 'mine.SchLib');
+    expect(feet).toEqual([]);
+    expect([s.name, s.ref, s.value, s.pins.map((p) => [p.num, p.name])]).toEqual(['RES 4k7', 'R', '4k7', [['1', 'A'], ['2', 'B']]]);
+    expect(libraryPart(s, kindOf(s)).part).toMatchObject({ type: 'resistor', params: { resistance: 4700 } });
+  }
 });

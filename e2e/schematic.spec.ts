@@ -1,6 +1,6 @@
 // The schematic: a circuit of its own, with its own simulation.
 import { test, expect } from '@playwright/test';
-import { addPart, menu } from './helpers';
+import { addPart, menu, openDoc } from './helpers';
 
 test('schematic view: draws the example, wires join and part symbols, the board stays as it is', async ({ page }) => {
   await page.goto('/');
@@ -126,4 +126,29 @@ test('schematic view: a wire drawn from the middle of a wire joins its net', asy
   // The net of the LED's anode now has the new resistor: a junction dot, and current through it.
   await expect(sch.locator('circle.junction:not(.start)')).not.toHaveCount(0);
   await expect.poll(inspect).toMatch(/\d mA/);
+});
+
+test('schematic view: a selection goes to a sheet of its own, which is opened, renamed and unpacked', async ({ page }) => {
+  await openDoc(page, {}, { sch: { parts: [{ id: 'BT1', type: 'battery', x: 0, y: 0, rot: 0, p: { voltage: 9 } }, { id: 'R1', type: 'resistor', x: 0, y: 0, rot: 0, p: { resistance: 330 } }, { id: 'R2', type: 'resistor', x: 0, y: 0, rot: 0, p: { resistance: 330 } }], wires: [],
+    sch: { at: { BT1: { x: 0, y: 0, rot: 1 }, R1: { x: 6, y: 0, rot: 0 }, R2: { x: 14, y: 0, rot: 0 } }, power: [], wires: [['BT1.pos', 'R1.a'], ['R1.b', 'R2.a'], ['R2.b', 'BT1.neg']] } } } as never);
+  await page.keyboard.press('1');
+  const sym = (id: string) => page.locator(`[data-sym="${id}"]`);
+  await sym('R1').click();
+  await sym('R2').click({ modifiers: ['Shift'] });
+  await page.locator('[data-new-sheet]').click();
+  await expect(sym('R1')).toHaveCount(0);
+  await expect(page.locator('[data-pin^="$S1."]')).toHaveCount(2);
+  await sym('$S1').click({ button: 'right' });
+  await page.locator('[data-sheet-name]').fill('Load');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Load' })).toBeVisible();
+  await sym('$S1').dblclick();
+  await expect(sym('R2')).toBeVisible();
+  await expect(sym('BT1')).toHaveCount(0);
+  await expect(page.locator('[data-sym^="$"]')).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Main sheet' }).click();
+  await sym('$S1').click({ button: 'right' });
+  await page.locator('[data-sheet-unpack]').click();
+  await expect(sym('R1')).toBeVisible();
+  await expect(page.locator('.pages')).toHaveCount(0);
 });

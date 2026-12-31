@@ -13,7 +13,8 @@ import { cleanScopes } from './scopes';
 import { useLib, withLib } from './partfile';
 import { schPins } from './schematic/symbols';
 import { syncSchematic } from './schematic/layout';
-import type { Place, Power, SchWire, Schematic } from './schematic/types';
+import type { Place, Power, SchWire, Schematic, Sheet } from './schematic/types';
+import { portsOf } from './schematic/sheets';
 
 /** A document with the imported parts it uses, as it is saved. */
 export function packed(d: Doc): Doc & { lib?: unknown[] } {
@@ -179,13 +180,20 @@ export function cleanSchematic(raw: unknown, parts: PartInst[]): Schematic | und
   const power: Power[] = [];
   for (const p of Array.isArray(s.power) ? s.power.slice(0, 500) : []) {
     if (typeof p?.id !== 'string' || !/^\$\d{1,4}$/.test(p.id) || power.some((q) => q.id === p.id)) continue;
-    if (p.kind !== 'gnd' && p.kind !== 'vcc') continue;
-    const name = String(p.name ?? '').replace(/[^\w+\-.]/g, '').slice(0, 8) || (p.kind === 'gnd' ? 'GND' : 'VCC');
+    if (p.kind !== 'gnd' && p.kind !== 'vcc' && p.kind !== 'port') continue;
+    const name = String(p.name ?? '').replace(/[^\w+\-.]/g, '').slice(0, p.kind === 'port' ? 16 : 8).replace(/\./g, p.kind === 'port' ? '_' : '.') || (p.kind === 'gnd' ? 'GND' : p.kind === 'vcc' ? 'VCC' : 'IN');
     power.push({ id: p.id, kind: p.kind, name, ...place(p) });
   }
-  const pins = new Set([...parts.flatMap((p) => schPins(p.type).map((pin) => `${p.id}.${pin}`)), ...power.map((p) => `${p.id}.p`)]);
+  // Sheets, each on one that leads back to the first.
+  const sheets: Sheet[] = [], on: Record<string, string> = {}, said = s.on && typeof s.on === 'object' ? s.on : {};
+  for (const t of Array.isArray(s.sheets) ? s.sheets.slice(0, 100) : []) if (typeof t?.id === 'string' && /^\$S\d{1,3}$/.test(t.id) && !sheets.some((q) => q.id === t.id)) sheets.push({ id: t.id, name: String(t.name ?? '').slice(0, 40) || t.id.slice(1), ...place({ x: t.x, y: t.y }) });
+  const known = new Set(sheets.map((t) => t.id));
+  for (const id of [...parts.map((p) => p.id), ...power.map((p) => p.id), ...known]) if (Object.hasOwn(said, id) && known.has(said[id]) && said[id] !== id) on[id] = said[id];
+  for (const id of known) { const seen = new Set([id]); for (let at = on[id]; at; at = on[at]) if (seen.has(at)) { delete on[id]; break; } else seen.add(at); }
+  const more = sheets.length ? { sheets, ...(Object.keys(on).length && { on }) } : {}, blocks = sheets.flatMap((t) => { const { l, r } = portsOf({ at, power, wires: [], ...more }, t.id); return [...l, ...r].map((p) => `${t.id}.${p}`); });
+  const pins = new Set([...parts.flatMap((p) => schPins(p.type).map((pin) => `${p.id}.${pin}`)), ...power.map((p) => `${p.id}.p`), ...blocks]);
   const wires: SchWire[] = (Array.isArray(s.wires) ? s.wires.slice(0, 2000) : [])
     .filter((w): w is SchWire => Array.isArray(w) && w.length === 2 && w.every((r) => typeof r === 'string' && pins.has(r)) && w[0] !== w[1])
     .map(([a, b]) => [a, b]);
-  return { at, power, wires };
+  return { at, power, wires, ...more };
 }

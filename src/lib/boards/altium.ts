@@ -9,12 +9,12 @@ import { tr } from '../i18n';
 import { CompoundFile } from './cfb';
 import { arc, emptyRaw, type RawBoard, type RawPad, type RawPart } from './raw';
 
-type Props = Record<string, string>;
-const UNIT = 2.54e-6; // 1/10000 mil in mm
+export type Props = Record<string, string>;
+export const UNIT = 2.54e-6; // 1/10000 mil in mm
 const NONE = 0xffff;
 const latin = new TextDecoder('latin1'), utf8 = new TextDecoder('utf-8'), wide = new TextDecoder('utf-16le');
 
-function propsOf(b: Uint8Array): Props {
+export function propsOf(b: Uint8Array): Props {
   const out: Props = {};
   for (const part of latin.decode(b).replace(/\0.*$/s, '').split('|')) {
     const k = part.indexOf('=');
@@ -27,7 +27,7 @@ function propsOf(b: Uint8Array): Props {
 }
 
 /** Reads numbers one after another out of a stream, never past the end of the piece it is in. */
-class Reader {
+export class Reader {
   at = 0;
   private v: DataView;
   private b: Uint8Array;
@@ -48,12 +48,12 @@ class Reader {
   props() { const n = this.u32() & 0xffffff, from = this.at; this.skip(n); return propsOf(this.b.subarray(from, this.at)); }
   text() { const n = this.u8(), from = this.at; this.skip(n); return latin.decode(this.b.subarray(from, this.at)); }
 }
-const lists = (b: Uint8Array) => { const r = new Reader(b), out: Props[] = []; while (r.left > 4) out.push(r.props()); return out; };
+export const lists = (b: Uint8Array) => { const r = new Reader(b), out: Props[] = []; while (r.left > 4) out.push(r.props()); return out; };
 
 /** "12.5mil" in mm. */
-const mil = (s: string | undefined) => { const v = parseFloat(s ?? ''); return Number.isFinite(v) ? v * 0.0254 : 0; };
+export const mil = (s: string | undefined) => { const v = parseFloat(s ?? ''); return Number.isFinite(v) ? v * 0.0254 : 0; };
 /** Corners of an outline in properties, its arcs as short lines. */
-function corners(p: Props): Pt[] {
+export function corners(p: Props): Pt[] {
   const out: Pt[] = [];
   for (let k = 0; p[`VX${k}`] !== undefined && k < 20000; k++) {
     const v = { x: mil(p[`VX${k}`]), y: -mil(p[`VY${k}`]) };

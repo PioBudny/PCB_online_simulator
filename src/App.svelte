@@ -26,6 +26,16 @@
   import SaveDialog from './components/SaveDialog.svelte';
   import BomDialog from './components/BomDialog.svelte';
   import FabDialog from './components/FabDialog.svelte';
+  import LibraryDialog from './components/LibraryDialog.svelte';
+  import FootprintEditor from './components/FootprintEditor.svelte';
+  import PartEditor from './components/PartEditor.svelte';
+  import { addFootprint, type FpFile } from './lib/pcb/ownfp';
+  import { addParts } from './lib/partfile';
+  import type { PartFile } from './lib/partfile/format';
+  import type { LibPart } from './lib/library-part';
+  import { LIB_FILES } from './lib/library-names';
+  import { fits } from './lib/pcb/footprints';
+  import { pinoutNote } from './lib/pcb/variants';
   import GerberDialog from './components/GerberDialog.svelte';
   import SyncDialog from './components/SyncDialog.svelte';
   import ImpedanceDialog from './components/ImpedanceDialog.svelte';
@@ -43,7 +53,7 @@
   import { wiringHints } from './lib/hints';
   import { diagnose, type Msg } from './lib/messages';
   import { decode, WIRE_COLORS } from './lib/share';
-  import { emptyDoc, type Circuit, type Doc, type Pt } from './lib/circuit';
+  import { emptyDoc, type Circuit, type PartInst, type Doc, type Pt } from './lib/circuit';
   import { placeNew, nearestFree } from './lib/place';
   import { EXAMPLES, example, isExample } from './lib/examples';
   import { BOARD_FILES } from './lib/boards';
@@ -80,13 +90,45 @@
   let bomOpen = $state(false);
   let fabOpen = $state(false);
   let gerberOpen = $state(false);
+  // The libraries, and the editors of footprints and parts.
+  let libOpen = $state(false), libMode = $state<'parts' | 'feet'>('parts'), libQuery = $state(''), libFor = $state(''), libFiles = $state.raw<File[]>([]);
+  let fpOpen = $state(false), fpFile = $state.raw<FpFile | null>(null), partOpen = $state(false), partTab = $state<'symbol' | 'foot' | 'model'>('symbol'), partFile = $state.raw<PartFile | null>(null), partFoot = $state.raw<FpFile | null>(null), partFor = $state('');
+  function openLibrary(mode: 'parts' | 'feet', query = '', id = '') { libMode = mode; libQuery = query; libFor = id; libOpen = true; }
+  /** A part of the library or of the editor, put in the circuit that is shown. */
+  function addLibrary(p: LibPart, name: string) {
+    if ('file' in p) add(addParts([p.file])[0].type);
+    else add(p.type, null, p.params, p.fp);
+    libOpen = false;
+    files.tell(tr`Added ${name}`);
+  }
+  /** The footprint chosen in the library or drawn: for the part being edited, or for a part of the board. */
+  function takeFoot(f: string | FpFile) {
+    if (partOpen) { if (typeof f !== 'string') partFoot = f; return; }
+    const inst = circuit.parts.find((p) => p.id === libFor), fp = typeof f === 'string' ? f || undefined : addFootprint(f);
+    if (!inst || (fp && !fits(inst.type, fp))) return;
+    const was = $state.snapshot(inst) as PartInst, note = pinoutNote(was, { ...was, fp }, () => true);
+    if (schematic) { snapshot(); if (fp) inst.fp = fp; else delete inst.fp; delete inst.pads; }
+    else if (!tool.change(inst.id, { fp })) tool.change(inst.id, { fp, ...nearestFree(circuit, { ...inst, fp }, 8), id: inst.id }, true);
+    if (note) files.tell(note, true);
+  }
+  function editPart(id: string, tab: typeof partTab) { partFile = (PART[circuit.parts.find((p) => p.id === id)?.type ?? '']?.imported?.file as PartFile) ?? null; partFor = id; partTab = tab; partOpen = true; editing = null; }
+  function drawPart() { partFile = null; partFor = ''; partTab = 'symbol'; libOpen = false; partOpen = true; }
+  function savePart(f: PartFile) {
+    const def = addParts([f])[0], old = circuit.parts.find((p) => p.id === partFor)?.type;
+    if (!old) return void add(def.type);
+    // Every part of the old kind, on the board and on the schematic, becomes the new one.
+    snapshot();
+    for (const c of [doc.pcb, doc.sch]) for (const p of c.parts) if (p.type === old) (p.type = def.type), (p.p = { ...def.defaults }), delete p.pads;
+    if (old !== def.type) files.removeType(old);
+    files.tell(tr`Changed ${def.name}`);
+  }
   let syncOpen = $state(false);
   let ohmsOpen = $state(false);
   let stackOpen = $state(false);
   let stackTab = $state<'stack' | 'vias'>('stack');
   let historyOpen = $state(false);
   /** The view on the stage (2D, 3D board or schematic); the schematic view also has its own keys and actions. */
-  let board = $state<{ resetView(): void; cancel(): boolean | void; gridAt(x: number, y: number): Pt | null; spot?(type: string, at?: Pt | null): Place | undefined; key?(e: KeyboardEvent): boolean; focus?(id: string, at?: Pt): void; rotate?(): void; remove?(): void; exportPicture?(): Picture; exportPng?(): string | undefined }>();
+  let board = $state<{ resetView(): void; cancel(): boolean | void; gridAt(x: number, y: number): Pt | null; spot?(type: string, at?: Pt | null): Place | undefined; onSheet?(): string; key?(e: KeyboardEvent): boolean; focus?(id: string, at?: Pt): void; rotate?(): void; remove?(): void; exportPicture?(): Picture; exportPng?(): string | undefined }>();
   const onedit = (id: string, x: number, y: number) => {
     // The layer stack has a large window of its own.
     if (id === 'stack' || id === 'vias') return (stackTab = id), (stackOpen = true), (editing = null), undefined;
@@ -211,7 +253,7 @@
   $effect(() => {
     if (!schematic) return;
     // Every part has its symbol, and no symbol is left of a part that went.
-    const next = syncSchematic(plain);
+    const next = syncSchematic(plain, board?.onSheet?.() ?? '');
     if (JSON.stringify(next) !== JSON.stringify(plain.sch)) doc.sch.sch = next;
   });
   // The other view shows other things: windows and selection end with a change of view.
@@ -261,13 +303,21 @@
   const doRedo = () => step(false);
 
   /** Adds a part at the first free spot, or with its first leg at `at` (dropped from the components panel). */
-  function add(type: string, at?: { x: number; y: number } | null, params: Params = {}) {
+  function add(type: string, at?: { x: number; y: number } | null, params: Params = {}, fp?: string) {
     snapshot();
     const inst = placeNew(circuit, type, params, settings.smd);
+    if (fp !== undefined && (inst.fp ?? '') !== fp) {
+      if (fp) inst.fp = fp; else delete inst.fp;
+      Object.assign(inst, nearestFree(circuit, inst, 12) ?? {});
+    }
     if (schematic) {
       // Its symbol goes where it was dropped (or in the middle of the view).
       const p = board?.spot?.(type, at);
-      if (p && circuit.sch) circuit.sch.at[inst.id] = p;
+      if (p && circuit.sch) {
+        circuit.sch.at[inst.id] = p;
+        const on = board?.onSheet?.();
+        if (on) (circuit.sch.on ??= {})[inst.id] = on;
+      }
     } else if (at) {
       // Where it was dropped, or the nearest spot there where it is not in the way of another part.
       const g = offBoard(type) ? 1 : mm(settings.grid), on = (v: number) => snap(Math.round(v / g) * g);
@@ -331,6 +381,7 @@
     resetView: () => board?.resetView(),
     picture: pictureOf,
     viewName: () => viewName,
+    openLibraries: (f) => { libFiles = f; openLibrary('parts'); },
     showImported: () => {
       settings.panel = true;
       settings.closedGroups = settings.closedGroups.filter((g) => g !== 'Imported');
@@ -375,6 +426,8 @@
         { label: tr('Insert saved project…'), action: () => insertPicker.click() },
         { label: tr('Import board (KiCad, Altium)…'), action: () => boardPicker.click() },
         { label: tr('Import part…'), action: () => partPicker.click() },
+        { label: tr('Advanced search of parts…'), action: () => openLibrary('parts') },
+        { label: tr('Draw a part of my own…'), action: drawPart },
         { label: tr('Save…'), key: 'Ctrl+S', action: () => (saveOpen = true) },
         { label: tr('Version history…'), action: () => (files.saveNow(), (historyOpen = true)) },
         { label: schematic ? tr('Export schematic as PNG') : viewName === '3d' ? tr('Export 3D view as PNG') : tr('Export board as PNG'), action: () => files.exportImage('png') },
@@ -512,7 +565,7 @@
 <input bind:this={insertPicker} type="file" accept=".json,application/json" hidden data-insert-circuit onchange={(e) => (files.insert(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
 <input bind:this={boardPicker} type="file" accept={BOARD_FILES} hidden data-testid="import-board" onchange={(e) => (files.open(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
 <input bind:this={picker} type="file" accept=".json,application/json,{BOARD_FILES}" hidden onchange={(e) => (files.open(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
-<input bind:this={partPicker} type="file" accept=".json,.lib,.cir,.mod,.sub,.sp,.spi,.spice,.txt" multiple hidden data-testid="import-part" onchange={(e) => (files.importParts([...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
+<input bind:this={partPicker} type="file" accept=".json,.lib,.cir,.mod,.sub,.sp,.spi,.spice,.txt,{LIB_FILES}" multiple hidden data-testid="import-part" onchange={(e) => (files.importParts([...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
 
 <div class="app">
   <MenuBar {menus}>
@@ -559,13 +612,13 @@
         <BoardTools {tool} bind:settings circuit={plain} {onedit} />
       {/if}
     </div>
-    <PartsPanel bind:open={settings.panel} bind:closed={settings.closedGroups} {add} remove={files.removeType} />
+    <PartsPanel bind:open={settings.panel} bind:closed={settings.closedGroups} {add} library={(q) => openLibrary('parts', q)} remove={files.removeType} />
   </main>
   {#key sim}<ScopeDock {circuit} {sim} t={result.t} {dark} {snapshot} {levels} />{/key}
 </div>
 
 {#each pinned.filter((w) => w.sch === schematic && editable(w.id)) as w (w.key)}
-  <Inspector {circuit} {result} id={w.id} x={w.x} y={w.y} pinned series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (pinned = pinned.filter((o) => o !== w))} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} />
+  <Inspector {circuit} {result} id={w.id} x={w.x} y={w.y} pinned series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (pinned = pinned.filter((o) => o !== w))} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} onfoot={(id) => openLibrary('feet', '', id)} onpart={editPart} tell={files.tell} />
 {/each}
 {#if programFor && circuit.parts.some((p) => p.id === programFor)}
   {@const Pane = PART[circuit.parts.find((p) => p.id === programFor)!.type].program === 'hdl' ? HdlPane : ProgramPane}
@@ -573,7 +626,7 @@
 {/if}
 {#if editing && editable(editing.id)}
   {@const e = editing}
-  <Inspector {circuit} {result} {...e} series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (editing = null)} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool}
+  <Inspector {circuit} {result} {...e} series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (editing = null)} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} onfoot={(id) => ((editing = null), openLibrary('feet', '', id))} onpart={editPart} tell={files.tell}
     pin={(x, y) => ((pinned = [...pinned, { id: e.id, x, y, key: ++pins, sch: schematic }]), (editing = null))} />
 {/if}
 
@@ -581,6 +634,9 @@
 
 <BomDialog bind:open={bomOpen} circuit={() => plain} name={files.name} tell={files.tell} />
 <HistoryDialog bind:open={historyOpen} circuit={copy} restore={(v) => files.load(openVersion(v), v.name)} />
+<LibraryDialog bind:open={libOpen} bind:files={libFiles} mode={libMode} bind:query={libQuery} where={schematic ? 'sch' : 'pcb'} inst={circuit.parts.find((p) => p.id === libFor)} onadd={addLibrary} onfoot={takeFoot} ondraw={drawPart} onedit={(f) => ((fpFile = f), (fpOpen = true))} />
+<PartEditor bind:open={partOpen} bind:tab={partTab} bind:foot={partFoot} file={partFile} where={schematic ? 'sch' : 'pcb'} replaces={!!partFor} onsave={savePart} onfoot={(f) => ((fpFile = f), (fpOpen = true))} onfind={() => openLibrary('feet')} />
+<FootprintEditor bind:open={fpOpen} file={fpFile} action={partOpen ? tr('Use it in the part') : tr('Use this footprint')} onsave={(f) => (takeFoot(f), partOpen || (libOpen = false))} />
 <GerberDialog bind:open={gerberOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} />
 <FabDialog bind:open={fabOpen} view={() => ((fabOpen = false), (gerberOpen = true))} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => onBoard(() => (settings.showRules = true))} />
 <ImpedanceDialog bind:open={ohmsOpen} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} onstack={() => ((stackTab = 'stack'), (stackOpen = true))} />

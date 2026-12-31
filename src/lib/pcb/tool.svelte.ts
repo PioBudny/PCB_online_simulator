@@ -828,7 +828,7 @@ export class BoardTool {
   change(id: string, change: Partial<PartInst>, force = false): boolean {
     const base = this.host.plain(), inst = base.parts.find((p) => p.id === id);
     if (!inst) return false;
-    const next = { ...inst, ...change };
+    const next = $state.snapshot({ ...inst, ...change }) as PartInst;
     if ('fp' in change && change.fp !== inst.fp && !change.pads) delete next.pads; // other pads now
     if (!next.pads || !Object.keys(next.pads).length) delete next.pads;
     if (change.side === undefined && 'side' in change) delete next.side;
@@ -839,6 +839,11 @@ export class BoardTool {
     const c = this.host.circuit(), k = c.parts.findIndex((p) => p.id === id);
     c.parts[k] = structuredClone(next);
     this.keep(now.pcb!);
+    if (next.type !== inst.type && c.pcb) {
+      // Pins the new part does not have leave their nets.
+      const has = new Set(PART[next.type].pins.map((p) => `${id}.${p.id}`));
+      for (const n of c.pcb.nets) if (n.pins.some((p) => p.startsWith(`${id}.`) && !has.has(p))) n.pins = n.pins.filter((p) => !p.startsWith(`${id}.`) || has.has(p));
+    }
     return true;
   }
   flip(id: string) {

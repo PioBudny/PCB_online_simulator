@@ -9,7 +9,9 @@ sister of a breadboard simulator and shares its parts, its engine and its overla
 - Any outline, holes, slots and cut-outs, own texts, pads changed by hand, net classes, differential pairs, meanders,
   impedance, maps of the board's temperature, of voltage drops and of the current density, field lines (magnetic and electric), hints against interference (EMC).
 - **Files**: imports KiCad (`.kicad_pcb`) and Altium (`.PcbDoc`) boards; makes Gerber, drill, position (pos) and parts list files; exports the board, rules and schematic as a KiCad 8 project.
-- **Schematic**: a circuit of its own beside the board, with its own simulation; compared with the board and carried over to it.
+- **Parts**: one entry for a kind (right-click: model and case); a search over KiCad's libraries (22 thousand symbols, 15 thousand footprints) and Altium
+  library files (`.SchLib`, `.PcbLib`, `.IntLib`), own footprints, symbols and parts with a SPICE model.
+- **Schematic**: a circuit of its own beside the board, with its own simulation; compared with the board and carried over to it; sheets under sheets, with ports.
 - **3D view** of the finished board, both sides.
 - **Overlays**: voltage, current, power, logic levels, nets, load of the tracks and more.
 - About 290 parts, among them an Arduino Nano, Raspberry Pi Pico and Pico 2, an STM32 Nucleo and an FPGA board that run
@@ -54,6 +56,13 @@ Instruments, batteries and other things that stand beside the board are joined t
 `RawBoard` in millimeters (`raw.ts`), which `build()` turns into a project. `match.ts` finds the simulator's part from the
 designator, value and footprint; a part it does not know becomes a part of its own with pads only. The rules are loosened to
 what the board has. `samples/boards/` has a small board to try.
+
+## Libraries of parts
+
+`src/lib/library.ts` searches the lists in `public/kicad/` (made by `scripts/kicad/index.test.ts` from a copy of KiCad's libraries)
+and reads a chosen symbol or footprint from KiCad's server on GitLab. `boards/kicad-lib.ts` and `boards/altium-lib.ts` read the files,
+`library-models.ts` finds a model for a symbol: a part of the simulator, an approximate one of its family, or none. The symbols and
+footprints are the KiCad project's (CC BY-SA 4.0 with an exception for designs made with them).
 
 ## The schematic
 

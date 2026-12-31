@@ -6,7 +6,8 @@ import { clean, packed } from './share';
 import type { SaveFormat } from './settings';
 import { dropOldest } from './versions';
 import { nextId, type Pcb } from './pcb/types';
-import { symbolOf, extent, POWER } from './schematic/symbols';
+import { symbolOf, extent, powerSym } from './schematic/symbols';
+import { blockType } from './schematic/sheets';
 
 /** Marks our files; `version` goes up when the format changes in a way older versions cannot read. */
 export const FORMAT = 'pcb-project';
@@ -227,7 +228,7 @@ export function mergeBoard(base: Circuit, extra: Circuit): Circuit {
 /** How far a schematic reaches: its left and right edges and its top. */
 function reach(c: Circuit) {
   const s = c.sch!;
-  const boxes = [...c.parts.filter((p) => s.at[p.id]).map((p) => extent(symbolOf(p.type), s.at[p.id])), ...s.power.map((p) => extent(POWER[p.kind], p))];
+  const boxes = [...c.parts.filter((p) => s.at[p.id] && !s.on?.[p.id]).map((p) => extent(symbolOf(p.type), s.at[p.id])), ...s.power.filter((p) => !s.on?.[p.id]).map((p) => extent(powerSym(p), p)), ...(s.sheets ?? []).filter((t) => !s.on?.[t.id]).map((t) => extent(symbolOf(blockType(s, t)), t))];
   return { x0: Math.min(...boxes.map((b) => b[0])), x1: Math.max(...boxes.map((b) => b[2])), y0: Math.min(...boxes.map((b) => b[1])) };
 }
 export function mergeSchematic(base: Circuit, extra: Circuit): Circuit {
@@ -235,15 +236,19 @@ export function mergeSchematic(base: Circuit, extra: Circuit): Circuit {
   if (!base.parts.length && !base.sch!.power.length) return structuredClone(extra);
   const [a, b] = [reach(base), reach(extra)], n = renamed(base, extra);
   const dx = Math.ceil(a.x1 - b.x0 + 4), dy = Math.round(a.y0 - b.y0);
-  const s = structuredClone(base.sch!), power = new Map<string, string>();
-  for (const [id, at] of Object.entries(extra.sch!.at)) s.at[n.id(id)] = { ...at, x: at.x + dx, y: at.y + dy };
+  const s = structuredClone(base.sch!), power = new Map<string, string>(), e = extra.sch!;
+  // Sheets get numbers of their own; the first sheet of `extra` is drawn beside what is on the first one here.
+  const first = Math.max(0, ...(s.sheets ?? []).map((t) => +t.id.slice(2))), sheets = new Map((e.sheets ?? []).map((t, k) => [t.id, `$S${first + k + 1}`])), apart = (ref: string) => (e.on?.[ref] ? { dx: 0, dy: 0 } : { dx, dy });
+  for (const [id, at] of Object.entries(extra.sch!.at)) s.at[n.id(id)] = { ...at, x: at.x + apart(id).dx, y: at.y + apart(id).dy };
+  for (const t of e.sheets ?? []) (s.sheets ??= []).push({ ...t, id: sheets.get(t.id)!, x: t.x + apart(t.id).dx, y: t.y + apart(t.id).dy });
   for (const p of extra.sch!.power) {
     let k = 1;
     while (s.power.some((q) => q.id === `$${k}`)) k++;
     power.set(p.id, `$${k}`);
-    s.power.push({ ...p, id: `$${k}`, x: p.x + dx, y: p.y + dy });
+    s.power.push({ ...p, id: `$${k}`, x: p.x + apart(p.id).dx, y: p.y + apart(p.id).dy });
   }
-  const ref = (r: string) => (r.startsWith('$') ? `${power.get(r.split('.')[0])}.p` : n.ref(r));
+  for (const [id, on] of Object.entries(e.on ?? {})) { const to = id.startsWith('$S') ? sheets.get(id) : id.startsWith('$') ? power.get(id) : n.id(id); if (to && sheets.get(on)) (s.on ??= {})[to] = sheets.get(on)!; }
+  const ref = (r: string) => (r.startsWith('$S') ? `${sheets.get(r.split('.')[0])}.${r.split('.')[1]}` : r.startsWith('$') ? `${power.get(r.split('.')[0])}.p` : n.ref(r));
   for (const [p, q] of extra.sch!.wires) s.wires.push([ref(p), ref(q)]);
   return { ...structuredClone(base), parts: [...structuredClone(base.parts), ...n.parts], sch: s };
 }

@@ -65,8 +65,10 @@ function namesOf(sch: Circuit) {
   const nets = new Map([...raw].map(([pin, n]) => [pin, join.find(n)])), out = new Map<string, { name: string; cls?: string }>(), s = sch.sch!;
   const j = new Map<string, string>(); // power symbol → net
   for (const [a, b] of s.wires) for (const [p, q] of [[a, b], [b, a]]) if (p.startsWith('$')) { const n = nets.get(q); if (n) j.set(p.split('.')[0], n); }
-  for (const p of s.power) { const n = j.get(p.id); if (n) out.set(n, { name: p.name || (p.kind === 'gnd' ? 'GND' : 'VCC'), cls: 'power' }); }
+  for (const p of s.power) if (p.kind !== 'port') { const n = j.get(p.id); if (n) out.set(n, { name: p.name || (p.kind === 'gnd' ? 'GND' : 'VCC'), cls: 'power' }); }
   for (const p of sch.parts) if (p.type === 'label') { const n = nets.get(`${p.id}.${PART.label.pins[0].id}`); if (n && !out.has(n)) out.set(n, { name: String(p.p.name || p.id) }); }
+  // The names of ports, those nearest to the first sheet first.
+  for (const p of [...s.power].filter((q) => q.kind === 'port').sort((a, b) => (s.on?.[a.id] ?? '').localeCompare(s.on?.[b.id] ?? ''))) { const n = j.get(p.id); if (n && !out.has(n)) out.set(n, { name: p.name }); }
   return { nets, names: out };
 }
 

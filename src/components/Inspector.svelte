@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { nameOf, pinText } from '../lib/parts/names';
-  import type { Circuit } from '../lib/circuit';
+  import type { Circuit, PartInst } from '../lib/circuit';
   import { fits, footprintOf, footprintsOf, offBoard } from '../lib/pcb/footprints';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
   import BoardProps from './BoardProps.svelte';
@@ -13,6 +13,8 @@
   import { collides, nearestFree } from '../lib/place';
   import { choicesFor, familyOf, type Choice } from '../lib/parts/families';
   import type { Param } from '../lib/parts/types';
+  import { simulated } from '../lib/partfile';
+  import { pinoutNote } from '../lib/pcb/variants';
   import { viewOf, type Result } from '../lib/simulate';
   import { partCurrent, readout } from '../lib/editor';
   import { formatSI, parseSI, snap, type Series } from '../lib/units';
@@ -42,8 +44,12 @@
     openProgram?: (id: string) => void;
     /** The drawing tools of the board; none on the schematic. */
     tool?: BoardTool;
+    /** Opens the window of footprints, or the editor of an imported part (at one of its tabs). */
+    onfoot?: (id: string) => void;
+    onpart?: (id: string, tab: 'symbol' | 'foot' | 'model') => void;
+    tell?: (text: string, bad?: boolean) => void;
   };
-  let { circuit, result, id, x, y, series, advanced = $bindable(), snapshot, close, scopes = 0, viewInScope, pinned = false, pin, openProgram, tool }: Props = $props();
+  let { circuit, result, id, x, y, series, advanced = $bindable(), snapshot, close, scopes = 0, viewInScope, pinned = false, pin, openProgram, tool, onfoot, onpart, tell }: Props = $props();
 
   const inst = $derived(circuit.parts.find((p) => p.id === id));
   /** The window of the board, a track, a via or a copper area (BoardProps). */
@@ -73,6 +79,7 @@
     const to = PART[type];
     if (!to) return;
     const p = { ...to.defaults, ...(m && { model: m }) };
+    told({ ...inst, type, p, fp: inst.fp && fits(type, inst.fp) ? inst.fp : undefined });
     if (tool) {
       // A larger chip (more pins) may not fit where the smaller one was: the nearest free spot.
       const next = { ...inst, type, p, fp: inst.fp && fits(type, inst.fp) ? inst.fp : undefined };
@@ -81,6 +88,15 @@
     snapshot();
     inst.type = type;
     inst.p = p;
+  }
+  /** Says what became of the pins, when it is not the same. */
+  function told(next: PartInst) {
+    const was = $state.snapshot(inst) as PartInst, used = (pin: string) => { const r = `${was.id}.${pin}`; return !!circuit.pcb?.nets.some((n) => n.pins.includes(r)) || circuit.wires.some((w) => w.a.on === r || w.b.on === r); }, note = pinoutNote(was, next, used);
+    if (note) tell?.(note, true);
+  }
+  function mount(fp: string | undefined) {
+    told({ ...($state.snapshot(inst) as PartInst), fp });
+    if (!tool!.change(inst!.id, { fp })) tool!.change(inst!.id, { fp, ...nearestFree(circuit, { ...inst!, fp }, 6), id: inst!.id }, true);
   }
   function setModel(id: string) {
     if (!inst || inst.p.model === id) return;
@@ -226,7 +242,7 @@
             {/each}
           </select>
         </label>
-        {#if model && (def.packages || model.pkg)}
+        {#if inst.fp}<!-- its case is chosen below -->{:else if model && (def.packages || model.pkg)}
           <label class="field">
             {tr('Package')}
             {#if model.pkg || !def.packages}
@@ -260,7 +276,7 @@
             {#each def.models as m}<option value={m.id}>{tr(m.name)}</option>{/each}
           </select>
         </label>
-        {#if def.packages || model.pkg}
+        {#if !inst.fp && (def.packages || model.pkg)}
           <label class="field">
             {tr('Package')}
             {#if model.pkg || !def.packages}
@@ -285,9 +301,14 @@
     {#if def.imported}
       <div class="model">
         <p class="about">
-          <span class="badge vendor" title={tr(FIDELITY.vendor.tip)}>{'spice' in ((def.imported.file as { model?: object })?.model ?? {}) ? tr(FIDELITY.vendor.label) : tr('Imported')}</span>
-          {tr('imported part')}
+          <span class="badge vendor" title={tr(FIDELITY.vendor.tip)}>{'spice' in ((def.imported.file as { model?: object })?.model ?? {}) ? tr(FIDELITY.vendor.label) : simulated(def) ? tr('approximate') : tr('no simulation')}</span>
+          {(def.imported.file as { description?: string }).description ?? tr('imported part')}
         </p>
+        {#if (def.imported.file as { source?: string }).source}<p class="about">{(def.imported.file as { source?: string }).source}</p>{/if}
+        {#if onpart && (def.imported.file as { pads?: unknown }).pads}
+          <p class="about"><button class="more" data-part-model onclick={() => onpart(inst.id, 'model')}><span aria-hidden="true">›</span> {simulated(def) ? tr('Simulation model…') : tr('Give it a simulation model…')}</button>
+          <button class="more" data-part-edit onclick={() => onpart(inst.id, 'symbol')}><span aria-hidden="true">›</span> {tr('Change its symbol and pads…')}</button></p>
+        {/if}
         {#if def.imported.notes.length}
           <details class="omits"><summary>{tr`Not simulated (${def.imported.notes.length})`}</summary><ul>{#each def.imported.notes as o}<li>{tr(o)}</li>{/each}</ul></details>
         {/if}
@@ -309,9 +330,11 @@
     {/if}
     {#if tool && feet.length}
       <div class="params" style:grid-template-columns="1.45fr 1fr">
-        <label class="field">{tr('Mounting')}
-          <select value={footprintOf(inst).id} data-footprint onchange={(e) => { const fp = e.currentTarget.value || undefined; if (!tool!.change(inst!.id, { fp })) tool!.change(inst!.id, { fp, ...nearestFree(circuit, { ...inst!, fp }, 6), id: inst!.id }, true); }}>
+        <label class="field">{tr('Case')}
+          <select value={footprintOf(inst).id} data-footprint onchange={(e) => { const v = e.currentTarget.value; if (v === '…') { e.currentTarget.value = footprintOf(inst!).id; onfoot?.(inst!.id); } else mount(v || undefined); }}>
             {#each feet as f}<option value={f.id}>{f.smd ? f.name : tr('Through hole')}</option>{/each}
+            {#if inst.fp?.startsWith('own-')}<option value={inst.fp}>{footprintOf(inst).name}</option>{/if}
+            {#if onfoot}<option value="…">{tr('Another footprint…')}</option>{/if}
           </select>
         </label>
         <label class="field">{tr('Side')}

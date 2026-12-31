@@ -12,7 +12,7 @@
    *  name folds the group away (`closed` lists the folded groups). */
   /** `remove`: takes an imported part type out of the panel (from its pinout window). */
   /** `add` gets the parameters of a search hit (its model) too. */
-  let { open = $bindable(), closed = $bindable(), add, remove }: { open: boolean; closed: string[]; add: (type: string, at?: null, params?: Params) => void; remove?: (type: string) => void } = $props();
+  let { open = $bindable(), closed = $bindable(), add, remove, library }: { open: boolean; closed: string[]; add: (type: string, at?: null, params?: Params, fp?: string) => void; remove?: (type: string) => void; /** the window of the large libraries */ library: (query: string) => void } = $props();
   /** The search: by name, by kind (Polish, or the language of the interface) or by part number. */
   let query = $state('');
   function dragHit(e: DragEvent, type: string, params: Params) {
@@ -49,6 +49,7 @@
         if (e.key === 'Enter' && hits[0]) add(hits[0].type, null, hits[0].params);
         if (e.key === 'Escape') query = '';
       }} />
+    <button class="library" data-library onclick={() => library(query)} title={tr('KiCad\'s libraries (22 thousand symbols), Altium libraries from your disk, or a part of your own')}>{tr('Advanced search…')}</button>
     {#if query.trim()}
       <ul class="hits" aria-label={tr('Search results')}>
         {#each hits as h (h.title)}
@@ -59,7 +60,7 @@
             </button>
           </li>
         {:else}
-          <li class="none">{tr('Nothing found. Try a kind (diode, transistor) or a part number; other parts can be imported (File → Import part).')}</li>
+          <li class="none">{tr('Nothing found. Try a kind (diode, transistor) or a part number; the advanced search looks through the libraries of KiCad and Altium.')}</li>
         {/each}
       </ul>
     {/if}
@@ -69,7 +70,7 @@
         {#each g.parts as def}
           <button
             class="entry"
-            title={tr`Add ${nameOf(def)}${familyOf(def.type) ? tr(' (other chips of the kind: Model in its window)') : ''} (or drag it onto the board). Right-click: pinout${def.imported ? tr(', remove') : ''}`}
+            title={tr`Add ${nameOf(def)}${familyOf(def.type) ? tr(' (other chips of the kind: Model in its window)') : ''} (or drag it onto the board). Right-click: models, cases and pinout${def.imported ? tr(', remove') : ''}`}
             draggable="true"
             ondragstart={(e) => e.dataTransfer?.setData('application/x-part', def.type)}
             onclick={() => add(def.type)}
@@ -84,7 +85,7 @@
   </div>
 </aside>
 {#if pinout}
-  <Pinout {...pinout} close={() => (pinout = null)} remove={remove && ((type) => (remove(type), (pinout = null)))} />
+  <Pinout {...pinout} add={(type, params, fp) => add(type, null, params, fp)} close={() => (pinout = null)} remove={remove && ((type) => (remove(type), (pinout = null)))} />
 {/if}
 
 <style>
@@ -97,6 +98,7 @@
   h3 { margin: 0.4rem 0.3rem 0.2rem; }
   h3[hidden] { display: none; }
   .search { width: calc(100% - 1rem); margin: 0.5rem 0.5rem 0.2rem; padding: 0.3rem 0.45rem; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--fg); font: inherit; }
+  .library { display: block; width: calc(100% - 1rem); margin: 0.2rem 0.5rem 0.3rem; font-size: 0.78rem; }
   .hits { list-style: none; margin: 0.2rem 0; padding: 0 0.5rem; width: 13rem; }
   .hit { display: flex; align-items: center; gap: 0.4rem; width: 100%; margin-bottom: 0.25rem; padding: 0.3rem 0.35rem; border-color: var(--line); border-radius: 5px; color: var(--fg); text-align: left; font-size: 0.75rem; cursor: grab; }
   .hit:hover { border-color: var(--accent); background: var(--surface); }

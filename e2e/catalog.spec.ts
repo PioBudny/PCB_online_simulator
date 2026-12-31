@@ -17,7 +17,8 @@ test('components search finds a part number; the part window changes its model a
   const props = page.getByRole('region', { name: 'Properties' });
   const model = props.getByLabel('Model');
   await expect(model).toHaveValue('1N4007');
-  await expect(props.getByLabel('Package')).toHaveText('DO-41'); // a real part: its own, nothing to choose
+  await props.locator('[data-footprint]').selectOption(''); // with leads: its own package, nothing to choose
+  await expect(props.getByLabel('Package')).toHaveText('DO-41');
   await expect(props.getByText('From datasheet')).toBeVisible();
   await props.getByText(/Not simulated/).click();
   await expect(props.getByText('junction capacitance and switching times')).toBeVisible();

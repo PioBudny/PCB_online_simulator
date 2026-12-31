@@ -53,7 +53,7 @@ export function pathLines(d: string): { pts: Pt[]; closed: boolean }[] {
   return out.filter((l) => l.pts.length > 1);
 }
 
-const unescape = (s: string) => s.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').trim();
+const unescape = (s: string) => s.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(0x10ffff, +n))).replace(/&amp;/g, '&').trim();
 export function marks(svg: string): Mark[] {
   const out: Mark[] = [];
   for (const m of svg.matchAll(/<(path|circle|rect|line|polyline|polygon|ellipse|text)\b([^>]*?)(?:\/>|>([^]*?)<\/\1>)/g)) {

@@ -7,6 +7,7 @@ import { footprintOf, offBoard } from '../pcb/footprints';
 import { captions, route, symbols } from '../schematic/route';
 import { marks } from '../schematic/shapes';
 import { dirWorld, extent, symbolOf, toWorld, type Sym } from '../schematic/symbols';
+import { sheetOf, tree, where } from '../schematic/sheets';
 import type { Place } from '../schematic/types';
 import { libraryName } from './kicad-out';
 import { word, write, type List } from './kicad-list';
@@ -30,10 +31,24 @@ const none = (): List => ['effects', ['font', ['size', 1.27, 1.27]], ['hide', wo
 const effects = (size: number, anchor?: string): List => ['effects', ['font', ['size', size, size]], ...(anchor === 'start' || anchor === 'end' ? [['justify', word(anchor === 'start' ? 'left' : 'right')] as List] : [])];
 const orient = (at: Place) => `${((at.rot % 4) + 4) % 4}${at.flip ? 'm' : ''}`;
 
-export function kicadSch(c: Circuit, title: string, board?: Circuit): string {
+/** Which sheet is written: `path`: the ids of the sheets above it, from the first file on; `no`: its number, for ids of its own. */
+type SheetFile = { path: string; no: number; root: string; child: (id: string) => { uuid: string; file: string; page: number; name: string } };
+const uid = (no: number, k: number) => `00000000-0000-4000-9${no.toString(16).padStart(3, '0')}-${k.toString(16).padStart(12, '0')}`;
+
+/** The files of a schematic: the first sheet is `title.kicad_sch`, the others beside it. */
+export function kicadSheets(c: Circuit, title: string, board?: Circuit): { name: string; data: string }[] {
+  const s = c.sch!, pages = tree(s), names = new Set([title.toLowerCase()]), root = uid(0, 1);
+  const file = new Map(pages.map(({ sheet }) => { const base = sheet.name.replace(/[^\w -]/g, '_').trim() || sheet.id.slice(1); let n = base, k = 1; while (names.has(n.toLowerCase())) n = `${base} ${++k}`; names.add(n.toLowerCase()); return [sheet.id, `${n}.kicad_sch`]; }));
+  const child = (id: string) => { const k = pages.findIndex((p) => p.sheet.id === id); return { uuid: uid(4095, k + 1), file: file.get(id)!, page: k + 2, name: pages[k].sheet.name }; };
+  const path = (id: string): string => (id ? `${path(where(s, id))}/${child(id).uuid}` : `/${root}`);
+  return [{ name: `${title}.kicad_sch`, data: kicadSch(sheetOf(c, ''), title, board, { path: path(''), no: 0, root, child }) },
+    ...pages.map(({ sheet }, k) => ({ name: file.get(sheet.id)!, data: kicadSch(sheetOf(c, sheet.id), title, board, { path: path(sheet.id), no: k + 1, root, child }) }))];
+}
+
+export function kicadSch(c: Circuit, title: string, board?: Circuit, on?: SheetFile): string {
   const s = c.sch!, list = symbols(c, s), notes = new Map(captions(c, list).map((k) => [k.ref, k])), wires = route(c, s);
   let made = 0;
-  const id = () => `00000000-0000-4000-9000-${(++made).toString(16).padStart(12, '0')}`, root = id();
+  const id = () => uid(on?.no ?? 0, ++made), root = id(), way = on?.path ?? `/${root}`;
   const all = [...list.map((l) => extent(l.sym, l.at)), ...[...notes.values()].map((n) => n.box), ...wires.flatMap((g) => g.branches.flatMap((b) => b.pts.map((p) => [p.x, p.y, p.x, p.y])))];
   const lo = [0, 1].map((k) => Math.floor(Math.min(...all.map((b) => b[k]), Infinity))), hi = [2, 3].map((k) => Math.ceil(Math.max(...all.map((b) => b[k]), -Infinity)));
   const size = all.length ? [(hi[0] - lo[0]) * G + 2 * EDGE, (hi[1] - lo[1]) * G + 2 * EDGE + TITLE] : [0, 0];
@@ -66,7 +81,9 @@ export function kicadSch(c: Circuit, title: string, board?: Circuit): string {
     return name;
   }
 
-  const placed = list.map(({ ref, sym, at: place }, k): List => {
+  const power0 = on ? on.no * 1000 : 0; // numbers of power symbols are not used twice
+  const isPort = (ref: string) => s.power.some((p) => p.id === ref && p.kind === 'port');
+  const placed = list.filter((q) => !isPort(q.ref) && !q.ref.startsWith('$S')).map(({ ref, sym, at: place }, k): List => {
     const inst = c.parts.find((p) => p.id === ref), own = inst && { ...PART[inst.type] }, power = s.power.find((p) => p.id === ref), note = notes.get(ref);
     let value: string, name: string, foot = '', pins: { id: string; num: string; name: string; hidden?: boolean }[];
     if (inst && own) {
@@ -89,11 +106,21 @@ export function kicadSch(c: Circuit, title: string, board?: Circuit): string {
     const two = note && note.y > box[3] ? 0.8 : 0, up = power ? (dirWorld(place, 0, power.kind === 'gnd' ? 1 : -1).y > 0 ? { x: mid.x, y: box[3] + 0.8 } : mid) : null;
     const shown = (dy: number, size = 1.27) => [at({ x: (up ?? spot).x, y: (up ?? spot).y + dy }, 'at', 0), effects(size, up ? 'middle' : spot.anchor)] as List[];
     return ['symbol', ['lib_id', `PCB_simulator:${name}`], at(place, 'at', 0), ['unit', 1], ['exclude_from_sim', word('no')], ['in_bom', word(inst ? 'yes' : 'no')], ['on_board', word(inst && offBoard(inst.type) ? 'no' : 'yes')], ['dnp', word('no')], ['uuid', id()],
-      ['property', 'Reference', inst ? ref : `#PWR${String(k + 1).padStart(3, '0')}`, ...(inst ? shown(up ? 0 : two ? 0.35 : -0.8) : [at(place, 'at', 0), none()])],
+      ['property', 'Reference', inst ? ref : `#PWR${String(power0 + k + 1).padStart(3, '0')}`, ...(inst ? shown(up ? 0 : two ? 0.35 : -0.8) : [at(place, 'at', 0), none()])],
       ['property', 'Value', value, ...shown(up ? 0.2 : two ? 1.15 : 0)], ['property', 'Footprint', foot, at(place, 'at', 0), none()], ['property', 'Datasheet', '', at(place, 'at', 0), none()],
       ...pins.map((p): List => ['pin', p.num, ['uuid', id()]]),
-      ['instances', ['project', title, ['path', `/${root}`, ['reference', inst ? ref : `#PWR${String(k + 1).padStart(3, '0')}`], ['unit', 1]]]]];
+      ['instances', ['project', title, ['path', way, ['reference', inst ? ref : `#PWR${String(power0 + k + 1).padStart(3, '0')}`], ['unit', 1]]]]];
   });
+
+  // Ports are hierarchical labels, blocks are sheets with a pin for each.
+  const ports = s.power.filter((p) => p.kind === 'port').map((p): List => { const d = dirWorld(p, 1, 0), turn = d.x > 0 ? 180 : d.x < 0 ? 0 : d.y > 0 ? 90 : 270; return ['hierarchical_label', p.name, ['shape', word('passive')], at(p, 'at', turn), effects(1.27, turn === 180 || turn === 270 ? 'end' : 'start'), ['uuid', id()]]; });
+  const blocks = on ? list.filter((q) => q.ref.startsWith('$S')).map(({ ref, sym, at: place }): List => {
+    const k = on.child(ref), w = sym.body[2] + 0.3, h = sym.body[3];
+    return ['sheet', at(place), ['size', w * G, h * G], ['stroke', ['width', 0.1524], ['type', word('solid')]], ['fill', ['color', 0, 0, 0, word('0.0000')]], ['uuid', k.uuid],
+      ['property', 'Sheetname', k.name, at({ x: place.x, y: place.y - 0.3 }, 'at', 0), effects(1.27, 'start')], ['property', 'Sheetfile', k.file, at({ x: place.x, y: place.y + h + 0.6 }, 'at', 0), effects(1.27, 'start')],
+      ...Object.entries(sym.pins).map(([p, [x, y]]): List => ['pin', p, word('passive'), at(toWorld(place, x, y), 'at', x ? 0 : 180), effects(1.27, x ? 'end' : 'start'), ['uuid', id()]]),
+      ['instances', ['project', title, ['path', way, ['page', String(k.page)]]]]];
+  }) : [];
 
   const drawn: List[] = [], pinAt = new Map(list.flatMap(({ ref, sym, at: place }) => Object.entries(sym.pins).map(([p, [x, y]]) => [`${ref}.${p}`, toWorld(place, x, y)] as const)));
   wires.forEach((g, k) => {
@@ -116,5 +143,5 @@ export function kicadSch(c: Circuit, title: string, board?: Circuit): string {
     if (air.length) for (const p of [...new Map(air.flatMap((b) => [b.pts[0], b.pts[b.pts.length - 1]]).map((q) => [`${q.x},${q.y}`, q])).values()]) drawn.push(['label', `N${k + 1}`, at(p, 'at', 0), effects(1.27, 'start'), ['uuid', id()]]);
   });
   return write(['kicad_sch', ['version', word('20231120')], ['generator', 'PCB_simulator'], ['generator_version', '8.0'], ['uuid', root], ['paper', ...(paper ? [paper[0]] : ['User', size[0], size[1]])] as List, ['title_block', ['title', title]],
-    ['lib_symbols', ...lib.values()], ...drawn, ...placed, ['sheet_instances', ['path', '/', ['page', '1']]]]) + '\n';
+    ['lib_symbols', ...lib.values()], ...drawn, ...ports, ...placed, ...blocks, ...(on?.no ? [] : [['sheet_instances', ['path', '/', ['page', '1']]] as List])]) + '\n';
 }

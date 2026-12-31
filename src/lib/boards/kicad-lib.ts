@@ -3,6 +3,7 @@
 import type { Pt } from '../circuit';
 import type { SymPin } from '../schematic/symbols';
 import { FP_FORMAT, validateFootprint, type FpFile } from '../pcb/ownfp';
+import { pinSvg } from '../schematic/draw';
 import { arc3 } from './raw';
 import { all, isList, num, one, parseLists, points, readKicad, word, type Node } from './kicad';
 
@@ -44,11 +45,14 @@ export function readFootprint(text: string, source?: string): FpFile {
 
 /** `type`: KiCad's electrical type (input, output, power_in…); `same`: numbers of pins that lie on this one; `off`: not drawn. */
 export type KiPin = { num: string; name: string; type: string; unit: number; at: SymPin; same: string[]; off?: true };
-export type KiSymbol = { name: string; ref: string; value: string; description: string; words: string; footprint: string; filters: string[]; datasheet: string; pins: KiPin[]; svg: string; body: [number, number, number, number]; units: number };
+export type KiSymbol = { name: string; ref: string; value: string; description: string; words: string; footprint: string; filters: string[]; datasheet: string; pins: KiPin[]; svg: string; body: [number, number, number, number]; units: number; /** where it is from, when not KiCad's library */ source?: string };
 
 const clean = (s: string) => s.replace(/~\{([^}]*)\}/g, '/$1').replace(/\{slash\}/g, '/').replace(/^~$/, '');
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const r3 = (x: number) => +x.toFixed(3) || 0;
+
+/** Names of the symbols in a `.kicad_sym` file. */
+export const symbolNames = (text: string): string[] => all(parseLists(text).find((x): x is Node => isList(x) && x[0] === 'kicad_symbol_lib') ?? [], 'symbol').map((s) => word(s).replace(/^.*:/, ''));
 
 /** The symbol a `.kicad_sym` file has; `base`: gives the file of the symbol it extends. */
 export async function readSymbol(text: string, base: (name: string) => Promise<string>, want?: string): Promise<KiSymbol> {
@@ -64,7 +68,7 @@ export async function readSymbol(text: string, base: (name: string) => Promise<s
   }
 }
 
-type Raw = { unit: number; pins: { num: string; name: string; type: string; x: number; y: number; len: number; dx: number; dy: number; hide: boolean }[]; art: ((k: number, ox: number, oy: number) => string)[]; box: number[] };
+export type Raw = { unit: number; pins: { num: string; name: string; type: string; x: number; y: number; len: number; dx: number; dy: number; hide: boolean }[]; art: ((k: number, ox: number, oy: number) => string)[]; box: number[] };
 function build(top: Node, under: Node): KiSymbol {
   const prop = (k: string) => { const f = (s: Node) => all(s, 'property').find((p) => word(p) === k); return word(f(top), 2) || (k === 'Footprint' || k === 'ki_fp_filters' || k === 'Reference' ? word(f(under), 2) : ''); };
   const name = word(top).replace(/^.*:/, ''), pinNames = one(under, 'pin_names'), hidden = (n: Node | undefined) => !!n && (n.includes('hide') || word(one(n, 'hide')) === 'yes');
@@ -107,11 +111,19 @@ function build(top: Node, under: Node): KiSymbol {
   }
   if (!units.size) unit(1);
   for (const s of shared) for (const r of units.values()) put(r, s);
-  const list = [...units.values()].sort((a, b) => a.unit - b.unit), every = list.flatMap((r) => r.pins);
+  const { pins, svg, body, count } = assemble([...units.values()], showNames, showNums);
+  return {
+    name, ref: prop('Reference').replace(/[^A-Z]/g, '') || 'U', value: prop('Value') || name, description: prop('Description') || word(all(top, 'property').find((p) => word(p) === 'ki_description'), 2), words: prop('ki_keywords'), footprint: prop('Footprint'), filters: prop('ki_fp_filters').split(/\s+/).filter(Boolean), datasheet: prop('Datasheet').replace(/^~$/, ''),
+    pins, svg, body, units: count,
+  };
+}
+/** The units of a symbol (places in pitches, y down) put together as one, one under another, with the pins on the whole grid. */
+export function assemble(units: Raw[], showNames: boolean, showNums: boolean): { pins: KiPin[]; svg: string; body: KiSymbol['body']; count: number } {
+  const list = [...units].sort((a, b) => a.unit - b.unit), every = list.flatMap((r) => r.pins);
   // Pins must lie on the whole grid: the drawing is moved, or made twice as large, until they do.
   const off = (v: number) => +(((v % 1) + 1) % 1).toFixed(2) % 1, across = (r: Raw) => [r.pins.filter((p) => p.dy).map((p) => off(p.x)), r.pins.filter((p) => p.dx).map((p) => off(p.y))];
   const k = list.every((r) => across(r).every((l) => new Set(l).size < 2)) ? 1 : every.every((p) => [p.x, p.y].every((v) => Math.abs(v * 2 - Math.round(v * 2)) < 0.01)) ? 2 : 1;
-  const pins: KiPin[] = [], art: string[] = [], body = [Infinity, Infinity, -Infinity, -Infinity], spots = new Map<string, KiPin>();
+  const pins: KiPin[] = [], art: string[] = [], legs: string[] = [], body = [Infinity, Infinity, -Infinity, -Infinity], spots = new Map<string, KiPin>();
   let low = 0, first = true;
   for (const r of list) {
     const [xs, ys] = across(r).map((l) => (k === 1 && l.length ? l[0] : 0)), ox = -xs, bare = !r.art.length && !first;
@@ -134,17 +146,12 @@ function build(top: Node, under: Node): KiSymbol {
       pins.push(pin);
       if (pin.off) continue;
       spots.set(key, pin);
-      if (Math.hypot(x - inner.x, y - inner.y) > 0.02) art.push(`<path d="M${x} ${y}L${r3(inner.x)} ${r3(inner.y)}"/>`);
-      if (!r.art.length && bare) continue;
-      if (showNames && p.name && !p.hide) art.push(p.dx ? `<text x="${r3(inner.x - p.dx * 0.18)}" y="${r3(inner.y + 0.17)}" text-anchor="${p.dx < 0 ? 'start' : 'end'}" font-size="0.48">${esc(p.name)}</text>` : `<text x="${r3(inner.x)}" y="${r3(inner.y - p.dy * 0.35 + (p.dy > 0 ? 0 : 0.35))}" text-anchor="middle" font-size="0.42">${esc(p.name)}</text>`);
-      if (showNums) art.push(p.dx ? `<text x="${r3((x + inner.x) / 2)}" y="${r3(y - 0.12)}" text-anchor="middle" font-size="0.4">${esc(p.num)}</text>` : `<text x="${r3(x + 0.12)}" y="${r3((y + inner.y) / 2 + 0.14)}" text-anchor="start" font-size="0.4">${esc(p.num)}</text>`);
+      const lead = Math.hypot(x - inner.x, y - inner.y), drawn = { num: showNums ? p.num : '', name: showNames && !p.hide ? p.name : '', at: pin.at, len: lead };
+      legs.push(!r.art.length && bare ? pinSvg({ ...drawn, name: '', num: '' }) : pinSvg(drawn));
     }
   }
   if (!Number.isFinite(body[0])) { const on = pins.filter((p) => !p.off); body.splice(0, 4, Math.min(...on.map((p) => p.at[0]), 0) - 0.2, Math.min(...on.map((p) => p.at[1]), 0) - 0.2, Math.max(...on.map((p) => p.at[0]), 0) + 0.2, Math.max(...on.map((p) => p.at[1]), 0) + 0.2); }
   for (const i of [0, 1]) if (body[i + 2] - body[i] < 0.4) (body[i] -= 0.2), (body[i + 2] += 0.2);
-  return {
-    name, ref: prop('Reference').replace(/[^A-Z]/g, '') || 'U', value: prop('Value') || name, description: prop('Description') || word(all(top, 'property').find((p) => word(p) === 'ki_description'), 2), words: prop('ki_keywords'), footprint: prop('Footprint'), filters: prop('ki_fp_filters').split(/\s+/).filter(Boolean), datasheet: prop('Datasheet').replace(/^~$/, ''),
-    pins, svg: art.join(''), body: body.map(r3) as KiSymbol['body'], units: list.filter((r) => r.art.length).length || 1,
-  };
+  return { pins, svg: `${art.join('')}<g class="pins">${legs.join('')}</g>`, body: body.map(r3) as KiSymbol['body'], count: list.filter((r) => r.art.length).length || 1 };
 }
 const thinned = (l: Pt[]) => (l.length > 14 ? l.filter((_, i) => i % Math.ceil(l.length / 14) === 0 || i === l.length - 1) : l);
