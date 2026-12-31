@@ -1,0 +1,65 @@
+import { expect, test } from 'vitest';
+import data from '../examples-data.json';
+import type { Circuit } from '../circuit';
+import { emptyDoc } from '../circuit';
+import { clean } from '../share';
+import { compare, transfer } from './sync';
+import { routeAll } from './autoroute';
+import { drc } from './drc';
+
+type Ex = { name: string; pcb: object; sch?: object };
+const list = data as unknown as Ex[];
+const doc = (e: Ex) => clean({ pcb: e.pcb, sch: e.sch });
+const of = (name: string) => doc(list.find((e) => e.name.includes(name))!);
+
+test('a ready circuit is the same on its schematic and its board', () => {
+  const bad = list.filter((e) => e.sch).map((e) => { const d = doc(e); return [e.name, compare(d.sch, d.pcb)] as const; }).filter(([, l]) => l.length);
+  expect(bad.map(([n, l]) => `${n}: ${JSON.stringify(l.slice(0, 3))}`)).toEqual([]);
+}, 60_000);
+
+test('differences are found and gone after the transfer', () => {
+  const { sch, pcb } = of('LED with resistor');
+  const r = pcb.parts.find((p) => p.type === 'resistor')!;
+  r.p.resistance = 47;
+  const led = pcb.parts.findIndex((p) => p.type === 'led'), id = pcb.parts[led].id;
+  pcb.parts.splice(led, 1);
+  for (const n of pcb.pcb!.nets) n.pins = n.pins.filter((p) => !p.startsWith(`${id}.`));
+  pcb.parts.push({ ...r, id: 'R9', x: r.x + 20 });
+  const found = compare(sch, pcb);
+  expect(found).toContainEqual({ kind: 'missing', part: id });
+  expect(found).toContainEqual({ kind: 'extra', part: 'R9' });
+  expect(found.find((d) => d.kind === 'value')).toMatchObject({ part: r.id, sch: '330 Ω', pcb: '47 Ω' });
+  const t = transfer(sch, pcb, { remove: true });
+  expect(t).toMatchObject({ added: [id], gone: ['R9'], changed: [r.id] });
+  expect(t.circuit.parts.find((p) => p.id === r.id)).toMatchObject({ x: r.x, y: r.y, fp: r.fp });
+  expect(compare(sch, t.circuit)).toEqual([]);
+});
+
+test('joined and open nets are told apart', () => {
+  const { sch, pcb } = of('LED with resistor');
+  const [a, b] = pcb.pcb!.nets;
+  b.pins.push(...a.pins);
+  pcb.pcb!.nets = pcb.pcb!.nets.filter((n) => n !== a);
+  expect(compare(sch, pcb).map((d) => d.kind)).toContain('joined');
+  const other = of('LED with resistor');
+  other.pcb.pcb!.nets = [];
+  other.pcb.pcb!.tracks = [];
+  expect(compare(other.sch, other.pcb).filter((d) => d.kind === 'open').length).toBeGreaterThan(1);
+});
+
+test('schematics become boards that can be laid', () => {
+  for (const name of ['LED with resistor', 'NE555', 'full-wave', 'Astable']) {
+    const e = list.find((x) => x.name.toLowerCase().includes(name.toLowerCase()) && x.sch);
+    if (!e) continue;
+    const t = transfer(doc(e).sch, emptyDoc().pcb), c: Circuit = t.circuit;
+    expect(compare(doc(e).sch, c), e.name).toEqual([]);
+    const done = routeAll(c);
+    expect(done.left, e.name).toBe(0);
+    expect(drc({ ...c, pcb: done.pcb }).filter((v) => v.severity === 'error'), e.name).toEqual([]);
+    expect(compare(doc(e).sch, { ...c, pcb: done.pcb }), e.name).toEqual([]);
+    // Once more changes nothing.
+    const again = transfer(doc(e).sch, { ...c, pcb: done.pcb });
+    expect([again.added, again.gone, again.changed]).toEqual([[], [], []]);
+    expect(again.circuit.pcb!.nets.map((n) => n.id).sort()).toEqual(c.pcb!.nets.map((n) => n.id).sort());
+  }
+}, 60_000);

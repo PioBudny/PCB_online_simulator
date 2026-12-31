@@ -1,0 +1,211 @@
+// The schematic and the board side by side: what differs between them, and the schematic carried over to the board. Parts
+// belong together by their names (R1, U2). What is only on a board (connectors for the cables of instruments, test
+// points, mounting holes) is no difference.
+import { tr } from '../i18n';
+import type { Param } from '../parts/types';
+import { designator, newPart, syncEnds, type Circuit, type PartInst } from '../circuit';
+import { addWire } from '../editor';
+import { circuitNets, netOf } from '../nets';
+import { PART } from '../parts';
+import { area, placeNew } from '../place';
+import { schNets, Joint } from '../schematic/netlist';
+import { formatSI } from '../units';
+import { autoplace } from './autoplace';
+import { dressed, footprintsOf, offBoard } from './footprints';
+import { nextId, snap, type Net } from './types';
+
+export type Difference =
+  /** A part that only one of the two has. */
+  | { kind: 'missing' | 'extra'; part: string }
+  /** Another type or setting: the schematic's and the board's. */
+  | { kind: 'type'; part: string; sch: string; pcb: string }
+  | { kind: 'value'; part: string; label: string; sch: string; pcb: string }
+  /** Pins joined in the schematic whose board nets are apart (one list for each), and pins of the board's net that the
+   *  schematic keeps apart. */
+  | { kind: 'open' | 'joined'; net: string; pins: string[][] };
+
+/** A connector, test point or hole: on a board of its own right. */
+const boardOnly = (type: string) => /^(screw|header|testpoint|hole)/.test(type);
+const inSch = (p: PartInst) => !!PART[p.type] && p.type !== 'label' && PART[p.type].only !== 'pcb';
+
+/** Settings that make another part of it; what one does while it runs (a pressed button, a knob) is left out. */
+const RUNTIME = new Set(['pressed', 'on', 'power', 'position', 'wiper', 'run', 'x', 'y']);
+/** What is measured with, not built in. */
+const TOOL = /^(multimeter|scope|generator|logicprobe|probe|psu)$/;
+function shown(spec: Param | undefined, v: unknown) {
+  if (!spec) { const s = String(v ?? '').trim(); return s.length > 24 ? `${s.slice(0, 22)}…` : s; }
+  if ('options' in spec) return tr(spec.options.find(([o]) => o === v)?.[1] ?? String(v));
+  return spec.unit ? formatSI(+(v as number), spec.unit) : `${Math.round(+(v as number) * 100)}%`;
+}
+function settings(a: PartInst, b: PartInst) {
+  if (TOOL.test(a.type)) return [];
+  const def = PART[a.type], out: { label: string; key: string; sch: string; pcb: string }[] = [];
+  for (const key of [...Object.keys(def.params), ...Object.keys(def.texts ?? {})]) {
+    if (RUNTIME.has(key) || a.p[key] === b.p[key]) continue;
+    const spec = def.params[key];
+    if (spec?.hidden) continue;
+    out.push({ key, label: spec?.label ?? (key === 'label' || key === 'text' ? 'Text' : 'Program'), sch: shown(spec, a.p[key]), pcb: shown(spec, b.p[key]) });
+  }
+  return out;
+}
+
+/** Every pin's net on the board: the declared nets and what copper and cables join. */
+function boardNets(c: Circuit) {
+  const physical = circuitNets(c), j = new Joint();
+  for (const n of c.pcb!.nets) for (const p of n.pins) j.join(`d:${n.id}`, netOf(physical, p));
+  return (pin: string) => j.find(netOf(physical, pin));
+}
+
+/** The name a net of the schematic has: that of its label or power symbol, else none. */
+function namesOf(sch: Circuit) {
+  const raw = schNets(sch, sch.sch!), join = new Joint();
+  // Labels of the same name are one net.
+  const at = (p: PartInst) => raw.get(`${p.id}.${PART.label.pins[0].id}`);
+  for (const p of sch.parts) if (p.type === 'label' && at(p)) join.join(`l:${p.p.name}`, at(p)!);
+  const nets = new Map([...raw].map(([pin, n]) => [pin, join.find(n)])), out = new Map<string, { name: string; cls?: string }>(), s = sch.sch!;
+  const j = new Map<string, string>(); // power symbol → net
+  for (const [a, b] of s.wires) for (const [p, q] of [[a, b], [b, a]]) if (p.startsWith('$')) { const n = nets.get(q); if (n) j.set(p.split('.')[0], n); }
+  for (const p of s.power) { const n = j.get(p.id); if (n) out.set(n, { name: p.name || (p.kind === 'gnd' ? 'GND' : 'VCC'), cls: 'power' }); }
+  for (const p of sch.parts) if (p.type === 'label') { const n = nets.get(`${p.id}.${PART.label.pins[0].id}`); if (n && !out.has(n)) out.set(n, { name: String(p.p.name || p.id) }); }
+  return { nets, names: out };
+}
+
+/** What differs. An empty list: the board is the schematic's. */
+export function compare(sch: Circuit, pcb: Circuit): Difference[] {
+  const out: Difference[] = [], board = new Map(pcb.parts.map((p) => [p.id, p])), plan = sch.parts.filter(inSch), ids = new Set(plan.map((p) => p.id));
+  const both = new Set<string>();
+  for (const p of plan) {
+    const q = board.get(p.id);
+    if (!q || (q.type !== p.type && boardOnly(q.type) && !boardOnly(p.type))) { out.push({ kind: 'missing', part: p.id }); continue; }
+    if (q.type !== p.type) { out.push({ kind: 'type', part: p.id, sch: PART[p.type].name, pcb: PART[q.type].name }); continue; }
+    both.add(p.id);
+    for (const s of settings(p, q)) out.push({ kind: 'value', part: p.id, label: s.label, sch: s.sch, pcb: s.pcb });
+  }
+  for (const q of pcb.parts) if (PART[q.type] && !ids.has(q.id) && !boardOnly(q.type)) out.push({ kind: 'extra', part: q.id });
+
+  const { nets, names } = namesOf(sch), there = boardNets(pcb), merged = new Map<string, Map<string, string[]>>(), split = new Map<string, Map<string, string[]>>();
+  const add = (m: Map<string, Map<string, string[]>>, a: string, b: string, pin: string) => { const x = m.get(a) ?? m.set(a, new Map()).get(a)!; (x.get(b) ?? x.set(b, []).get(b)!).push(pin); };
+  for (const [pin, net] of nets) if (both.has(pin.split('.')[0])) { add(split, net, there(pin), pin); add(merged, there(pin), net, pin); }
+  const title = (pin: string) => pcb.pcb!.nets.find((n) => n.pins.includes(pin))?.name;
+  const sorted = (m: Map<string, string[]>) => [...m.values()].map((l) => l.sort()).sort((a, b) => b.length - a.length || (a[0] < b[0] ? -1 : 1));
+  for (const [net, by] of split) if (by.size > 1) { const pins = sorted(by); out.push({ kind: 'open', net: names.get(net)?.name ?? title(pins[0][0]) ?? pins[0][0], pins }); }
+  for (const [, by] of merged) if (by.size > 1) { const pins = sorted(by); out.push({ kind: 'joined', net: title(pins[0][0]) ?? pins[0][0], pins }); }
+  return out;
+}
+
+export type Transfer = { circuit: Circuit; added: string[]; gone: string[]; changed: string[] };
+/** The board with the schematic's parts, values and connections. Parts that are there stay where they are, and so do the
+ *  tracks. `remove`: parts the schematic does not have are taken off. */
+export function transfer(sch: Circuit, pcb: Circuit, o: { remove?: boolean; smd?: boolean } = {}): Transfer {
+  const c: Circuit = structuredClone(pcb), b = c.pcb!, plan = sch.parts.filter(inSch), ids = new Set(plan.map((p) => p.id));
+  const added: string[] = [], gone: string[] = [], changed: string[] = [], blank = !c.parts.some((p) => !offBoard(p.type));
+
+  // A connector made for a cable gives way when the schematic has a part of that name.
+  for (const q of c.parts) if (ids.has(q.id) && boardOnly(q.type) && !boardOnly(plan.find((p) => p.id === q.id)!.type)) {
+    let n = 1;
+    const l = designator(q.type);
+    while (ids.has(`${l}${n}`) || c.parts.some((p) => p.id === `${l}${n}`)) n++;
+    const from = q.id, to = `${l}${n}`, ref = (r?: string) => (r?.startsWith(`${from}.`) ? to + r.slice(from.length) : r);
+    q.id = to;
+    for (const w of c.wires) (w.a.on = ref(w.a.on)), (w.b.on = ref(w.b.on));
+    for (const net of b.nets) net.pins = net.pins.map((r) => ref(r)!);
+  }
+  if (o.remove) for (const q of [...c.parts]) if (!ids.has(q.id) && !boardOnly(q.type)) { gone.push(q.id); c.parts = c.parts.filter((p) => p !== q); }
+
+  const fresh: PartInst[] = [];
+  for (const p of plan) {
+    const k = c.parts.findIndex((q) => q.id === p.id), made: PartInst = { id: p.id, type: p.type, x: 0, y: 0, rot: 0, p: structuredClone(p.p) };
+    if (k < 0) { fresh.push(o.smd === false ? made : dressed(made)); continue; }
+    const q = c.parts[k];
+    if (q.type === p.type) {
+      if (settings(p, q).length) changed.push(p.id);
+      const run = Object.fromEntries(Object.entries(q.p).filter(([key]) => RUNTIME.has(key)));
+      q.p = { ...made.p, ...run };
+    } else {
+      changed.push(p.id);
+      const next = o.smd === false ? made : dressed(made);
+      c.parts[k] = { ...next, x: q.x, y: q.y, rot: q.rot, ...(q.side && { side: q.side }), ...(footprintsOf(p.type).some((f) => f.id === q.fp) && q.fp && { fp: q.fp }) };
+    }
+  }
+  // The new ones side by side where there is room; an empty board is arranged as a whole.
+  for (const p of fresh) {
+    const at = placeNew(c, p.type, p.p, o.smd !== false);
+    c.parts.push({ ...at, id: p.id });
+    added.push(p.id);
+  }
+
+  // Nets: those of the schematic, each with the id, class and areas of the board's net that shares the most pins with it.
+  const { nets, names } = namesOf(sch), groups = new Map<string, string[]>();
+  for (const [pin, net] of nets) if (c.parts.some((p) => p.id === pin.split('.')[0])) (groups.get(net) ?? groups.set(net, []).get(net)!).push(pin);
+  const typeOf = (ref: string) => c.parts.find((p) => p.id === ref.slice(0, ref.lastIndexOf('.')))!.type, onBoard = (ref: string) => !offBoard(typeOf(ref));
+  const live = new Set(c.parts.flatMap((p) => PART[p.type].pins.map((q) => `${p.id}.${q.id}`))), before = b.nets, taken = new Set<string>(), next: Net[] = [];
+  const connector = (type: string) => { const p = newPart(c, type, 0, 0), at = placeNew(c, type, {}, false); c.parts.push({ ...at, id: p.id }); added.push(p.id); return p.id; };
+
+  // What stands beside the board gets a connector for its cables, unless they are there.
+  const wired = circuitNets(c);
+  for (const p of [...c.parts].filter((q) => offBoard(q.type))) {
+    const used = PART[p.type].pins.map((q) => `${p.id}.${q.id}`).filter((r) => (groups.get(nets.get(r) ?? '') ?? []).length > 1);
+    // A cable that leads into another net of the schematic is taken off.
+    const right = (r: string) => (groups.get(nets.get(r)!) ?? []).some((x) => x !== r && netOf(wired, x) === netOf(wired, r)) || (before.some((n) => n.pins.some((x) => netOf(wired, x) === netOf(wired, r)) && n.pins.some((x) => nets.get(x) === nets.get(r))));
+    const wrong = used.filter((r) => !right(r)), lines = new Map(wrong.map((r) => [r, c.wires.filter((w) => w.a.on === r || w.b.on === r)]));
+    for (const [r, l] of lines) {
+      const other = l.map((w) => (w.a.on === r ? w.b.on! : w.a.on!)), spare = other.find((x) => !nets.has(x) && live.has(x) && !before.some((n) => n.pins.length > 1 && n.pins.includes(x)));
+      if (spare) { groups.get(nets.get(r)!)!.push(spare); lines.delete(r); } // a connector that waits to be joined
+      else c.wires = c.wires.filter((w) => !l.includes(w));
+    }
+    const left = wrong.filter((r) => lines.has(r));
+    const probes = ['multimeter', 'scope', 'generator', 'logicprobe', 'probe'].includes(p.type) || left.length === 1 || left.length > 8;
+    const j = !probes && left.length ? connector(left.length === 2 ? 'screw2' : left.length === 3 ? 'screw3' : left.length <= 4 ? 'header4' : left.length <= 6 ? 'header6' : 'header8') : '';
+    left.forEach((r, i) => {
+      const group = groups.get(nets.get(r)!)!, to = probes ? (group.find((x) => typeOf(x) === 'testpoint') ?? `${connector('testpoint')}.p`) : `${j}.${i + 1}`;
+      if (!group.includes(to)) group.push(to);
+      addWire(c, { x: 0, y: 0, on: r }, { x: 0, y: 0, on: to, pad: true });
+    });
+  }
+  // Connectors that are there stay on the net their cable or copper is on.
+  const wires = circuitNets(c);
+  for (const [, group] of groups) {
+    const mine = new Set(group.map((r) => netOf(wires, r)));
+    for (const p of c.parts) if (boardOnly(p.type) && !ids.has(p.id)) for (const q of PART[p.type].pins) { const r = `${p.id}.${q.id}`; if (!group.includes(r) && mine.has(netOf(wires, r))) group.push(r); }
+  }
+  const extra = (n: Net) => n.pins.filter((r) => live.has(r) && !nets.has(r));
+  const list = [...groups].map(([key, pins]) => ({ key, pins: [...new Set(pins)].filter(onBoard) })).filter((g) => g.pins.length > 1 || names.has(g.key));
+  const share = (n: Net, pins: string[]) => n.pins.filter((r) => pins.includes(r)).length;
+  for (const g of list.sort((p, q) => q.pins.length - p.pins.length)) {
+    const from = before.filter((n) => !taken.has(n.id)).map((n) => ({ n, k: share(n, g.pins) })).filter((x) => x.k).sort((p, q) => q.k - p.k)[0]?.n;
+    if (from) taken.add(from.id);
+    const label = names.get(g.key), cls = from?.cls ?? label?.cls;
+    next.push({ id: from?.id ?? '', name: label?.name ?? (from && !next.some((n) => n.name === from.name) ? from.name : ''), pins: g.pins, ...(cls && { cls }) });
+  }
+  // Pins only the board has keep their net.
+  const placed = new Set(next.flatMap((n) => n.pins));
+  for (const n of before) {
+    const pins = extra(n).filter((r) => !placed.has(r)), home = next.find((q) => q.id === n.id);
+    if (home) home.pins.push(...pins);
+    else if (pins.length > 1 || b.zones.some((z) => z.net === n.id)) next.push({ ...n, pins });
+  }
+  for (const n of next) if (!n.id) n.id = nextId([...before, ...next.filter((q) => q.id)], 'n');
+  const used = new Set<string>();
+  let no = 0;
+  for (const n of next) {
+    let name = n.name || '';
+    if (!name) do name = `N${++no}`; while (next.some((q) => q.name === name));
+    for (let k = 2, base = name; used.has(name); k++) name = `${base}_${k}`;
+    used.add((n.name = name));
+  }
+  b.nets = next;
+
+  if (blank && fresh.some((p) => !offBoard(p.type))) {
+    const g = autoplace(c, { keepSize: false });
+    let s = g.next();
+    while (!s.done) s = g.next();
+    c.parts = s.value.parts;
+    if (!b.shape && !b.cuts?.length) (b.w = Math.max(s.value.w, 4)), (b.h = Math.max(s.value.h, 4));
+  } else {
+    // Room for parts that lie beside the board.
+    const right = Math.max(...c.parts.filter((p) => !offBoard(p.type)).map((p) => area(p).x1), 0);
+    if (right > b.w && right + 1 <= 200 && !b.shape) b.w = snap(Math.ceil(right + 1));
+  }
+  syncEnds(c);
+  return { circuit: c, added, gone, changed };
+}

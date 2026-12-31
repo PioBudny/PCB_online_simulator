@@ -205,7 +205,8 @@ const prefixRank = (p: string) => (PREFIX_ORDER.indexOf(p) + 1 || PREFIX_ORDER.l
 /**
  * Designators of the circuit's real parts (not tools): a part whose id already is one of its kind ("R1", "q2")
  * keeps it; the others are numbered by kind in board order (left to right, top to bottom), skipping
- * numbers that are taken. Stable: the same circuit always gets the same designators.
+ * numbers that are taken. Stable: the same circuit always gets the same designators. On a board the names are printed
+ * next to the parts, so all of them stay.
  */
 export function designators(c: Circuit): Record<string, string> {
   const parts = c.parts.map((inst) => ({ inst, spec: specOf(inst) })).filter(({ spec }) => !spec.tool && !spec.skip);
@@ -213,7 +214,7 @@ export function designators(c: Circuit): Record<string, string> {
   const taken = new Set<string>();
   for (const { inst, spec } of parts) {
     const m = /^([A-Za-z]+)(\d+)$/.exec(inst.id);
-    const ref = m && m[1].toUpperCase() === spec.prefix && +m[2] > 0 ? `${spec.prefix}${+m[2]}` : null;
+    const ref = m && c.pcb ? inst.id : m && m[1].toUpperCase() === spec.prefix && +m[2] > 0 ? `${spec.prefix}${+m[2]}` : null;
     if (ref && !taken.has(ref)) (out[inst.id] = ref), taken.add(ref);
   }
   const rest = parts

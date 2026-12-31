@@ -66,9 +66,9 @@ export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 
     if (offBoard(p.type) || (p.side === 'b') !== (side === 'B')) continue;
     const a = area(p);
     g.strokeRect(a.x0, a.y0, a.x1 - a.x0, a.y1 - a.y0);
-    const m = side === 'B' ? -1 : 1, [x, y] = [(a.x0 + a.x1) / 2, a.y0 - 0.36];
+    const m = side === 'B' ? -1 : 1, [x, y] = [(a.x0 + a.x1) / 2, a.y0 - 0.3];
     g.beginPath();
-    strokesOf(p.id, 1).forEach((l) => run(l.map((q) => ({ x: x + m * q.x, y: y + q.y }))));
+    strokesOf(p.id, mm(1)).forEach((l) => run(l.map((q) => ({ x: x + m * q.x, y: y + q.y }))));
     g.stroke();
   }
   for (const t of b.texts ?? []) if (t.layer === `${side}S`) { g.beginPath(); textLines(t).forEach(run); g.lineWidth = mm(t.w); g.stroke(); }

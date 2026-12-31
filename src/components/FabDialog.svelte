@@ -1,0 +1,46 @@
+<script lang="ts">
+  // The window with the files for a board maker (File → Files for production): what each one is, what the rule check says,
+  // and the download of all of them as one ZIP or one by one.
+  import { tr } from '../lib/i18n';
+  import Dialog from './Dialog.svelte';
+  import type { Circuit } from '../lib/circuit';
+  import { download } from '../lib/files';
+  import { drc } from '../lib/pcb/drc';
+  import { fabFiles, type FabFile } from '../lib/pcb/fab';
+  import { zip } from '../lib/zip';
+
+  let { open = $bindable(), circuit, name, problems }: { open: boolean; circuit: () => Circuit; name: string; problems: () => void } = $props();
+  const files = $derived<FabFile[]>(open ? fabFiles(circuit(), name) : []);
+  const found = $derived(open ? drc(circuit()) : []);
+  const errors = $derived(found.filter((v) => v.severity === 'error').length);
+  const missing = $derived(found.filter((v) => v.rule === 'missing').length);
+  const all = () => download(`${name}-gerber.zip`, new Blob([zip(files)], { type: 'application/zip' }));
+</script>
+
+<Dialog title={tr('Files for production')} bind:open>
+  <p>{tr('Gerber, drill and position files, as makers such as JLCPCB or PCBWay take them. Upload the ZIP there as it is.')}</p>
+  {#if errors || missing}
+    <p class="warn" role="alert">
+      {#if errors}{tr`The design rule check finds ${errors} errors.`}{/if}
+      {#if missing}{tr`${missing} connections are not laid yet.`}{/if}
+      <button onclick={() => ((open = false), problems())}>{tr('Show them')}</button>
+    </p>
+  {:else}<p class="fine">{tr('The design rule check finds no errors.')}</p>{/if}
+  <ul>
+    {#each files as f (f.name)}
+      <li><span>{tr(f.what)}</span> <button title={tr('Download this file')} data-fab={f.name} onclick={() => download(f.name, f.data, 'text/plain')}>{f.name}</button></li>
+    {/each}
+  </ul>
+  <div class="buttons"><button class="primary" data-fab-all onclick={all}>{tr('Download all (ZIP)')}</button></div>
+</Dialog>
+
+<style>
+  p { font-size: 0.9rem; }
+  .warn { color: var(--error); }
+  .fine { color: var(--muted); }
+  ul { list-style: none; margin: 0 0 0.8rem; padding: 0; display: grid; gap: 0.1rem; font-size: 0.86rem; }
+  li { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.1rem 0; border-bottom: 1px solid var(--line); }
+  li button { border: none; background: none; color: var(--accent); font-size: 0.8rem; padding: 0; text-align: right; overflow-wrap: anywhere; }
+  .buttons { display: flex; justify-content: flex-end; }
+  .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+</style>
