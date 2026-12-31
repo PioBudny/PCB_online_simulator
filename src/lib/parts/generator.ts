@@ -146,7 +146,7 @@ export default {
     amplitude: { label: 'Amplitude (peak)', range: [0, 10, 0.1], unit: 'V' },
     offset: { label: 'Offset', advanced: true, range: [-10, 10, 0.1], unit: 'V' },
     phase: { label: 'Phase', advanced: true, range: [-180, 180, 1], unit: '°' },
-    duty: { label: 'Duty cycle (square)', advanced: true, range: [1, 99, 1] },
+    duty: { label: 'Duty cycle (square)', advanced: true, range: [1, 99, 1], unit: '%' },
     output: { label: 'Output', options: ON_OFF },
     power: { label: 'Power', advanced: true, options: ON_OFF },
     knob: { label: 'Knob sets', hidden: true, options: SOFT.map(([k, t]) => [k, t]) },

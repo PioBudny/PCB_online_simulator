@@ -57,7 +57,8 @@ export function traceRuns(data: number[], vdiv: number, pos: number, x: number, 
 }
 
 /** Automatic measurements of one channel over the screen time `window`: peak-to-peak, average and frequency
- *  (from two or more rising, or else falling, crossings of the middle level; NaN without them). */
+ *  (from two or more rising, or else falling, crossings of the middle level; NaN without them, and for a signal too fast
+ *  for this time per division, `dense`). */
 export function measure(data: number[], window: number) {
   const xs = data.filter(Number.isFinite);
   if (!xs.length) return null;
@@ -74,8 +75,9 @@ export function measure(data: number[], window: number) {
     side = now;
   });
   const e = edges.find((list) => list.length > 1);
-  const freq = hi - lo > 1e-3 && e ? ((e.length - 1) * data.length) / ((e[e.length - 1] - e[0]) * window) : NaN;
-  return { vpp: hi - lo, avg: xs.reduce((s, x) => s + x, 0) / xs.length, freq };
+  const period = hi - lo > 1e-3 && e ? (e[e.length - 1] - e[0]) / (e.length - 1) : NaN, dense = period < 4;
+  const freq = dense ? NaN : data.length / (period * window);
+  return { dense, vpp: hi - lo, avg: xs.reduce((s, x) => s + x, 0) / xs.length, freq };
 }
 
 const on = (p: Params, c: number) => p[`cpl${c + 1}`] !== 'off';
@@ -197,7 +199,7 @@ export function autoset(p: Params, traces: number[][] = []): Params {
   const chans = [0, 1].filter((c) => on(p, c));
   const use = chans.length ? chans : [0, 1];
   let src = -1;
-  let freq = NaN;
+  let freq = NaN, dense = false;
   for (const c of use) {
     if (!on(p, c)) out[`cpl${c + 1}`] = 'dc';
     const m = measure(traces[c] ?? [], 10 * +p.tdiv);
@@ -209,13 +211,15 @@ export function autoset(p: Params, traces: number[][] = []): Params {
     out[`pos${c + 1}`] = Math.max(-4, Math.min(4, Math.round((-mid / d) * 10) / 10)) || 0;
     if (swing && src < 0) {
       src = c;
-      freq = m.freq;
+      (freq = m.freq), (dense = m.dense);
       const xs = (traces[c] ?? []).filter(Number.isFinite);
       out.trigSource = c;
       out.trigLevel = Math.round(((Math.min(...xs) + Math.max(...xs)) / 2) * 1000) / 1000;
     }
   }
   if (Number.isFinite(freq) && freq > 0) out.tdiv = TDIV.find((t) => 10 * t >= 3 / freq) ?? TDIV[TDIV.length - 1];
+  // Too fast to measure: a shorter time, for the next press to measure.
+  else if (dense) out.tdiv = [...TDIV].reverse().find((t) => t <= +p.tdiv / 40) ?? TDIV[0];
   return out;
 }
 

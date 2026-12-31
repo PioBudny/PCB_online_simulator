@@ -105,7 +105,7 @@
   const lengths = $derived.by(() => {
     if (id !== 'lengths') return [];
     const c = $state.snapshot(circuit) as Circuit, pairs = new Set(pairsOf(c.pcb!).flatMap((q) => [q.p.id, q.n.id]));
-    return lengthsOf(c).filter((n) => n.tracks).map((n) => { const g = goalOf(c, n.id, 'auto'); return { ...n, off: g ? n.mm - g.mm : undefined, pair: pairs.has(n.id) }; })
+    return lengthsOf(c).filter((n) => n.tracks).map((n) => { const g = goalOf(c, n.id, 'auto'); return { ...n, off: g ? (g.now ?? n.mm) - g.mm : undefined, pair: pairs.has(n.id) }; })
       .sort((p, q) => +q.pair - +p.pair || (p.name < q.name ? -1 : 1));
   });
   const lost = $derived(([1, 2, 4, 6, 8] as const).map((n) => collidingLayers(pcb, n)));
@@ -206,7 +206,7 @@
       <thead><tr><th>{tr('Net')}</th><th>{tr('Length')}</th><th>{tr('Vias')}</th><th>{tr('Difference')}</th></tr></thead>
       <tbody>
         {#each lengths as n (n.id)}
-          <tr data-length-of={n.name}><td>{n.name}</td><td>{n.mm.toFixed(2)} mm</td><td>{n.vias || ''}</td><td class:off={Math.abs(n.off ?? 0) > 1}>{n.off === undefined ? '' : `${n.off > 0 ? '+' : n.off < 0 ? '−' : ''}${Math.abs(n.off).toFixed(2)} mm`}</td></tr>
+          <tr data-length-of={n.name}><td>{n.name}</td><td>{(n.run?.mm ?? n.mm).toFixed(2)} mm{#if n.run}<small>{n.run.from} – {n.run.to}</small>{/if}</td><td>{n.vias || ''}</td><td class:off={Math.abs(n.off ?? 0) > 1}>{n.off === undefined ? '' : `${n.off > 0 ? '+' : n.off < 0 ? '−' : ''}${Math.abs(n.off).toFixed(2)} mm`}</td></tr>
         {/each}
       </tbody>
     </table>
@@ -381,6 +381,7 @@
   .lengths { width: 100%; border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
   .lengths th { font-weight: 500; text-align: left; color: var(--muted); }
   .lengths td, .lengths th { padding: 0.12rem 0.3rem; border-bottom: 1px solid var(--line); }
+  .lengths small { display: block; color: var(--muted); }
   .lengths .off { color: var(--warn); }
   .hints { list-style: none; margin: 0 0 0.4rem; padding: 0; max-height: 13rem; overflow: auto; font-size: 0.8rem; }
   .hints button { border: none; border-bottom: 1px solid var(--line); background: none; width: 100%; text-align: left; padding: 0.2rem 0.1rem; font-size: 0.8rem; }

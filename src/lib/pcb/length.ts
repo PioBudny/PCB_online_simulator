@@ -1,15 +1,25 @@
 // Lengths of nets, and tracks made longer by meanders until they are as long as another one, so that signals that belong
 // together arrive together.
 import type { Circuit, Pt } from '../circuit';
-import { copperOf } from './copper';
+import { PART } from '../parts';
+import { copperOf, wayBetween } from './copper';
 import { dist } from './geom';
 import { pairsOf } from './pair';
 import type { Line, Plan } from './router';
 import { Space } from './search';
 import { depths } from './stack';
-import { BIT, classOf, mm, snap, toMm, type Pcb } from './types';
+import { BIT, classOf, layersOf, mm, snap, toMm, type Net, type Pcb } from './types';
 
-export type NetLength = { id: string; name: string; mm: number; vias: number; tracks: number };
+/** `run`: for a net of a pair, the way between the two pads the pair leads from and to, without the branches off it (to a
+ *  resistor across the pair): the length that has to be the same in both. */
+export type NetLength = { id: string; name: string; mm: number; vias: number; tracks: number; run?: { mm: number; from: string; to: string } };
+/** The parts a pair leads between: those with a pin on both nets, a resistor or capacitor across the pair left out if two
+ *  others are left. */
+function endsOf(p: Net, n: Net, across: Set<string>): [p: string, n: string][] {
+  const on = (net: Net) => new Map(net.pins.map((x) => [x.split('.')[0], x])), a = on(p), b = on(n);
+  const both = [...a.keys()].filter((id) => b.has(id)), more = both.filter((id) => !across.has(id));
+  return (more.length > 1 ? more : both).map((id) => [a.get(id)!, b.get(id)!]);
+}
 const kept = new WeakMap<Pcb, NetLength[]>();
 /** The copper laid for each net (mm): its tracks, and its vias between the layers they join. */
 export function lengthsOf(c: Circuit): NetLength[] {
@@ -25,16 +35,29 @@ export function lengthsOf(c: Circuit): NetLength[] {
     const met = b.tracks.filter((t) => [t.a, t.b].some((e) => dist(e, v) < v.d / 2)).map((t) => deep[t.layer]!);
     if (met.length) n.mm += Math.max(...met) - Math.min(...met);
   }
+  const bit = new Map(layersOf(b).map((l) => [BIT[l], deep[l]!])), depth = (mask: number) => bit.get(mask) ?? 0, across = new Set(c.parts.filter((p) => PART[p.type]?.pins.map((q) => q.id).join() === 'a,b').map((p) => p.id));
+  for (const { p, n } of pairsOf(b)) {
+    const ends = endsOf(p, n, across);
+    let far = 0;
+    // The two of them that lie farthest apart.
+    ends.forEach((x, i) => ends.slice(0, i).forEach((y) => {
+      const [l, m] = [wayBetween(cu, y[0], x[0], depth), wayBetween(cu, y[1], x[1], depth)];
+      if (l === undefined || m === undefined || l + m <= far) return;
+      far = l + m;
+      Object.assign(by.get(p.id)!, { run: { mm: l, from: y[0], to: x[0] } }), Object.assign(by.get(n.id)!, { run: { mm: m, from: y[1], to: x[1] } });
+    }));
+  }
   kept.set(b, out);
   return out;
 }
 
 /** How long a net should be: `'auto'` as long as its pair's other net, or the longest of its class; a number: so many mm. */
 export type Goal = 'auto' | number;
-export function goalOf(c: Circuit, net: string, goal: Goal): { mm: number; from: string } | null {
+/** `now`: how long it is, measured as the goal is (a pair without its branches). */
+export function goalOf(c: Circuit, net: string, goal: Goal): { mm: number; from: string; now?: number } | null {
   if (goal !== 'auto') return { mm: goal, from: '' };
   const b = c.pcb!, all = lengthsOf(c), of = (id: string) => all.find((n) => n.id === id), pair = pairsOf(b).find((q) => q.p.id === net || q.n.id === net);
-  if (pair) { const mate = of(pair.p.id === net ? pair.n.id : pair.p.id)!; return { mm: mate.mm, from: mate.name }; }
+  if (pair) { const mate = of(pair.p.id === net ? pair.n.id : pair.p.id)!, me = of(net); return me?.run && mate.run ? { mm: mate.run.mm, from: mate.name, now: me.run.mm } : { mm: mate.mm, from: mate.name }; }
   const cls = classOf(b, b.nets.find((n) => n.id === net)).id, best = all.filter((n) => n.id !== net && classOf(b, b.nets.find((q) => q.id === n.id)).id === cls).sort((p, q) => q.mm - p.mm)[0];
   return best ? { mm: best.mm, from: best.name } : null;
 }

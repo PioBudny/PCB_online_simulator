@@ -186,7 +186,7 @@
         <input type="range" min={isLog(spec) ? Math.log10(spec.range[0]) : spec.range[0]} max={isLog(spec) ? Math.log10(spec.range[1]) : spec.range[1]}
           step={sliderStep(spec)} value={isLog(spec) ? Math.log10(+inst!.p[k]) : inst!.p[k]} aria-label={tr(spec.label)}
           onfocus={snapshot} oninput={(e) => slide(k, spec, +e.currentTarget.value)} />
-        {#if !spec.unit}<span class="num">{Math.round(+inst!.p[k] * 100)}%</span>{/if}
+        {#if !spec.unit}<span class="num">{spec.range[1] > 1 ? +inst!.p[k] : `${Math.round(+inst!.p[k] * 100)}%`}</span>{/if}
       </span>
       {#if invalid[k]}<span class="error">{invalid[k]}</span>{/if}
     </label>

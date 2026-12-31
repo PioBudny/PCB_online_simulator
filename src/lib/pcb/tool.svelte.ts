@@ -430,7 +430,7 @@ export class BoardTool {
     const net = this.netOfNode(this.mouse.item && copperOf(this.bare).node.get(this.mouse.item.ref));
     if (!net) return null;
     const goal = goalOf(this.bare, net.id, this.goal), now = lengthsOf(this.bare).find((n) => n.id === net.id)!;
-    return { name: net.name, now: now.mm, goal };
+    return { name: net.name, now: goal?.now ?? now.mm, goal };
   });
   private planTune(p: Pt) {
     this.mouse = { p, item: itemAt(copperOf(this.bare), p, this.mask, 0.1) };

@@ -194,9 +194,10 @@
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (!settings.running || failed) return;
+      sim.statPatience = 500;
       sim.statWindow = 0.5 * settings.speed; // readouts of changing values: over the last half second
       // The simulation gets a part of each frame, the rest is for drawing and the mouse.
-      guard(() => sim.advance(dt * settings.speed, 100, Math.max(10, 600 * dt)));
+      guard(() => sim.advance(dt * settings.speed, 400, Math.max(10, 600 * dt)));
       asked += dt * settings.speed;
       if (now - since > 1000) {
         const part = 1 - sim.missed / asked;

@@ -131,6 +131,9 @@
       }
     });
     const tstep = niceStep(pane.span / Math.max(2, Math.floor(pw / 90)));
+    // With as many digits as it takes to tell the lines apart.
+    const [part, unit] = end >= 1 ? [1, 's'] : end >= 1e-3 ? [1e-3, 'ms'] : [1e-6, 'µs'], digits = Math.max(0, Math.ceil(-Math.log10(tstep / part) - 1e-9));
+    const timeLabel = (x: number) => `${(Math.abs(x) < tstep * 1e-6 ? 0 : x / part).toFixed(digits)} ${unit}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.strokeStyle = color('--line');
@@ -140,7 +143,7 @@
       ctx.moveTo(x, T);
       ctx.lineTo(x, T + ph);
       ctx.stroke();
-      ctx.fillText(si(Math.abs(tt) < tstep * 1e-6 ? 0 : tt, 's'), Math.min(L + pw - 16, Math.max(L + 16, x)), T + ph + 3);
+      ctx.fillText(timeLabel(tt), Math.min(L + pw - 16, Math.max(L + 16, x)), T + ph + 3);
     }
 
     // Traces: each column from its lowest to its highest value (a fast signal draws a band).
@@ -155,11 +158,14 @@
       ctx.lineWidth = 1.6;
       ctx.setLineDash(l.unit === 'A' && pane.v ? [5, 3] : []);
       ctx.beginPath();
-      let pen = false;
+      let pen = false, y = 0;
       l.r.each((tt, a, b) => {
         if (!Number.isFinite(a) || !Number.isFinite(b)) return void (pen = false);
         const x = X(tt);
-        const [ya, yb] = [Y(l.unit, a), Y(l.unit, b)];
+        // The nearer end first, so that a falling line gets no teeth.
+        let [ya, yb] = [Y(l.unit, a), Y(l.unit, b)];
+        if (pen && Math.abs(y - yb) < Math.abs(y - ya)) [ya, yb] = [yb, ya];
+        y = yb;
         if (pen) ctx.lineTo(x, ya);
         else ctx.moveTo(x, ya);
         if (yb !== ya) ctx.lineTo(x, yb);

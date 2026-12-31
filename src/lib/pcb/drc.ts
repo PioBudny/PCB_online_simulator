@@ -45,14 +45,42 @@ export function findings(c: Circuit): { list: Violation[]; waived: Violation[] }
   return now;
 }
 
+/** Where declared nets are joined on one node: each time a pad of the one, a pad of the other, and the place their copper
+ *  meets (of the ways between them, where a track is met farthest from its ends). */
+function shortsOf(cu: Copper, node: string): { p: string; q: string; spot: Pt }[] {
+  const list = cu.members.get(node)!, net = (x: Item) => (x.kind === 'pad' ? cu.want.get(x.ref) : undefined), out: { p: string; q: string; spot: Pt }[] = [];
+  const pads = list.filter(net), known = new Set([net(pads[0])]);
+  // From the pads of one net outwards; a net that is met goes on from its own pads.
+  const from = new Map<Item, Item | null>(), queue: Item[] = [], start = (n: unknown) => { for (const x of pads) if (net(x) === n && !from.has(x)) from.set(x, null), queue.push(x); };
+  start(net(pads[0]));
+  for (let k = 0; k < queue.length; k++) {
+    const x = queue[k];
+    for (const y of cu.index.near(x)) {
+      if (from.has(y) || !(x.mask & y.mask) || cu.node.get(y.ref) !== node || gap(x, y) >= 1e-3) continue;
+      from.set(y, x);
+      const n = net(y);
+      if (!n || known.has(n)) { queue.push(y); continue; }
+      let spot = y.c, best = 0.05, first = y;
+      for (let a: Item = y, b = from.get(a); b; a = b, b = from.get(a)) {
+        const p = between(a, b), far = [a, b].map((t) => (t.kind === 'track' ? Math.min(...t.pts.map((e) => dist(e, p))) : 0)), inner = 10 * Math.min(...far) + Math.max(...far);
+        if (inner > best) (best = inner), (spot = p);
+        first = b;
+      }
+      known.add(n), from.set(y, null), queue.push(y), start(n);
+      out.push({ p: first.ref, q: y.ref, spot });
+    }
+  }
+  // Nets joined by a filled area or by the metal of a part.
+  for (const x of pads) if (!known.has(net(x))) known.add(net(x)), out.push({ p: pads[0].ref, q: x.ref, spot: x.c });
+  return out;
+}
+
 function check(c: Circuit, cu: Copper): Violation[] {
   const b = c.pcb!, r = b.rules, out: Violation[] = [], eps = 1e-3, rim = edgeOf(b);
   // Two declared nets on one piece of copper: shown where a track of the one meets the other.
   for (const [node, nets] of cu.nets) {
     if (nets.size < 2) continue;
-    const pads = cu.members.get(node)!.filter((x) => x.kind === 'pad' && cu.want.has(x.ref)), first = cu.want.get(pads[0].ref)!;
-    const other = pads.find((x) => cu.want.get(x.ref) !== first)!;
-    out.push({ rule: 'short', severity: 'error', at: other.c, refs: [pads[0].ref, other.ref] });
+    for (const { p, q, spot } of shortsOf(cu, node)) out.push({ rule: 'short', severity: 'error', at: spot, refs: [p, q] });
   }
   const told = new Set<string>(), want = (rule: Rule) => (b.checks?.[rule] ?? CHECKS[rule][0]) !== 'off';
   const netsOf = (ref: string) => [...(cu.nets.get(cu.node.get(ref) ?? '') ?? [])].flatMap((id) => b.nets.filter((n) => n.id === id));
@@ -144,7 +172,9 @@ function check(c: Circuit, cu: Copper): Violation[] {
     }
     for (const { p, n } of pairsOf(b)) {
       const skew = classOf(b, p).skew, [l, m] = [long.get(p.id), long.get(n.id)];
-      if (skew !== undefined && l?.mm && m?.mm && Math.abs(l.mm - m.mm) > skew + eps) out.push({ rule: 'skew', severity: 'error', at: spot(l.mm < m.mm ? p.id : n.id), refs: [p.id, n.id], value: Math.abs(l.mm - m.mm), least: skew });
+      if (skew === undefined || !l?.mm || !m?.mm) continue;
+      const [x, y] = l.run && m.run ? [l.run.mm, m.run.mm] : [l.mm, m.mm];
+      if (Math.abs(x - y) > skew + eps) out.push({ rule: 'skew', severity: 'error', at: spot(x < y ? p.id : n.id), refs: [p.id, n.id], value: Math.abs(x - y), least: skew });
     }
   }
   const askew = (p: PartInst) => Object.values(p.pads ?? {}).some((e) => (e.turn ?? 0) % 90);

@@ -9,7 +9,7 @@ import { edgeOf } from './edge';
 import { textLines } from './strokes';
 import { squares } from './stack';
 import { dropsOf, type Drop } from './teardrop';
-import { ALL, BIT, classOf, maskOf, mm, spanMask, type Net, type Pcb } from './types';
+import { ALL, BIT, classOf, maskOf, mm, toMm, spanMask, type Net, type Pcb } from './types';
 import { fillZone, type Fill } from './zones';
 
 export type Item = Shape & Box & {
@@ -324,6 +324,26 @@ function solve(n: number, pieces: Piece[]): Float64Array | null {
     }
   }
   return inv;
+}
+
+/** The shortest way through the tracks of a node from one pad to another (mm), its changes of layer counted with `deep`, the
+ *  depth of a layer by its bit; branches off it do not count. Undefined: no tracks lead there. */
+export function wayBetween(cu: Copper, from: string, to: string, deep: (mask: number) => number): number | undefined {
+  const mesh = (cu.meshes ??= meshesOf(cu)).find((m) => m.pads.has(from) && m.pads.has(to));
+  if (!mesh) return undefined;
+  const ways = new Map<number, { to: number; mm: number; mask: number }[]>(), put = (u: number, v: number, x: Piece) => (ways.get(u) ?? ways.set(u, []).get(u)!).push({ to: v, mm: toMm(dist(x.a, x.b)), mask: x.mask });
+  for (const x of mesh.pieces) put(x.u, x.v, x), put(x.v, x.u, x);
+  const end = mesh.pads.get(to)!, best = new Map<string, number>(), open: { at: number; mask: number; mm: number }[] = [{ at: mesh.pads.get(from)!, mask: 0, mm: 0 }];
+  while (open.length) {
+    let k = 0;
+    for (let i = 1; i < open.length; i++) if (open[i].mm < open[k].mm) k = i;
+    const [now] = open.splice(k, 1), key = `${now.at},${now.mask}`;
+    if (now.at === end) return now.mm;
+    if ((best.get(key) ?? Infinity) <= now.mm) continue;
+    best.set(key, now.mm);
+    for (const w of ways.get(now.at) ?? []) open.push({ at: w.to, mask: w.mask, mm: now.mm + w.mm + (now.mask && now.mask !== w.mask ? Math.abs(deep(now.mask) - deep(w.mask)) : 0) });
+  }
+  return undefined;
 }
 
 /** The current in every piece of track; `into`: what flows into the copper at each pad (A), by `part.pin`. */

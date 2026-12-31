@@ -164,6 +164,11 @@ export class Sweep {
   private forced = false;
   private dc: number[];
   private last = 0;
+  /** The column being filled, and what the channels did in it. */
+  private column = -1;
+  private seen: { from: number; min: number; max: number }[] = [];
+  /** The last sweep that got to the end: without it the screen holds pieces of two. */
+  whole?: number[][];
   constructor(public window: number, channels: number, public trig: Trigger) {
     this.data = Array.from({ length: channels }, () => new Array(SCOPE_N).fill(NaN));
     this.dc = new Array(channels).fill(0);
@@ -197,11 +202,29 @@ export class Sweep {
     }
     const k = Math.floor(((t - this.start) / this.window) * SCOPE_N);
     if (k >= SCOPE_N) {
-      Object.assign(this, { start: -1, idle: t, prev: x, done: mode === 'single' });
+      Object.assign(this, { start: -1, idle: t, prev: x, done: mode === 'single', whole: this.data.map((d) => [...d]) });
       return;
     }
-    v.forEach((y, c) => (this.data[c][k] = y));
+    if (k !== this.column) (this.column = k), (this.seen = v.map((y) => ({ from: y, min: y, max: y })));
+    v.forEach((y, c) => {
+      const s = this.seen[c];
+      (s.min = Math.min(s.min, y)), (s.max = Math.max(s.max, y));
+      // A signal that turns within one column shows as a band, its lowest and highest values side by side: a single sample of
+      // each column would draw a slow wave that is not there.
+      const turned = s.max > Math.max(s.from, y) || s.min < Math.min(s.from, y);
+      this.data[c][k] = !turned ? y : k % 2 ? s.max : s.min;
+    });
   }
+}
+
+/** Elements whose voltages and currents have no jumps, and those that bend the signal (with a coil they can switch it). */
+const CALM = new Set(['resistor', 'capacitor', 'inductor', 'coupled_inductor', 'battery_pack', 'bench_psu', 'opamp_unit', 'lm358', 'speaker']);
+const BENT = new Set(['diode', 'schottky_diode', 'zener_diode', 'led', 'bjt_npn', 'bjt_pnp', 'nmos', 'pmos']);
+/** Whether a circuit carries sines only. Then the steps are joined by the trapezoidal rule: the usual one (backward Euler)
+ *  damps a resonance, by tens of ohms at 50 steps to a period, but does not ring where something switches. */
+function smooth(comps: Comp[]): boolean {
+  const coil = comps.some((x) => x.kind.endsWith('inductor')), wave = comps.filter((x) => x.kind === 'signal_gen');
+  return wave.length > 0 && comps.every((x) => (x.kind === 'signal_gen' ? x.params.waveform === 'sine' || x.params.waveform === 'triangle' : CALM.has(x.kind) || (!coil && BENT.has(x.kind))));
 }
 
 /** Something that records a quantity at every time step (the scope panes, see scopes.ts). `key` names it:
@@ -233,6 +256,10 @@ export class Sim {
   private live = false;
   /** Simulated time (s) over which `stats` are collected; the app sets it to half a second of real time. */
   statWindow = 0.05;
+  /** Real time (ms) after which they are published at the latest: on a computer too slow for the chosen speed the window
+   *  would take many seconds, and readouts would stay at what the circuit did before a change. */
+  statPatience = Infinity;
+  private accFrom = 0;
   private stats: Record<string, Stat> = {};
   private probes: [string, Probe][] = [];
   private acc = new Map<string, Stat>();
@@ -320,10 +347,11 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
     this.wireCrystals(attach);
     this.makeModules();
     this.live = this.comps.some((x) => SOURCES.has(x.kind));
-    if (!this.live) return this.modules.forEach((m) => m.module.supply(0));
+    if (!this.live) return (this.stats = {}), this.modules.forEach((m) => m.module.supply(0));
     const wires = [...this.nodes.values()].flatMap((list) =>
       list.slice(1).map(([comp, pin], i) => ({ from_component: list[i][0], from_pin: list[i][1], to_component: comp, to_pin: pin })),
     );
+    this.engine.setIntegrationMethod(smooth(this.comps) ? 'trap' : 'be');
     this.engine.load({ components: this.comps, wires } as Parameters<SimEngine['load']>[0]);
     this.engine.resetFailures(); // a fixed circuit gets a fresh LED; one still overloaded fails again at once
     this.kick(wires);
@@ -461,8 +489,9 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
       if (f === undefined) this.recordFns.set(r.key, (f = this.resolve(r.key)));
       r.sample(this.t, f ? f(I, V) : NaN);
     }
+    if (!this.accT) this.accFrom = performance.now();
     this.accT += h;
-    if (this.accT < this.statWindow) return;
+    if (this.accT < this.statWindow && performance.now() - this.accFrom < this.statPatience) return;
     for (const s of this.acc.values()) (s.avg /= this.accT), (s.rms = Math.sqrt(s.rms! / this.accT));
     this.stats = Object.fromEntries(this.acc);
     this.acc = new Map();
@@ -479,6 +508,7 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
     const until = performance.now() + budget;
     const n = Math.min(maxSteps, Math.max(1, Math.ceil(dt / this.maxStep - 1e-9)));
     const h = Math.min(dt / n, this.maxStep);
+    this.missed += Math.max(0, dt - n * h);
     for (let k = 0; k < n; k++) {
       if (k > 0 && performance.now() >= until) {
         this.missed += (n - k) * h;
@@ -778,7 +808,7 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
     const res = emptyResult();
     res.t = this.t;
     res.stats = this.stats;
-    for (const [id, s] of this.sweeps) res.traces[id] = s.data.map((d) => [...d]);
+    for (const [id, s] of this.sweeps) res.traces[id] = ((s.start >= 0 && s.window <= this.statWindow && s.whole) || s.data).map((d) => [...d]);
     res.status = Object.fromEntries([...this.sweeps].map(([id, s]) => [id, s.status]));
     const c = this.c;
     if (this.modules.size) {
