@@ -239,7 +239,7 @@
   .tabs button { padding: 0.1rem 0.6rem; font-size: 0.82rem; border-radius: 0; }
   .tabs button:first-child { border-radius: 4px 0 0 4px; }
   .tabs button:last-child { border-radius: 0 4px 4px 0; margin-left: -1px; }
-  .tabs .on { background: var(--accent, #2a6fdb); color: #fff; }
+  .tabs .on { background: var(--accent, #2a6fdb); color: var(--on-accent); }
   .icon { padding: 0 0.3rem; border: none; background: none; font-size: 1rem; color: var(--muted); }
   .code { flex: 3; min-height: 6rem; resize: none; padding: 0.4rem; font: 0.82rem/1.35 ui-monospace, Menlo, Consolas, monospace; tab-size: 4; white-space: pre; color: var(--fg); background: var(--bg, transparent); border: 1px solid var(--control-line); border-radius: 4px; }
   .diags { max-height: 6rem; overflow: auto; margin: 0; padding: 0; list-style: none; font: 0.78rem/1.3 ui-monospace, Menlo, Consolas, monospace; }

@@ -80,5 +80,5 @@
   li button:hover { background: var(--hover, var(--line)); }
   label { display: block; font-size: 0.86rem; margin: 0.2rem 0; }
   .buttons { display: flex; justify-content: flex-end; margin-top: 0.6rem; }
-  .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 </style>

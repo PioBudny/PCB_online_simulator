@@ -95,5 +95,5 @@
   .result span { color: var(--muted); font-size: 0.82rem; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; margin: 0.4rem 0; font-size: 0.86rem; }
   .warn { color: var(--warn); }
-  .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 </style>

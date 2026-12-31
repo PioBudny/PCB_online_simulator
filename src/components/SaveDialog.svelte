@@ -79,5 +79,5 @@
   small { color: var(--muted); }
   code { font-size: 0.8rem; }
   .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; }
-  .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 </style>

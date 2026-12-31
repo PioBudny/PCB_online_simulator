@@ -28,5 +28,5 @@
   p { font-size: 0.9rem; }
   label { display: flex; gap: 0.5rem; align-items: center; font-size: 0.9rem; margin: 0.3rem 0; }
   .buttons { display: flex; justify-content: flex-end; margin-top: 0.8rem; }
-  .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 </style>

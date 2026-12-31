@@ -36,6 +36,6 @@
   .views button { border: none; border-radius: 0; padding: 0.2rem 0.65rem; font-size: 0.8rem; background: none; }
   .views button + button { border-left: 1px solid var(--control-line); }
   .views button:hover { background: var(--hover); }
-  .views button.on { background: var(--accent); color: #fff; }
+  .views button.on { background: var(--accent); color: var(--on-accent); }
   .tools { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; }
 </style>

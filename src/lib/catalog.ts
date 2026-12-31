@@ -105,6 +105,8 @@ export function search(query: string, limit = 30): Hit[] {
       if (words.every((w) => text.includes(w))) score = e.keys.some((k) => fold(k) === q) ? 55 : fold(e.title).startsWith(q) || fold(e.def.name).startsWith(q) ? 50 : 30;
       // A word of the kind lists its part first, its models after it.
       if (score && e.numbers.length) score -= 5;
+      // The kind itself, named in full, comes before models that only contain the word (LED before OLED modules).
+      else if (score === 55) score = 85;
     }
     if (score) scored.push([score, k, { type: e.type, params: e.params, title: e.title, about: e.about, def: e.def }]);
   });

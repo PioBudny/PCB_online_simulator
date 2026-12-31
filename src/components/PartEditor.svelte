@@ -281,7 +281,7 @@
   .ed { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 1rem; height: 100%; }
   .table { display: flex; flex-direction: column; gap: 0.4rem; min-height: 0; }
   .bar { display: flex; flex-wrap: wrap; gap: 0.3rem; font-size: 0.82rem; }
-  .bar button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .bar button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .canvas { flex: 1; position: relative; min-height: 10rem; }
   .fill { position: absolute; inset: 0; }
   svg { position: absolute; inset: 0; width: 100%; height: 100%; border: 1px solid var(--line); border-radius: 6px; touch-action: none; fill: none; stroke: currentColor; stroke-width: 0.12; stroke-linecap: round; stroke-linejoin: round; user-select: none; }
@@ -300,7 +300,7 @@
   .bad { color: var(--error); font-size: 0.82rem; margin: 0 0 0.4rem; }
   .good { color: #2e9d5f; font-size: 0.82rem; }
   .row { display: flex; gap: 0.5rem; }
-  .main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .model { height: 100%; overflow-y: auto; font-size: 0.85rem; display: flex; flex-direction: column; gap: 0.6rem; }
   .check { flex-direction: row; gap: 0.5rem; align-items: baseline; }
   .check b { color: var(--fg); }

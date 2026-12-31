@@ -2404,7 +2404,7 @@ export const texts: Record<string, string> = {
   ' – takes {0} tracks off': ' – usunie {0} ścieżek',
   'Design rules': 'Reguły projektowe',
   'Own': 'Własne',
-  '{0} tracks, {1} vias, {2} copper areas, {3} nets': '{0} ścieżek, {1} przelotek, {2} pól miedzi, {3} węzłów',
+  '{0} tracks, {1} vias, {2} copper areas, {3} nets': 'Ścieżki: {0}, przelotki: {1}, pola miedzi: {2}, węzły: {3}',
   'Track': 'Ścieżka',
   'Layer': 'Warstwa',
   'Length': 'Długość',

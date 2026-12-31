@@ -167,7 +167,7 @@
   .ed { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: 1rem; height: min(40rem, calc(100vh - 7rem)); }
   .table { display: flex; flex-direction: column; gap: 0.4rem; min-height: 0; }
   .bar { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; font-size: 0.82rem; }
-  .bar button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .bar button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .bar label { margin-left: auto; }
   .canvas { flex: 1; min-height: 16rem; position: relative; }
   svg { position: absolute; inset: 0; width: 100%; height: 100%; background: #1d2427; border-radius: 6px; touch-action: none; font-family: system-ui, sans-serif; user-select: none; }
@@ -184,6 +184,6 @@
   summary { cursor: pointer; font-weight: 600; margin-bottom: 0.3rem; }
   .note { color: var(--muted); margin: 0; }
   .bad { color: var(--error); margin: 0; }
-  .main { background: var(--accent); border-color: var(--accent); color: #fff; margin-top: 0.4rem; }
+  .main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); margin-top: 0.4rem; }
   @media (max-width: 760px) { .ed { grid-template-columns: 1fr; height: auto; } .canvas { min-height: 20rem; } }
 </style>

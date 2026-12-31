@@ -59,7 +59,7 @@
   .overlays { position: relative; }
   .toggle { border: 1px solid var(--control-line); border-radius: 6px; background: var(--control); padding: 0.2rem 0.6rem; font-size: 0.8rem; display: flex; align-items: center; gap: 0.3rem; }
   .toggle.on { border-color: var(--accent); }
-  .count { background: var(--accent); color: #fff; border-radius: 999px; padding: 0 0.4rem; font-size: 0.7rem; line-height: 1.3; }
+  .count { background: var(--accent); color: var(--on-accent); border-radius: 999px; padding: 0 0.4rem; font-size: 0.7rem; line-height: 1.3; }
   .list { position: absolute; z-index: 10; top: calc(100% + 0.25rem); right: 0; min-width: 19.5rem; display: grid; gap: 0.15rem; padding: 0.45rem 0.55rem; font-size: 0.82rem; background: var(--surface); border: 1px solid var(--control-line); border-radius: 8px; box-shadow: 0 6px 20px var(--shadow); }
   label { display: flex; align-items: center; gap: 0.45rem; padding: 0.15rem 0.1rem; }
   label.off .name { color: var(--faint); }

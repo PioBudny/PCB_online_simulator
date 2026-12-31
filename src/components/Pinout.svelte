@@ -133,7 +133,7 @@
   .choose label { display: grid; gap: 0.15rem; color: var(--muted); }
   .choose select { width: 100%; }
   .choose select[size] { padding: 0.2rem; }
-  .put { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .put { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .pictures { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
   figure { margin: 0; background: var(--stage); border: 1px solid var(--line); border-radius: 6px; padding: 0.3rem; }
   figcaption { font-size: 0.72rem; color: var(--muted); text-align: center; }

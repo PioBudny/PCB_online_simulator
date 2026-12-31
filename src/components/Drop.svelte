@@ -37,11 +37,11 @@
 <style>
   .drop { display: flex; }
   .open { border: none; background: none; border-radius: 5px; font-size: 0.8rem; padding: 0.2rem 0.45rem; display: flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
-  .open.arrow { padding: 0 0.18rem 0 0.08rem; font-size: 0.7rem; color: var(--muted); }
+  .open.arrow { padding: 0 0.28rem; min-width: 1.15rem; justify-content: center; font-size: 0.7rem; color: var(--muted); }
   .open:hover, .open[aria-expanded='true'] { background: var(--hover); }
   .list { position: fixed; z-index: 25; min-width: 13rem; max-height: calc(100vh - 6rem); overflow-y: auto; display: grid; padding: 0.25rem 0; background: var(--surface); border: 1px solid var(--control-line); border-radius: 7px; box-shadow: 0 6px 20px var(--shadow); font-size: 0.82rem; }
   .list button { display: flex; align-items: center; gap: 0.4rem; border: none; border-radius: 0; background: none; text-align: left; padding: 0.3rem 0.8rem 0.3rem 0.5rem; font-size: 0.82rem; }
-  .list button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+  .list button:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
   .list button:disabled { color: var(--faint); cursor: default; }
   .list i { width: 0.9rem; font-style: normal; }
   .list b { padding: 0.35rem 0.8rem 0.1rem; font-size: 0.7rem; letter-spacing: 0.03em; color: var(--muted); }

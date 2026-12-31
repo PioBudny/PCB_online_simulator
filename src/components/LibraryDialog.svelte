@@ -247,7 +247,7 @@
   .from button { border-radius: 0; font-size: 0.82rem; }
   .from button:first-child { border-radius: 6px 0 0 6px; }
   .from button:last-child { border-radius: 0 6px 6px 0; border-left: none; }
-  .from [aria-checked='true'] { background: var(--accent); color: #fff; }
+  .from [aria-checked='true'] { background: var(--accent); color: var(--on-accent); }
   .libs { display: flex; flex-wrap: wrap; gap: 0.3rem; font-size: 0.78rem; align-items: center; }
   .libs span { border: 1px solid var(--line); border-radius: 1rem; padding: 0 0.1rem 0 0.5rem; }
   .libs span button { border: none; background: none; padding: 0.1rem 0.35rem; }
@@ -280,7 +280,7 @@
   .foot { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
   .foot select { flex: 1; min-width: 0; }
   .row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-  .main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .main:disabled { opacity: 0.5; }
   .bad { color: var(--error); }
   .warn { color: var(--warn); }

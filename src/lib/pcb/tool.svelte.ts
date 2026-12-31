@@ -100,6 +100,8 @@ export class BoardTool {
   lit = $state<string | null>(null);
   /** The board seen from below. */
   flipped = $state(false);
+  /** The window about interference is open: its places are marked, also with the overlay off. */
+  emcOpen = $state(false);
   diagonal = $state(true);
   routing = $state.raw<Routing | null>(null);
   plan = $state.raw<Plan | null>(null);

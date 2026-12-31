@@ -137,6 +137,7 @@
     if (pinned.some((w) => w.id === id && w.sch === schematic)) return (raise(`part:${id}`), (editing = null));
     editing = { id, x, y };
   };
+  $effect(() => void (tool.emcOpen = editing?.id === 'emc' || pinned.some((w) => w.id === 'emc')));
   const edits = new History();
   /** Whether there is something to redo (for the Edit menu). */
   let canRedo = $state(false);
@@ -462,7 +463,7 @@
         { label: tr('Copper area over the whole board'), action: () => onBoard(() => tool.addZone()) },
         { label: tool.flipped ? tr('Look from above') : tr('Look from below'), key: 'Shift+F', action: () => onBoard(() => tool.turnOver()) },
         { label: tr('Track lengths…'), action: () => onBoard(() => onedit('lengths', innerWidth / 2 - 120, 90)) },
-        { label: tr('Interference (EMC)…'), action: () => onBoard(() => ((settings.showEmc = true), onedit('emc', innerWidth / 2 - 120, 90))) },
+        { label: tr('Interference (EMC)…'), action: () => onBoard(() => onedit('emc', innerWidth / 2 - 120, 90)) },
         { label: tr('Constraints and DRC…'), action: () => onBoard(() => onedit('rules', innerWidth / 2 - 180, 90)) },
         { label: tr('Teardrops…'), action: () => onBoard(() => onedit('tear', innerWidth / 2 - 120, 90)) },
         { label: tr('Layer stack and vias…'), action: () => ((stackTab = 'stack'), (stackOpen = true)) },
@@ -499,7 +500,7 @@
     { label: tr('Track lengths…'), action: boardWindow('lengths', 120) },
     { label: tr('Teardrops…'), action: boardWindow('tear', 120) },
     { label: tr('Track impedance…'), action: () => (ohmsOpen = true) },
-    { label: tr('Interference (EMC)…'), action: () => onBoard(() => ((settings.showEmc = true), onedit('emc', innerWidth / 2 - 120, 110))) },
+    { label: tr('Interference (EMC)…'), action: () => onBoard(() => onedit('emc', innerWidth / 2 - 120, 110)) },
     { label: tr('Schematic and board: compare, carry over…'), action: () => (syncOpen = true) },
     { label: tr('Output') },
     { label: tr('Files for production (Gerber, drill, pos)…'), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length, action: () => (fabOpen = true) },

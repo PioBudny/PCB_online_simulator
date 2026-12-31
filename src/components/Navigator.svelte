@@ -51,7 +51,7 @@
       {#each nets.filter((n) => has(n.name, ...n.pins)) as n (n.id)}
         <li><button class:on={net === n.id} data-net={n.name} title={n.pins.join(', ')} onclick={() => light(n.id, n.pins)} ondblclick={(e) => n.pins[0] && onedit(`n:${n.pins[0]}`, e.clientX + 60, e.clientY - 40)}>
           <span class="name">{n.name}</span><span class="v">{result.pinV[n.pins[0]] === undefined ? '' : si(result.pinV[n.pins[0]], 'V')}</span>
-          <small>{tr`${n.pins.length} pads`} · {n.laid ? `${n.laid.mm.toFixed(1)} mm` : ''}{#if n.kind?.name} · {n.kind.name}{/if}</small>
+          <small>{tr`${n.pins.length} pads`} · {n.laid ? `${n.laid.mm.toFixed(1)} mm` : ''}{#if n.kind?.name} · {['', 'power', 'hv'].includes(n.kind.id) ? tr(n.kind.name) : n.kind.name}{/if}</small>
           <small class:left={n.left}>{n.left ? tr`${n.left} to lay` : tr('laid')}</small>
         </button></li>
       {:else}<li class="none">{query ? tr('Nothing like that here.') : tr('There are no nets yet: join pins with the Connection tool (N), or carry the schematic over.')}</li>{/each}

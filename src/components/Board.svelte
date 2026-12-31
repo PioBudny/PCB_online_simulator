@@ -252,8 +252,20 @@
     const pts = at ? [at] : inst ? pinPositions(inst) : w ? [w.a, w.b] : it ? it.pts : [];
     if (!pts.length) return;
     const [x, y] = [(Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2, (Math.min(...pts.map((p) => p.y)) + Math.max(...pts.map((p) => p.y))) / 2];
-    vb = { ...vb, x: (tool.flipped ? pcb.w - x : x) - vb.w / 2, y: y - vb.h / 2 };
+    // In the middle of what is free: beside a window that covers the middle.
+    const r = svg.getBoundingClientRect(), k = Math.max(vb.w / r.width, vb.h / r.height), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let to = cx;
+    for (const w of document.querySelectorAll('.inspector')) {
+      const o = w.getBoundingClientRect();
+      if (!o.width || o.left > to + 40 || o.right < to - 40 || o.top > cy + 40 || o.bottom < cy - 40) continue;
+      const left = o.left - r.left, right = r.right - o.right;
+      if (Math.max(left, right) > 120) to = left > right ? r.left + left / 2 : o.right + right / 2;
+    }
+    vb = { ...vb, x: (tool.flipped ? pcb.w - x : x) - vb.w / 2 - (to - cx) * k, y: y - vb.h / 2 };
+    flash = { x, y, n: (flash?.n ?? 0) + 1 };
   }
+  /** The place just brought into view: a ring closes on it. */
+  let flash = $state<{ x: number; y: number; n: number } | null>(null);
   /** Parts drawn burnt (darkened, with a badge). */
   const scorched = $derived(plate ? new Set<string>() : burnt(circuit, result));
   /** A picture of the board and instruments (File → Export), without the moving current dots. */
@@ -905,8 +917,10 @@
 
     {#if (maps.heat || maps.drop || maps.density) && !tool.draft}<g class="overlay"><BoardMaps show="values" {maps} circuit={plain} /></g>{/if}
 
+    {#if flash && !plate}{#key flash.n}<circle class="flash" cx={flash.x} cy={flash.y} r="3" />{/key}{/if}
+
     <!-- Hints against interference. -->
-    {#if settings.showEmc && !tool.draft}
+    {#if (settings.showEmc || tool.emcOpen) && !tool.draft}
       {#each emc(plain) as f}
         {@const t = emcText(f)}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1111,6 +1125,8 @@
   @keyframes smoke { from { transform: translateY(0); opacity: 0.9; } to { transform: translateY(-0.12px); opacity: 0.45; } }
   @media (prefers-reduced-motion: reduce) { .badge :global(.smoke) { animation: none; } }
   svg :focus { outline: none; }
+  .flash { fill: none; stroke: var(--accent); stroke-width: 0.18; opacity: 0; pointer-events: none; transform-box: fill-box; transform-origin: center; animation: close-in 0.7s ease-out 3; }
+  @keyframes close-in { from { opacity: 0; transform: scale(1.6); } 40% { opacity: 1; } to { opacity: 0.9; transform: scale(0.35); } }
   /* A thin dark edge keeps wires readable over parts and over the board. */
   .casing { fill: none; stroke: #0006; stroke-width: 0.38; stroke-linecap: round; pointer-events: none; }
   .casing.net { stroke: #3c3c; stroke-width: 0.62; }

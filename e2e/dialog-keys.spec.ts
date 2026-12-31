@@ -28,3 +28,20 @@ for (const [top, item, title] of [
     await page.keyboard.press('Delete');
     await expect(part).toHaveCount(0);
   });
+
+test('menus work with the arrows and Esc', async ({ page }) => {
+  await page.goto('/');
+  const file = page.getByRole('button', { name: 'File', exact: true }), edit = page.getByRole('button', { name: 'Edit', exact: true });
+  await file.click();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'New (empty)' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(edit).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(edit).toBeFocused();
+  // Sliding over to the neighbour opens it, and a click there keeps it open.
+  await file.click();
+  await edit.click();
+  await expect(edit).toHaveAttribute('aria-expanded', 'true');
+});

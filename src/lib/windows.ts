@@ -171,7 +171,12 @@ export function floating(el: HTMLElement, opts: WindowOptions = {}) {
   const win: Win = { el, opts };
   const key = opts.key;
   el.classList.add('floating');
-  if (opts.at) place(el, opts.at.x + 8, opts.at.y + 8);
+  if (opts.at) {
+    place(el, opts.at.x + 8, opts.at.y + 8);
+    // Not exactly on top of a window that is open there already.
+    const others = [...wins.values()].filter((w) => w.el !== el && w.opts.key !== key && !w.el.hidden).map((w) => w.el.getBoundingClientRect()), hit = () => { const r = el.getBoundingClientRect(); return others.some((o) => o.width && Math.abs(o.left - r.left) < 20 && Math.abs(o.top - r.top) < 20); };
+    for (let k = 0; k < 8 && hit(); k++) { const r = el.getBoundingClientRect(); place(el, r.left + 28, r.top + 28); }
+  }
   if (key !== undefined) {
     wins.set(key, win);
     // Made again under the same name (a part window that was just pinned): the tabs' place holds.

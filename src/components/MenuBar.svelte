@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   export type Item = { label: string; key?: string; action: () => void; disabled?: boolean; group?: string };
   export type Menu = { label: string; items: Item[] };
 
@@ -34,23 +34,49 @@
     return { destroy: () => removeEventListener('resize', place) };
   }
 
+  /** The open menu came with the mouse sliding over from its neighbour: a click on it then keeps it. */
+  let slid = false;
+  let bar: HTMLElement;
+  /** Arrows, Home and End go through the menus, Esc closes them and gives the focus back to the menu's name. */
+  function key(e: KeyboardEvent) {
+    const tops = [...bar.querySelectorAll<HTMLElement>('.menu > button')], at = document.activeElement as HTMLElement, list = at.closest('[role=menu]') ?? bar.querySelector('[role=menu]');
+    const i = Math.max(0, menus.findIndex((m) => m.label === open));
+    const rows = () => (list ? [...list.querySelectorAll<HTMLElement>(':scope > button:not(:disabled), :scope > .sub > button')] : []);
+    const top = (d: number) => { const n = (tops.indexOf(at) >= 0 ? tops.indexOf(at) : i) + d, m = menus[(n + menus.length) % menus.length]; if (open) open = m.label; tops[(n + menus.length) % menus.length].focus(); };
+    if (e.key === 'Escape' && open) {
+      if (at.closest('.flyout')) { const b = at.closest('.sub')!.querySelector<HTMLElement>('button')!; sub = null; b.focus(); }
+      else { tops[i].focus(); open = null; }
+    } else if (!bar.contains(at) || at.closest('.right')) return;
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+      if (!open) open = menus[Math.max(0, tops.indexOf(at))].label;
+      tick().then(() => {
+        const l = rows().length ? rows() : [...bar.querySelectorAll<HTMLElement>('.items > button:not(:disabled), .items > .sub > button')], k = l.indexOf(at), n = l.length;
+        (e.key === 'Home' ? l[0] : e.key === 'End' ? l[n - 1] : l[k < 0 ? (e.key === 'ArrowDown' ? 0 : n - 1) : (k + (e.key === 'ArrowDown' ? 1 : n - 1)) % n])?.focus();
+      });
+    } else if (e.key === 'ArrowRight' && at.matches('.sub > button')) { if (at.getAttribute('aria-expanded') !== 'true') at.click(); tick().then(() => at.parentElement!.querySelector<HTMLElement>('.flyout button')?.focus()); }
+    else if (e.key === 'ArrowLeft' && at.closest('.flyout')) { const b = at.closest('.sub')!.querySelector<HTMLElement>('button')!; sub = null; b.focus(); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') top(e.key === 'ArrowRight' ? 1 : -1);
+    else return;
+    e.preventDefault(), e.stopPropagation();
+  }
+
   function pick(item: Item) {
     open = null;
     item.action();
   }
 </script>
 
-<svelte:window onpointerdown={(e) => !(e.target as Element).closest?.('.menubar') && (open = null)} />
+<svelte:window onkeydowncapture={key} onpointerdown={(e) => !(e.target as Element).closest?.('.menubar') && (open = null)} />
 
-<nav class="menubar" aria-label={tr('Main menu')}>
+<nav class="menubar" bind:this={bar} aria-label={tr('Main menu')}>
   {#each menus as m}
     <div class="menu">
       <button
         class:active={open === m.label}
         aria-haspopup="menu"
         aria-expanded={open === m.label}
-        onclick={() => (open = open === m.label ? null : m.label)}
-        onpointerenter={() => open && (open = m.label)}>{m.label}</button
+        onclick={() => (open = open === m.label && !slid ? null : m.label, slid = false)}
+        onpointerenter={() => open && open !== m.label && ((open = m.label), (slid = true))}>{m.label}</button
       >
       {#if open === m.label}
         {@const grouped = m.items.some((it) => it.group)}
@@ -95,7 +121,7 @@
   .menu > button.active, .menu > button:hover { background: var(--hover); }
   .items { position: absolute; z-index: 20; top: 100%; left: 0; min-width: 13rem; background: var(--surface); border: 1px solid var(--control-line); box-shadow: 0 4px 12px var(--shadow); display: flex; flex-direction: column; }
   .items button { display: flex; justify-content: space-between; gap: 1.5rem; text-align: left; padding: 0.35rem 0.9rem; }
-  .items button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+  .items button:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
   .items button:disabled { color: var(--faint); cursor: default; }
   .items { max-height: calc(100vh - 3rem); overflow-y: auto; }
   .sub { position: relative; display: flex; flex-direction: column; }

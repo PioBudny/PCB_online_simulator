@@ -42,5 +42,5 @@
   li { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.1rem 0; border-bottom: 1px solid var(--line); }
   li button { border: none; background: none; color: var(--accent); font-size: 0.8rem; padding: 0; text-align: right; overflow-wrap: anywhere; }
   .buttons { display: flex; gap: 0.5rem; justify-content: flex-end; }
-  .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 </style>

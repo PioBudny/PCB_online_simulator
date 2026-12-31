@@ -202,7 +202,7 @@
   .acts { white-space: nowrap; }
   .acts button, .swap, .chip button { padding: 0 0.3rem; font-size: 0.78rem; }
   .use, .swap, .chip button { border: none; background: none; }
-  .acts button[aria-pressed='true'] { background: var(--accent); color: #fff; }
+  .acts button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
   .note { margin: 0.4rem 0; color: var(--muted); font-size: 0.8rem; }
   .chip { display: inline-block; margin-right: 0.3rem; padding: 0 0.1rem 0 0.4rem; border: 1px solid var(--line); border-radius: 9px; color: var(--fg); }
 </style>

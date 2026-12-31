@@ -171,7 +171,7 @@
   .list { overflow-y: auto; min-height: 0; }
   .acts { display: flex; flex-wrap: wrap; gap: 0.3rem; }
   .acts button { font-size: 0.8rem; }
-  .acts button[aria-pressed='true'] { background: var(--accent); color: #fff; }
+  .acts button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
   ul { list-style: none; margin: 0.5rem 0; padding: 0; }
   li { display: flex; align-items: center; gap: 0.4rem; padding: 0.1rem 0.2rem; border-radius: 5px; }
   li.off { opacity: 0.55; }

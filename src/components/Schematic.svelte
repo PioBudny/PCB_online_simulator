@@ -768,7 +768,7 @@
   .sym :global(.sheet) { fill: color-mix(in srgb, var(--accent) 7%, var(--stage)); }
   .pages { position: absolute; left: 0.6rem; top: 0.5rem; max-width: calc(100% - 1.2rem); display: flex; flex-wrap: wrap; gap: 0.2rem; }
   .pages button { font-size: 0.78rem; padding: 0.2rem 0.6rem; }
-  .pages [aria-selected='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .pages [aria-selected='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .menu { position: absolute; z-index: 3; width: 15.5rem; padding: 0.6rem; display: grid; gap: 0.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px #0003; font-size: 0.8rem; }
   .menu form { display: flex; gap: 0.35rem; align-items: end; }
   .menu label { flex: 1; min-width: 0; display: grid; gap: 0.15rem; color: var(--muted); }

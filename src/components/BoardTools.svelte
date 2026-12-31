@@ -208,7 +208,7 @@
   .tool.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
   .tools button[data-tool] { width: 1.85rem; height: 1.85rem; padding: 0.22rem; border: none; border-radius: 5px; background: none; }
   .tools button[data-tool]:hover { background: var(--hover); }
-  .tools button[data-tool].on { background: var(--accent); color: #fff; }
+  .tools button[data-tool].on { background: var(--accent); color: var(--on-accent); }
   .tools svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .status { position: absolute; z-index: 2; left: 0.6rem; bottom: 0.5rem; max-width: calc(100% - 15.5rem); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.25rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
   .status label { display: flex; align-items: center; gap: 0.3rem; color: var(--muted); }
@@ -233,5 +233,5 @@
   .layers .check { justify-content: flex-start; }
   .foot { display: flex; gap: 0.3rem; margin-top: 0.2rem; }
   .foot button { flex: 1; font-size: 0.76rem; padding: 0.15rem 0.3rem; }
-  .foot button.on { background: var(--accent); color: #fff; }
+  .foot button.on { background: var(--accent); color: var(--on-accent); }
 </style>

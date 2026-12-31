@@ -88,5 +88,5 @@
   .refs { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8rem; white-space: nowrap; }
   .pkg, .notes { color: var(--muted); }
   .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; }
-  .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 </style>
