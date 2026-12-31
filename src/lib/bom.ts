@@ -12,7 +12,7 @@ import { vout78 } from './parts/dip';
 import { LIKE } from './parts/discretes';
 import { FAMILY, type LogicFamily } from './parts/logic';
 import { code, farad, size as canSize } from './parts/passive';
-import { footprintOf, offBoard } from './pcb/footprints';
+import { footprintOf, offBoard, wattsOf } from './pcb/footprints';
 import { toMm } from './pcb/types';
 import { SERIES } from './units';
 
@@ -253,6 +253,20 @@ function leadOf(c: Circuit, on: string, color: string): { item: string; key: str
   return { item: `Test lead, ${color} (4 mm banana to crocodile clip)`, key: `lead-${color}` };
 }
 
+/** What the usual small parts are called in a surface-mount case. */
+const SMD_NAMES: [string, string][] = [
+  ['BC546', 'BC846'], ['BC547', 'BC847'], ['BC548', 'BC848'], ['BC556', 'BC856'], ['BC557', 'BC857'], ['BC558', 'BC858'], ['2N2222', 'MMBT2222'], ['2N2907', 'MMBT2907'], ['2N3904', 'MMBT3904'], ['2N3906', 'MMBT3906'],
+  ['BS170', '2N7002'], ['2N7000', '2N7002'], ['BS250', 'BSS84'], ['1N4148', '1N4148W'], ['1N5819', '1N5819HW'], ['2N5457', 'MMBF5457'],
+];
+/** The surface-mount version of a part: its case, and what is said of its legs or its power left out. */
+function surfaceMount(s: Spec, inst: PartInst) {
+  s.pkg = footprintOf(inst).name;
+  const plain = (x?: string) => x?.replace('0.25 W', `${wattsOf(inst)} W`).replace(/^5 mm /, '').replace('6×6 mm', 'SMD').replace(' (TSAL6200)', '').replace(/ \(B[A-Z]+\d.*\)$/, '');
+  s.value = plain(s.value);
+  for (const [legs, smd] of SMD_NAMES) for (const k of ['value', 'item'] as const) s[k] = s[k]?.replace(new RegExp(`\\b${legs}(?=[A-C]?\\b)`), smd);
+  if (s.notes === 'polarized: longer leg +') s.notes = 'polarized: the black mark is −';
+}
+
 /** The bill of materials of a circuit. */
 export function bom(c: Circuit): Bom {
   const refs = designators(c);
@@ -268,9 +282,9 @@ export function bom(c: Circuit): Bom {
   for (const inst of c.parts) {
     const s = specOf(inst);
     if (s.skip) continue;
+    if (inst.fp && !offBoard(inst.type)) surfaceMount(s, inst);
     const item = itemOf(s);
     const section: BomSection = s.tool ? 'tools' : 'parts';
-    if (inst.fp && !offBoard(inst.type)) s.pkg = footprintOf(inst).name; // a surface-mount version
     add(`${section}|${item}|${s.pkg ?? ''}|${s.notes ?? ''}`, { section, item, kind: s.kind, value: s.value ?? '', pkg: s.pkg ?? '', notes: s.notes ?? '' }, refs[inst.id], prefixRank(s.prefix));
     if (inst.type === 'battery') add('wiring|clip', { section: 'wiring', item: '9 V battery clip with leads', kind: 'Battery clip', value: '9 V', pkg: '', notes: 'tinned ends soldered to the board' }, undefined, 3);
   }

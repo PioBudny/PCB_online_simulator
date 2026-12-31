@@ -24,7 +24,7 @@ test('bill of materials: the parts of the transistor switch, CSV download, and a
   await expect(dialog).toBeVisible();
   const parts = dialog.locator('table[data-section="parts"]');
   await expect(parts.getByRole('row', { name: /R1 Resistor 330 Ω 0\.25 W 5% \(E24\)/ })).toBeVisible();
-  await expect(parts.getByRole('row', { name: /Q1 BC546B NPN transistor TO-92/ })).toBeVisible();
+  await expect(parts.getByRole('row', { name: /Q1 BC846B NPN transistor SOT-23/ })).toBeVisible();
   await expect(dialog.locator('table[data-section="wiring"]')).toContainText('Printed circuit board');
   await expect(dialog.locator('table[data-section="tools"]')).toHaveCount(0);
   const [csv] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download CSV' }).click()]);
@@ -41,5 +41,5 @@ test('bill of materials: the parts of the transistor switch, CSV download, and a
   await save.getByLabel('File name').fill('switch');
   const [file] = await Promise.all([page.waitForEvent('download'), save.getByRole('button', { name: 'Save', exact: true }).click()]);
   expect(file.suggestedFilename()).toBe('switch.bom.csv');
-  expect(await lastFile()).toContain('Q1,BC546B NPN transistor');
+  expect(await lastFile()).toContain('Q1,BC846B NPN transistor');
 });

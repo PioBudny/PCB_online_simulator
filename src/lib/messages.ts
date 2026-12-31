@@ -8,6 +8,7 @@ import { lowestSupply } from './parts/sensor';
 import { nameOf, pinText } from './parts/names';
 import { ohm, si } from './parts/format';
 import { circuitNets } from './nets';
+import { wattsOf } from './pcb/footprints';
 import type { Result } from './simulate';
 import { GATE_SHOWN, SHOWN, STAGES, hertz, oscillators } from './crystal';
 
@@ -15,8 +16,8 @@ import { GATE_SHOWN, SHOWN, STAGES, hertz, oscillators } from './crystal';
  *  `wire` the cable, `track` the track, via or area it is about, `at` the spot on the board. */
 export type Msg = { track?: string; rule?: string; level: 'error' | 'warn' | 'info'; text: string; fix?: string; part?: string; wire?: string; at?: Pt };
 
-/** A resistor this far over its 0.25 W rating burns: it is drawn scorched (the simulation keeps its resistance). */
-export const RESISTOR_BURNS = 1;
+/** A resistor with this many times its rated power burns: it is drawn scorched (the simulation keeps its resistance). */
+const BURNS = 4;
 const power = (c: Circuit, r: Result, id: string) => {
   const inst = c.parts.find((p) => p.id === id);
   const i = r.partI[id]?.[0] ?? 0;
@@ -26,14 +27,15 @@ const power = (c: Circuit, r: Result, id: string) => {
 /** Parts drawn burnt in every view: the ones the simulation broke (LEDs) and resistors far over their rating. */
 export function burnt(c: Circuit, r: Result): Set<string> {
   const out = new Set(r.failed);
-  for (const inst of c.parts) if (inst.type === 'resistor' && power(c, r, inst.id) > RESISTOR_BURNS) out.add(inst.id);
+  for (const inst of c.parts) if (inst.type === 'resistor' && power(c, r, inst.id) > BURNS * wattsOf(inst)) out.add(inst.id);
   return out;
 }
 
 /** A short reason why a part is drawn burnt (shown next to its mark), or '' if it is not. */
 export function burnReason(c: Circuit, r: Result, id: string): string {
   const watts = power(c, r, id);
-  if (watts > RESISTOR_BURNS) return `${si(watts, 'W')} > 0.25 W`;
+  const rated = wattsOf(c.parts.find((p) => p.id === id) ?? {});
+  if (watts > BURNS * rated) return `${si(watts, 'W')} > ${si(rated, 'W')}`;
   const f = r.why?.[id];
   if (!r.failed.has(id)) return '';
   if (!f) return tr('overloaded');
@@ -53,8 +55,8 @@ const SWITCHES = new Set(['transistor', 'pnp', 'mosfet', 'pmos']);
 const kin = (type: string) => LIKE[type] ?? type;
 /** Bipolar transistors (with a pin `b`). */
 const isBipolar = (type: string) => kin(type) === 'transistor' || kin(type) === 'pnp';
-/** The resistance that keeps a resistor under 0.25 W at the voltage it has now. */
-const cooler = (inst: PartInst, i: number) => e12Above((i * +inst.p.resistance) ** 2 / 0.25);
+/** The resistance that keeps a resistor under its rated power at the voltage it has now. */
+const cooler = (inst: PartInst, i: number) => e12Above((i * +inst.p.resistance) ** 2 / wattsOf(inst));
 const amps = (i: number) => si(Math.abs(i), 'A');
 
 /** The highest voltage between two nodes of the circuit now. */
@@ -179,10 +181,11 @@ export function diagnose(c: Circuit, r: Result, wiring: WiringHints = wiringHint
     if (isBipolar(inst.type) && Math.abs(r.pinI[`${inst.id}.b`] ?? 0) > Math.max(0.05, (max ?? 0) / 10))
       out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name}: ${amps(r.pinI[`${inst.id}.b`])} flows into its base, which can destroy it.`, fix: tr('Put a resistor of 1 kΩ to 10 kΩ in series with the base.') });
     const watts = power(c, r, inst.id);
-    if (watts > RESISTOR_BURNS)
-      out.push({ part: inst.id, level: 'error', at: pins[0], text: tr`${name} is burning: ${si(watts, 'W')}, rated 0.25 W.`, fix: tr`Use at least ${ohm(cooler(inst, i))}.` });
-    else if (watts > 0.25)
-      out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name} is overheating: ${si(watts, 'W')}, rated 0.25 W.`, fix: tr`Use at least ${ohm(cooler(inst, i))}.` });
+    const rated = wattsOf(inst);
+    if (watts > BURNS * rated)
+      out.push({ part: inst.id, level: 'error', at: pins[0], text: tr`${name} is burning: ${si(watts, 'W')}, rated ${si(rated, 'W')}.`, fix: tr`Use at least ${ohm(cooler(inst, i))}.` });
+    else if (watts > rated)
+      out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name} is overheating: ${si(watts, 'W')}, rated ${si(rated, 'W')}.`, fix: tr`Use at least ${ohm(cooler(inst, i))}.` });
     const limit = max ?? 0.1;
     if (isBipolar(inst.type) && Math.abs(i) > limit)
       out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name}: collector current ${amps(i)} exceeds the transistor's ${amps(limit)} limit.`, fix: tr('Use a larger load resistance, or a stronger transistor (2N2222, a MOSFET).') });

@@ -11,11 +11,11 @@ import { area } from '../../src/lib/place';
 import { autoplace } from '../../src/lib/pcb/autoplace';
 import { autoroute } from '../../src/lib/pcb/autoroute';
 import { drc } from '../../src/lib/pcb/drc';
-import { footprintsOf, offBoard } from '../../src/lib/pcb/footprints';
+import { dressed, offBoard } from '../../src/lib/pcb/footprints';
 import { emptyPcb, type Net, type Pcb } from '../../src/lib/pcb/types';
 import { layout } from '../../src/lib/schematic/layout';
 
-type Raw = { group: string; name: string; parts: [string, string, Params][]; nets: string[][]; layers?: Pcb['layers']; smd?: boolean; only?: 'pcb' };
+type Raw = { group: string; name: string; parts: [string, string, Params][]; nets: string[][]; layers?: Pcb['layers']; only?: 'pcb' };
 const RED = /^(pos|out\d?|red|a\d?|vcc|vdd|5v|3v3)$/i;
 
 /** Ids as on a board (R1, D2), parameters only where they are not the usual ones. */
@@ -67,9 +67,9 @@ function board(raw: Raw, seed: number): { c: Circuit; cost: number } {
   });
   const seen = new Set<string>();
   for (const n of list) { let name = n.name, q = 2; while (seen.has(name)) name = `${n.name}${q++}`; seen.add((n.name = name)); }
-  if (raw.smd) for (const p of parts) if (!offBoard(p.type) && !/^(screw|header)|testpoint/.test(p.type)) p.fp = footprintsOf(p.type).find((f) => f.smd)?.id;
-  for (const p of parts) if (!p.fp) delete p.fp;
-  const c: Circuit = { parts, wires, pcb: { ...emptyPcb(20, 14, raw.layers ?? 2), nets: list } };
+  // Surface-mount cases, as on most boards; connectors, displays and modules stand on their legs.
+  parts = parts.map(dressed);
+  const c: Circuit = { parts, wires, pcb: { ...emptyPcb(20, 14, raw.layers === 4 ? 4 : 2), nets: list } };
   const g = autoplace(c, { seed, steps: 14000 + parts.length * 5000 });
   let s = g.next(); while (!s.done) s = g.next();
   c.parts = s.value.parts; (c.pcb!.w = s.value.w), (c.pcb!.h = s.value.h);

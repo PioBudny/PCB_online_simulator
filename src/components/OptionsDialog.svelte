@@ -41,6 +41,13 @@
         </select>
       </label>
       <label>
+        {tr('New parts')}
+        <select value={settings.smd ? 'smd' : 'tht'} onchange={(e) => (settings.smd = e.currentTarget.value === 'smd')} title={tr('The case a part gets when it is added; each part can be changed in its window')}>
+          <option value="smd">{tr('Surface mount (SMD)')}</option>
+          <option value="tht">{tr('Through-hole (THT)')}</option>
+        </select>
+      </label>
+      <label>
         {tr('Component values')}
         <select bind:value={settings.series} title={tr('Typed resistances and capacitances snap to the nearest value of this series')}>
           {#each SERIES_NAMES as s}<option value={s}>{s === 'any' ? tr('Any value') : tr`${s} series`}</option>{/each}

@@ -7,7 +7,7 @@ import { apply, merge, type Line, type Plan } from './router';
 import { airwires, family } from './ratsnest';
 import { dist } from './geom';
 import { Space, search, stops, type Found } from './search';
-import { layersOf, mm, type Net, type Pcb } from './types';
+import { layersOf, mm, snap, type Net, type Pcb } from './types';
 
 export type Progress = { done: number; total: number; left: number };
 export type Routed = { pcb: Pcb; laid: number; left: number };
@@ -38,7 +38,7 @@ export function* autoroute(c: Circuit, o: { nets?: ReadonlySet<string>; polish?:
     const ids = new Set(apply(b, plan)), mine = laid.get(net) ?? laid.set(net, new Set()).get(net)!;
     for (const x of [...b.tracks, ...b.vias]) if (ids.has(x.id)) { x.id = `${x.id[0]}${100000 + serial++}`; mine.add(x.id); owner.set(x.id, net); }
   };
-  const widths = (n: Net) => (n.cls === 'power' && r.power > r.track ? [mm(r.power), mm(r.track)] : [mm(r.track)]);
+  const widths = (n: Net) => (n.cls === 'power' && r.power > r.track ? [snap(mm(r.power)), snap(mm(r.track))] : [snap(mm(r.track))]);
   /** Lays one missing connection of a net; false when there is no way. `hard`: without taking up other nets. */
   const connect = (net: Net, hard: boolean): boolean => {
     const cu = copperOf(work), wire = airwires(work).filter((a) => a.net === net || a.net.id === net.id).sort((p, q) => dist(p.a, p.b) - dist(q.a, q.b))[0];

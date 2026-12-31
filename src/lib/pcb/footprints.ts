@@ -5,7 +5,7 @@ import { PART } from '../parts';
 import type { Box, PartDef, Params, Solid, View } from '../parts/types';
 import type { PartInst } from '../circuit';
 import { LIKE } from '../parts/discretes';
-import { fill, shine, unlit } from '../parts/light';
+import { fill, rgbMix, shine, unlit } from '../parts/light';
 import { printed } from '../parts/passive';
 import { MM } from './types';
 import { solidBounds, topView } from './topview';
@@ -79,23 +79,115 @@ const CHIP: Record<string, [number[], { x: number; w: number; h: number }]> = {
   '0805': [[2, 1.25, 0.5], { x: 0.9125, w: 1.025, h: 1.4 }],
   '1206': [[3.2, 1.6, 0.6], { x: 1.4625, w: 1.125, h: 1.75 }],
   '1210': [[3.2, 2.5, 1.6], { x: 1.4, w: 1.25, h: 2.7 }],
+  '1812': [[4.5, 3.2, 1.8], { x: 2.05, w: 1.35, h: 3.4 }],
 };
 
 /** A molded two-lead diode body with a cathode band at its second pin. */
-const diode = (id: string, [l, w, h]: number[], pad: { x: number; w: number; h: number }, pins: [string, string]): Footprint => ({
+const diode = (id: string, [l, w, h]: number[], pad: { x: number; w: number; h: number }, pins: [string, string], band = true): Footprint => ({
   id, name: id, smd: true, pads: [smd(pins[0], -pad.x, 0, pad.w, pad.h), smd(pins[1], pad.x, 0, pad.w, pad.h)],
   box: [-(pad.x + pad.w / 2) * MM, (-Math.max(w, pad.h) / 2) * MM, (pad.x + pad.w / 2) * MM, (Math.max(w, pad.h) / 2) * MM],
   solids: () => [
     box(-pad.x, 0, 0, pad.w * 0.8, w * 0.55, 0.2, TIN), box(pad.x, 0, 0, pad.w * 0.8, w * 0.55, 0.2, TIN),
-    box(0, 0, 0.1, l, w, h, EPOXY), box(l * 0.33, 0, 0.12, l * 0.14, w * 1.004, h, '#c9c9c9'),
+    box(0, 0, 0.1, l, w, h, EPOXY), ...(band ? [box(l * 0.33, 0, 0.12, l * 0.14, w * 1.004, h, '#c9c9c9')] : []),
   ],
 });
+const sod123 = (pins: [string, string]) => diode('SOD-123', [2.7, 1.6, 1], { x: 1.65, w: 0.9, h: 1.2 }, pins);
+const sma = (pins: [string, string], band = true) => diode('SMA', [4.3, 2.6, 2.2], { x: 2, w: 2.5, h: 1.8 }, pins, band);
 
 const sot23 = (pins: [string, string, string]): Footprint => ({
   id: 'SOT-23', name: 'SOT-23', smd: true,
   pads: [smd(pins[0], -0.95, 1, 0.6, 1.3), smd(pins[1], 0.95, 1, 0.6, 1.3), smd(pins[2], 0, -1, 0.6, 1.3)],
   box: [-1.5 * MM, -1.7 * MM, 1.5 * MM, 1.7 * MM],
   solids: () => [box(-0.95, 1, 0, 0.42, 0.7, 0.18, TIN), box(0.95, 1, 0, 0.42, 0.7, 0.18, TIN), box(0, -1, 0, 0.42, 0.7, 0.18, TIN), box(0, 0, 0.08, 2.9, 1.3, 1, EPOXY)],
+});
+
+/** Small regulator case: three legs on one side, the middle one also the tab under the body. */
+const sot89 = (pins: string[]): Footprint => ({
+  id: 'SOT-89', name: 'SOT-89', smd: true,
+  pads: [smd(pins[0], -1.5, 1.85, 0.9, 1.3), smd(pins[1], 0, 1.85, 0.9, 1.3), smd(pins[2], 1.5, 1.85, 0.9, 1.3), smd(pins[1], 0, -0.45, 1.8, 3.3)],
+  box: [-2.25 * MM, -2.1 * MM, 2.25 * MM, 2.5 * MM],
+  solids: (p) => [...[-1.5, 0, 1.5].map((x) => box(x, 1.8, 0, 0.45, 1.1, 0.4, TIN)), box(0, -1.55, 0, 1.7, 0.9, 0.4, TIN), box(0, 0, 0.03, 4.5, 2.5, 1.45, EPOXY), label(String(p.model ?? ''), 4, 1, 1.5)],
+});
+
+/** Legs in two rows, counted around from the bottom left as a chip's: `row` = from the middle to a pad's middle. */
+const rows = (id: string, name: string, pins: string[], pitch: number, row: number, pad: [number, number], [l, w, h]: number[], more: (p: Params) => Solid[] = () => [], color = EPOXY): Footprint => {
+  const half = pins.length / 2, at = (k: number): [number, number] => (k < half ? [(k - (half - 1) / 2) * pitch, row] : [((half - 1) / 2 - (k - half)) * pitch, -row]);
+  const x = Math.max(l / 2, ((half - 1) / 2) * pitch + pad[0] / 2), y = Math.max(w / 2, row + pad[1] / 2);
+  return {
+    id, name, smd: true, pads: pins.map((q, k) => smd(q, ...at(k), ...pad)), box: [-x * MM, -y * MM, x * MM, y * MM],
+    solids: (p) => [
+      ...pins.map((_, k) => { const [a, b] = at(k), reach = Math.max(0.5, row + pad[1] * 0.3 - w / 2 + 0.2); return box(a, Math.sign(b) * (w / 2 - 0.2 + reach / 2), 0, pad[0] * 0.65, reach, 0.2, TIN); }),
+      box(0, 0, 0.08, l, w, h, color), ...more(p),
+    ],
+  };
+};
+const named = (def: PartDef, w: number, h: number, z: number) => (p: Params) => [label(chipName(def, p), w, h, z, '#d5d5d5')];
+
+/** An aluminium can on its square plastic foot; the black sector is at the minus. */
+const can = (d: number, h: number, pins: [string, string]): Footprint => ({
+  id: `CAN-${d}`, name: `SMD Ø${d}×${h}`, smd: true, pads: [smd(pins[0], -d * 0.43, 0, d * 0.55, 1.6), smd(pins[1], d * 0.43, 0, d * 0.55, 1.6)],
+  box: [-d * 0.71 * MM, -d * 0.525 * MM, d * 0.71 * MM, d * 0.525 * MM],
+  solids: (p) => [
+    box(0, 0, 0, d * 1.3, 0.9, 0.2, TIN), box(0, 0, 0.1, d * 1.05, d * 1.05, 0.6, EPOXY),
+    { cyl: [(d / 2) * MM, (h - 0.7) * MM], at: [0, 0, ((h + 0.7) / 2) * MM], color: '#cfd2d6' }, box(d * 0.36, 0, h - 0.02, d * 0.14, d * 0.62, 0.05, '#26272b'),
+    { decal: farads(+p.capacitance), size: [d * 0.62 * MM, d * 0.26 * MM], at: [-d * 0.06 * MM, 0, (h + 0.05) * MM], color: '#26272b' },
+  ],
+});
+const farads = (c: number) => String(+(c * 1e6).toPrecision(3));
+
+/** A 6 × 6 mm key: legs 1 and 3, 2 and 4 joined inside. */
+const key6 = (pins: string[]): Footprint => ({
+  id: 'SMD-6x6', name: 'SMD 6×6 mm', smd: true, pads: [smd(pins[0], -3.975, -2.25, 1.55, 1.3), smd(pins[1], 3.975, -2.25, 1.55, 1.3), smd(pins[2], -3.975, 2.25, 1.55, 1.3), smd(pins[3], 3.975, 2.25, 1.55, 1.3)],
+  box: [-4.75 * MM, -3.1 * MM, 4.75 * MM, 3.1 * MM],
+  solids: (p) => [
+    ...[-2.25, 2.25].map((y) => box(0, y, 0, 8.6, 0.7, 0.2, TIN)), box(0, 0, 0.05, 6, 6, 3.2, '#1b1b1d'), box(0, 0, 3.25, 5.6, 5.6, 0.25, '#b9bcc1'),
+    { cyl: [1.75 * MM, 1.2 * MM], at: [0, 0, (p.pressed ? 3.5 : 3.9) * MM], color: p.pressed ? '#9a1c1c' : '#cf2a2a' },
+  ],
+});
+const key2 = (pins: string[]): Footprint => ({
+  id: 'SMD-6x3.5', name: 'SMD 6×3.5 mm', smd: true, pads: [smd(pins[0], -3.9, 0, 1.5, 1.5), smd(pins[1], 3.9, 0, 1.5, 1.5)], box: [-4.65 * MM, -1.75 * MM, 4.65 * MM, 1.75 * MM],
+  solids: (p) => [box(0, 0, 0, 8.4, 0.8, 0.2, TIN), box(0, 0, 0.05, 6, 3.5, 3.2, '#1b1b1d'), box(0, 0, 3.25, 5.7, 3.2, 0.25, '#b9bcc1'), box(0, 0, 3.4, 2.4, 1.4, p.pressed ? 0.4 : 0.9, p.pressed ? '#4a4a4e' : '#2a2a2a')],
+});
+/** A slide switch with three legs. */
+const slide = (pins: string[]): Footprint => ({
+  id: 'SMD-slide', name: 'SMD 6.7×2.6 mm', smd: true, pads: [smd(pins[0], -2.25, 2.1, 0.7, 1.5), smd(pins[1], 0, 2.1, 0.7, 1.5), smd(pins[2], 2.25, 2.1, 0.7, 1.5)],
+  box: [-3.35 * MM, -2.7 * MM, 3.35 * MM, 2.85 * MM],
+  solids: (p) => [...[-2.25, 0, 2.25].map((x) => box(x, 1.7, 0, 0.4, 1.6, 0.2, TIN)), box(0, 0, 0.05, 6.7, 2.6, 1.4, '#b9bcc1'), box(p.position ? 0.75 : -0.75, -1.9, 0.4, 1.3, 1.5, 0.7, '#e6e6e6')],
+});
+/** A 4 mm trimmer. It stands where the through-hole one has its body, so that it is turned at the same place. */
+const trimmer = (pins: string[]): Footprint => {
+  const [cx, cy] = [2.54, -1.5 * 2.54];
+  return {
+    id: 'SMD-trimmer', name: 'SMD 4×4.5 mm', smd: true, pads: [smd(pins[0], cx - 1, cy + 1.8, 1.2, 1.2), smd(pins[1], cx, cy - 1.8, 1.6, 1.5), smd(pins[2], cx + 1, cy + 1.8, 1.2, 1.2)],
+    box: [(cx - 2) * MM, (cy - 2.6) * MM, (cx + 2) * MM, (cy + 2.45) * MM],
+    solids: (p) => {
+      const a = Math.PI * (1.25 - 1.5 * +p.position), dot = (k: number, r: number, color: string): Solid => ({ cyl: [r * MM, 0.05 * MM], at: [(cx + k * Math.cos(a)) * MM, (cy - k * Math.sin(a)) * MM, 1.95 * MM], color });
+      return [
+        ...[-1, 1].map((x) => box(cx + x, cy + 1.9, 0, 0.8, 0.8, 0.3, TIN)), box(cx, cy - 1.9, 0, 1.2, 0.8, 0.3, TIN),
+        box(cx, cy, 0.05, 3.8, 3.8, 1.1, '#2f6fd0'), { cyl: [1.5 * MM, 0.75 * MM], at: [cx * MM, cy * MM, 1.52 * MM], color: '#d9d5c8' },
+        ...[-0.9, -0.6, -0.3, 0, 0.3, 0.6].map((k) => dot(k, 0.2, '#55524a')), dot(1.05, 0.24, '#d22222'),
+      ];
+    },
+  };
+};
+/** Quartz in cans: 3.2 × 1.5 mm for the watch crystal, the low HC-49 for the others. */
+const quartz = (id: string, name: string, [l, w, h]: number[], pad: { x: number; w: number; h: number }, pins: [string, string]): Footprint => ({
+  id, name, smd: true, pads: [smd(pins[0], -pad.x, 0, pad.w, pad.h), smd(pins[1], pad.x, 0, pad.w, pad.h)],
+  box: [-(pad.x + pad.w / 2) * MM, (-Math.max(w, pad.h) / 2) * MM, (pad.x + pad.w / 2) * MM, (Math.max(w, pad.h) / 2) * MM],
+  solids: (p) => [box(0, 0, 0, l, w, h * 0.3, EPOXY), box(0, 0, h * 0.3, l * 0.92, w * 0.9, h * 0.7, '#c4c7cc'), label(String(p.model).replace(/ [kM]Hz/, ''), l * 0.7, w * 0.45, h, '#33363b')],
+});
+/** An RGB LED, 3.5 × 2.8 mm. */
+const plcc4 = (): Footprint => ({
+  id: 'PLCC-4', name: 'PLCC-4', smd: true, pads: [smd('r', -1.5, -0.95, 1.5, 0.9), smd('com', -1.5, 0.95, 1.5, 0.9), smd('g', 1.5, -0.95, 1.5, 0.9), smd('b', 1.5, 0.95, 1.5, 0.9)],
+  box: [-2.25 * MM, -1.4 * MM, 2.25 * MM, 1.4 * MM],
+  solids: (_, v) => {
+    const { color, glow } = rgbMix(v);
+    return [
+      ...[-1.6, 1.6].flatMap((x) => [-0.75, 0.75].map((y) => box(x, y, 0, 0.5, 0.8, 0.6, TIN))), box(0, 0, 0.05, 3.2, 2.8, 1.8, '#f0efe9'),
+      { cyl: [1.2 * MM, 0.06 * MM], at: [0, 0, 1.86 * MM], color, ...(glow > 0.02 && { glow, lamp: true }) } as Solid,
+      ...(glow > 0.02 ? [{ halo: 1.4, at: [0, 0, 1.9 * MM], color, glow } as Solid] : []),
+    ];
+  },
 });
 
 /** Power packages with a tab: SOT-223 and DPAK. The middle pin of a TO-220 is its tab here too. */
@@ -136,6 +228,39 @@ const isDip = (def: PartDef) =>
 function surface(def: PartDef): Footprint[] {
   const t = kin(def.type), ids = def.pins.map((p) => p.id);
   const two = (names: string[], look: Parameters<typeof chip>[4]) => names.map((s) => chip(s, CHIP[s][0], CHIP[s][1], [ids[0], ids[1]], look));
+  const pair: [string, string] = [ids[0], ids[1]];
+  // Real cases have their pins in an order of their own.
+  switch (def.type) {
+    case 'crystal': return [quartz('3215', 'SMD 3.2×1.5 mm', [3.2, 1.5, 0.8], { x: 1.25, w: 1, h: 1.8 }, pair), quartz('HC49-SD', 'HC-49/SD', [11.4, 4.7, 4], { x: 4.75, w: 5.5, h: 2 }, pair)];
+    case 'electrolytic': return [can(5, 5.4, pair), can(6.3, 7.7, pair), can(10, 10.2, pair)];
+    case 'varistor': return two(['1812'], () => ({ color: '#4a4c52' }));
+    case 'irled': return two(['1206'], (p, v) => { const glow = shine(p, v); return { color: '#3a3b52', glow: glow > 0.02 ? glow : 0 }; });
+    case 'photodiode': case 'phototransistor': return two(['1206'], () => ({ color: def.type === 'photodiode' ? '#2b2c33' : '#8f9aa8' }));
+    case 'button': return [key6(ids)];
+    case 'button2': return [key2(ids)];
+    case 'switch': return [slide(ids)];
+    case 'potentiometer': return [trimmer(ids)];
+    case 'rgbled': return [plcc4()];
+    case 'jfet': case 'jfet_dgs': case 'jfet_gsd': case 'pjfet': return [sot23(['d', 's', 'g'])];
+    case 'npn_126': case 'npn_220': case 'pnp_126': case 'pnp_220': return [tab('DPAK', ['b', 'c', 'e'])];
+    case 'scr': return [tab('SOT-223', ['k', 'a', 'g'])];
+    case 'triac': return [tab('SOT-223', ['t1', 't2', 'g'])];
+    case 'scr220': return [tab('DPAK', ['k', 'a', 'g'])];
+    case 'triac220': return [tab('DPAK', ['t1', 't2', 'g'])];
+    case 'diac': return [sma(pair, false)];
+    case 'varactor': return [sod123(pair)];
+    case 'zener5w': return [diode('SMB', [4.6, 3.95, 2.3], { x: 2.15, w: 2.5, h: 2.3 }, pair)];
+    case 'bridge': return [rows('DFS', 'DFS', ids, 5.1, 4.25, [1.5, 1.6], [8.3, 6.5, 2.4], named(def, 6, 1.4, 2.5))];
+    case 'fs8205': return [rows('TSSOP', 'TSSOP-8', ids, 0.65, 2.8625, [0.4, 1.475], [3, 4.4, 1], named(def, 2.6, 0.9, 1.1))];
+    case 'pc817': case 'opto6': case 'optotriac': return [rows('SMDIP', `SMDIP-${ids.length}`, ids, 2.54, 4.765, [1.78, 2], [ids.length * 1.27 - 0.5, 6.4, 3.5], named(def, ids.length * 1.27 - 1, 1.4, 3.6))];
+    case 'dipswitch': return [rows('SMDIP', 'SMD, 2.54 mm', [...ids.slice(0, 4), ...ids.slice(4).reverse()], 2.54, 4.3, [1.12, 2.44], [11.7, 6.2, 2.8], (p) => [0, 1, 2, 3].map((k) => box((k - 1.5) * 2.54, p[`sw${k + 1}`] ? -0.7 : 0.7, 2.8, 1.2, 1.3, 0.5, '#f0f0f0')), '#b3261e')];
+    case 'acs712': return [soic(def)];
+    case 'tl431': return [sot23(['cathode', 'ref', 'anode'])];
+    case 'lm385': return [sot23(['k', 'a', 'nc'])];
+    case 'lm35': return [sot23(['vs', 'out', 'gnd'])];
+    case 'hall': case 'hall_lin': return [sot23(['vcc', 'out', 'gnd'])];
+    case 'reg78l': case 'regldo': case 'reg79l': case 'lm317l': return [sot89(ids)];
+  }
   switch (t) {
     case 'resistor': return two(['0603', '0805', '1206'], (p) => ({ color: '#16171a', text: printed(+p.resistance), ink: '#f2f2f2' }));
     case 'capacitor': return two(['0603', '0805', '1206'], () => ({ color: CERAMIC }));
@@ -146,8 +271,8 @@ function surface(def: PartDef): Footprint[] {
       const glow = shine(p, v);
       return { color: v.failed ? '#4a3a34' : glow > 0.02 ? fill(p) : unlit(fill(p)), glow: glow > 0.02 ? glow : 0 };
     });
-    case 'diode': case 'schottky': return [diode('SOD-123', [2.7, 1.6, 1], { x: 1.65, w: 0.9, h: 1.2 }, [ids[0], ids[1]]), diode('SMA', [4.3, 2.6, 2.2], { x: 2, w: 2.5, h: 1.8 }, [ids[0], ids[1]])];
-    case 'zener': case 'tvs': case 'diode3a': return [diode('SMA', [4.3, 2.6, 2.2], { x: 2, w: 2.5, h: 1.8 }, [ids[0], ids[1]])];
+    case 'diode': case 'schottky': return def.type === 'diode3a' ? [sma(pair), sod123(pair)] : [sod123(pair), sma(pair)];
+    case 'zener': case 'tvs': case 'diode3a': return [sma(pair)];
     // SOT-23 of bipolar transistors: 1 base, 2 emitter, 3 collector; of MOSFETs: 1 gate, 2 source, 3 drain.
     case 'transistor': case 'pnp': if (ids.includes('b')) return [sot23(['b', 'e', 'c'])]; break;
     case 'mosfet': case 'pmos': if (ids.includes('g')) return def.type.includes('220') ? [tab('DPAK', ['g', 'd', 's'])] : [sot23(['g', 's', 'd'])]; break;
@@ -155,6 +280,22 @@ function surface(def: PartDef): Footprint[] {
   if (['l7805', 'lm317', 'reg1117', 'reg79', 'lm337', 'igbt'].includes(def.type)) return [tab('DPAK', ids), ...(def.type === 'reg1117' || def.type === 'lm317' ? [tab('SOT-223', ids)] : [])];
   return isDip(def) ? [soic(def)] : [];
 }
+
+/** The surface-mount case a new part gets (none: it comes only with legs). Sizes that can be soldered by hand and stand
+ *  the usual power and voltage. */
+export function smdOf(type: string, p: Params): string | undefined {
+  const list = footprintsOf(type).filter((f) => f.smd), has = (id: string) => list.find((f) => f.id === id)?.id;
+  const t = kin(type), farad = +p.capacitance;
+  if (t === 'resistor') return has(+p.resistance < 680 ? '1206' : '0805'); // small ones get warm at 9 V
+  if (t === 'capacitor') return has(farad >= 4e-6 ? '1206' : '0805');
+  if (type === 'electrolytic') return has(farad <= 50e-6 ? 'CAN-5' : farad <= 250e-6 ? 'CAN-6.3' : 'CAN-10');
+  if (type === 'crystal') return has(String(p.model).includes('kHz') ? '3215' : 'HC49-SD');
+  return list[0]?.id;
+}
+/** A new part's case, surface-mount where there is one. */
+export const dressed = (inst: PartInst): PartInst => { const fp = smdOf(inst.type, inst.p); return fp ? { ...inst, fp } : inst; };
+/** The power (W) a resistor stands in its case. */
+export const wattsOf = (inst: Pick<PartInst, 'fp'>) => ({ '0603': 0.1, '0805': 0.125, '1206': 0.25 })[inst.fp ?? ''] ?? 0.25;
 
 const known = new Map<PartDef, Footprint[]>();
 /** The footprints a type comes in; the first one is its through-hole one. */

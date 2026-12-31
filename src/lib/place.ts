@@ -4,7 +4,7 @@ import { newPart, rotate, stackLift, toBoard, type Circuit, type PartInst } from
 import { PART } from './parts';
 import type { Params, Solid } from './parts/types';
 import { copperOf, itemsOf } from './pcb/copper';
-import { bodyBox, offBoard, solidsOf } from './pcb/footprints';
+import { bodyBox, dressed, offBoard, solidsOf } from './pcb/footprints';
 import { gap } from './pcb/geom';
 import { mm } from './pcb/types';
 
@@ -114,9 +114,11 @@ function clear(c: Circuit, inst: PartInst) {
 
 /** A new part at the first free spot on the board: not over another part, its pads clear of the copper. With no room left it
  *  waits beside the board. Instruments and sources stand behind the board, side by side. */
-export function placeNew(c: Circuit, type: string, params: Params = {}): PartInst {
-  const inst = newPart(c, type, 0, 0, params);
-  if (!c.pcb) return inst;
+export function placeNew(c: Circuit, type: string, params: Params = {}, smd = false): PartInst {
+  const made = newPart(c, type, 0, 0, params);
+  if (!c.pcb) return made;
+  const inst = smd ? dressed(made) : made;
+  if (inst.fp && c.pcb.layers === 1) inst.side = 'b'; // where the copper is
   const board = boardRect(c);
   if (offBoard(type)) {
     const b = area(inst), y = BEHIND - b.y1;

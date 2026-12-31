@@ -9,6 +9,7 @@ import { PART } from './parts';
 import { LIKE } from './parts/discretes';
 import { modelOf } from './parts/models';
 import type { Params } from './parts/types';
+import { wattsOf } from './pcb/footprints';
 import { bodies } from './place';
 import type { Result } from './simulate';
 import type { Settings } from './settings';
@@ -81,7 +82,7 @@ export function heatOf(c: Circuit, r: Result): Heat[] {
   for (const inst of c.parts) {
     const w = partPower(r, inst);
     if (w < 1e-3) continue;
-    const rating = ratingOf(inst.type, inst.p);
+    const rating = inst.type === 'resistor' ? wattsOf(inst) : ratingOf(inst.type, inst.p);
     if (w < 0.05 * rating) continue;
     out.push({ id: inst.id, w, rating, load: w / rating });
   }

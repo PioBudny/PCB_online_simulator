@@ -189,7 +189,7 @@ test('a track: its window says what it carries, W makes it wider, its neighbors 
   await menu(page, 'Circuits', 'LED with resistor');
   await expect(tracks(page)).not.toHaveCount(0);
   const seg = await tracks(page).evaluateAll((l) => {
-    const long = l.map((e) => ['x1', 'y1', 'x2', 'y2'].map((k) => +e.getAttribute(k)!)).sort((a, b) => Math.hypot(b[2] - b[0], b[3] - b[1]) - Math.hypot(a[2] - a[0], a[3] - a[1]))[0];
+    const long = l.map((e) => ['x1', 'y1', 'x2', 'y2'].map((k) => +e.getAttribute(k)!)).sort((a, b) => Math.hypot(b[2] - b[0], b[3] - b[1]) - Math.hypot(a[2] - a[0], a[3] - a[1])).find((s) => s[0] > 5.5 && s[2] > 5.5)!;
     return [(long[0] + long[2]) / 2, (long[1] + long[3]) / 2] as [number, number];
   });
   await clickAt(page, ...seg, { button: 'right' });

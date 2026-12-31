@@ -247,7 +247,7 @@
   /** Adds a part at the first free spot, or with its first leg at `at` (dropped from the components panel). */
   function add(type: string, at?: { x: number; y: number } | null, params: Params = {}) {
     snapshot();
-    const inst = placeNew(circuit, type, params);
+    const inst = placeNew(circuit, type, params, settings.smd);
     if (schematic) {
       // Its symbol goes where it was dropped (or in the middle of the view).
       const p = board?.spot?.(type, at);

@@ -528,7 +528,7 @@
         {/each}
         {#each smd(l) as x}
           {@const node = copper.node.get(x.ref)}
-          <path class="smd" class:lit={lit(node)} class:want={wanted.has(x.ref)} d={outlineOf(x)} stroke-width={2 * x.r} style:fill={vc(node, nv(node))} style:stroke={vc(node, nv(node))} data-pad={x.ref} />
+          <path class="smd" data-logic={lv(node)} class:lit={lit(node)} class:want={wanted.has(x.ref)} d={outlineOf(x)} stroke-width={2 * x.r} style:fill={vc(node, nv(node))} style:stroke={vc(node, nv(node))} data-pad={x.ref} />
         {/each}
       </g>
     {/each}
