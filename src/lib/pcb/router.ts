@@ -16,7 +16,7 @@ export type Plan = {
   /** Nothing breaks a rule. */
   ok: boolean;
   add: Line[];
-  vias: { x: number; y: number; d: number; h: number }[];
+  vias: { x: number; y: number; d: number; h: number; net?: string }[];
   /** Other tracks laid anew to make room. */
   moved: Line[];
   /** Ids of tracks and vias that go. */
@@ -340,7 +340,7 @@ export function dragVia(c: Circuit, id: string, to: Pt): Plan | null {
     add.push(...lines(t.layer, t.w, way));
     ok &&= lines(t.layer, t.w, way).every((l) => space.onBoard(shape(l.a, l.b, t.w)));
   }
-  return { ...none(to), ok: ok && !hits.size, hits: [...hits], add, vias: [{ x: snap(to.x), y: snap(to.y), d: v.d, h: v.h }], remove };
+  return { ...none(to), ok: ok && !hits.size, hits: [...hits], add, vias: [{ x: snap(to.x), y: snap(to.y), d: v.d, h: v.h, ...(v.net && { net: v.net }) }], remove };
 }
 
 /** Tracks that end on the pads of parts, by which end: what follows when the parts are moved. */

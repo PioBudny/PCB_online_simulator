@@ -56,7 +56,7 @@ const mid = (e: PairEnd): Pt => ({ x: (e.p.x + e.n.x) / 2, y: (e.p.y + e.n.y) / 
 const across = (e: PairEnd, s: number): Pt => { const u = unit(e.n, e.p); return { x: u.y * s, y: -u.x * s }; };
 
 /** A line beside another one, `o` to its side; null where it would turn back on itself. */
-function beside(pts: Pt[], o: number): Pt[] | null {
+export function beside(pts: Pt[], o: number): Pt[] | null {
   const out: Pt[] = [], dirs = pts.slice(1).map((p, k) => unit(pts[k], p));
   for (let i = 0; i < pts.length; i++) {
     const a = dirs[Math.max(0, i - 1)], b = dirs[Math.min(dirs.length - 1, i)], k = 1 + a.x * b.x + a.y * b.y;

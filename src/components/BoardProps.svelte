@@ -16,6 +16,7 @@
   import { resized } from '../lib/pcb/tool.svelte';
   import { goalOf, lengthsOf } from '../lib/pcb/length';
   import { pairsOf } from '../lib/pcb/pair';
+  import { emc, emcText, groundOf } from '../lib/pcb/emc';
   import { collidingLayers, setLayers } from '../lib/pcb/layers';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
 
@@ -103,6 +104,8 @@
     snapshot();
     circuit.pcb = c;
   }
+  const gnd = $derived(groundOf(pcb));
+  const hints = $derived(id === 'emc' ? emc(plain) : []);
   /** Nets with tracks, pairs first, and how much each is off what it should be as long as. */
   const lengths = $derived.by(() => {
     if (id !== 'lengths') return [];
@@ -190,6 +193,24 @@
   {#if pcb.nets.length}
     <div class="nets">{#each pcb.nets as n (n.id)}<span title={n.pins.join(', ')}>{n.name}</span>{@render classField(n)}{/each}</div>
   {/if}
+{:else if id === 'emc'}
+  {@render title(tr('Interference (EMC)'))}
+  {#if gnd}
+    <div class="grid">
+      <label class="field">{tr('Ground')}<input type="text" value={gnd.name} readonly /></label>
+      {@render num(tr('Via every'), tool.stitchStep, 1, 50, (v) => (tool.stitchStep = v))}
+    </div>
+    <div class="acts">
+      <button data-stitch="edge" onclick={() => tool.stitch('edge')}>{tr('Ground vias along the edge')}</button>
+      <button data-stitch="board" onclick={() => tool.stitch('board')}>{tr('Ground vias over the board')}</button>
+    </div>
+    <p class="pins">{tr('They join the ground copper of two layers, so both layers need a copper area of ground. In the window of a track there are guard tracks and vias along it.')}</p>
+  {:else}<p class="pins">{tr('No net is called GND: give the ground net that name.')}</p>{/if}
+  {#if hints.length}
+    <ul class="hints">
+      {#each hints as f}{@const t = emcText(f)}<li><button data-emc-hint={f.rule} title={t.fix} onclick={() => tool.show(f.at)}>{t.text}</button></li>{/each}
+    </ul>
+  {:else}<p class="pins" role="status">{tr('Nothing stands out.')}</p>{/if}
 {:else if id === 'lengths'}
   {@render title(tr('Track lengths'))}
   {#if lengths.length}
@@ -284,6 +305,10 @@
   <div class="acts">
     <button onclick={() => (tool.selectNet(what), close())}>{tr('Select the whole net')}</button>
     <button onclick={() => { snapshot(); const own = new Set(copperOf(plain).members.get(copperOf(plain).node.get(what)!)?.map((x) => x.ref)); for (const t of pcb.tracks) if (own.has(t.id)) t.w = track!.w; }}>{tr('This width for the whole net')}</button>
+    {#if gnd && net !== gnd && pcb.layers > 1}
+      <button data-guard title={tr('Tracks of ground on both sides, with vias to the ground copper of another layer')} onclick={() => (tool.guard(what), close())}>{tr('Guard tracks of ground')}</button>
+      <button data-fence title={tr('Rows of vias on both sides that join the ground copper of the layers')} onclick={() => (tool.stitch({ track: what }), close())}>{tr('Ground vias along it')}</button>
+    {/if}
   </div>
 {:else if via}
   {@render title(tr('Via'))}
@@ -334,7 +359,7 @@
   .readout { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.6rem; margin: 0.4rem 0; }
   .readout > span { color: var(--muted); }
   .over { color: var(--error); }
-  .pins { margin: 0 0 0.4rem; font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; max-height: 4.5rem; overflow: auto; }
+  .pins { margin: 0 0 0.4rem; font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; max-height: 6rem; overflow: auto; }
   .class { margin: 0 0 0.4rem; padding: 0.1rem 0.45rem 0; border: 1px solid var(--control-line); border-radius: 6px; }
   .class legend { display: flex; gap: 0.3rem; font-size: 0.8rem; font-weight: 600; }
   .class legend input { width: 8rem; font-size: 0.8rem; }
@@ -343,6 +368,9 @@
   .lengths th { font-weight: 500; text-align: left; color: var(--muted); }
   .lengths td, .lengths th { padding: 0.12rem 0.3rem; border-bottom: 1px solid var(--line); }
   .lengths .off { color: var(--warn); }
+  .hints { list-style: none; margin: 0 0 0.4rem; padding: 0; max-height: 13rem; overflow: auto; font-size: 0.8rem; }
+  .hints button { border: none; border-bottom: 1px solid var(--line); background: none; width: 100%; text-align: left; padding: 0.2rem 0.1rem; font-size: 0.8rem; }
+  .hints button:hover { background: var(--hover); }
   .nets { display: grid; grid-template-columns: 1fr 1fr; gap: 0.2rem 0.5rem; align-items: center; max-height: 12rem; overflow: auto; font-size: 0.8rem; }
   .nets span { overflow: hidden; text-overflow: ellipsis; }
   .nets select { font-size: 0.78rem; min-width: 0; }

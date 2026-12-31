@@ -148,7 +148,7 @@ export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
   const board: Pcb = {
     w, h, layers,
     tracks: listOf<Pcb['tracks'][0]>(b.tracks, 20000).filter((t) => LAYERS.includes(t.layer) && real(t.a) && real(t.b)).map((t) => ({ id: id(t.id, 't'), layer: layer(t.layer), w: width(t.w, 0.1), a: pt(t.a), b: pt(t.b) })).filter((t) => t.a.x !== t.b.x || t.a.y !== t.b.y),
-    vias: listOf<Pcb['vias'][0]>(b.vias, 5000).filter(real).map((v) => { const d = width(v.d, 0.315); return { id: id(v.id, 'v'), ...pt(v), d, h: Math.min(width(v.h, 0.1575), snap(d * 0.9)) }; }),
+    vias: listOf<Pcb['vias'][0]>(b.vias, 5000).filter(real).map((v) => { const d = width(v.d, 0.315); return { id: id(v.id, 'v'), ...pt(v), d, h: Math.min(width(v.h, 0.1575), snap(d * 0.9)), ...(typeof v.net === 'string' && v.net && { net: v.net.slice(0, 20) }) }; }),
     zones: listOf<Pcb['zones'][0]>(b.zones, 200).map((z) => ({ id: id(z.id, 'z'), layer: layer(z.layer), pts: listOf<Pt>(z.pts, 500).filter(real).map(pt), net: String(z.net ?? '').slice(0, 20), ...(int(z.top) && { top: int(z.top) }) })).filter((z) => z.pts.length > 2 && (kept.has(z.net) || (z.net = '', true))),
     nets, rules, ...(shape && { shape }), ...(round && { round }), ...(cuts.length && { cuts }), ...(texts.length && { texts }), ...(classes.length && { classes }), ...(stack && { stack }), ...(b.pair && typeof b.pair === 'object' && { pair: { w: within(b.pair.w, 0.05, 5, rules.track), gap: within(b.pair.gap, 0.05, 5, Math.max(rules.clear, 0.2)) } }),
   };

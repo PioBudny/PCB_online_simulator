@@ -138,10 +138,12 @@ function connect(c: Circuit): Copper {
   for (const n of b.nets) for (const p of n.pins) if (!want.has(p)) want.set(p, n);
 
   // Filled areas, the ones on top first. Each keeps clear of everything not joined to its net already.
+  const alone = new Map(b.vias.flatMap((v) => (v.net && b.nets.some((n) => n.id === v.net) ? [[v.id, v.net] as const] : [])));
+  const netOf = (x: Item) => (x.kind === 'pad' ? want.get(x.ref)?.id : x.kind === 'via' ? alone.get(x.ref) : undefined);
   const netsAt = () => {
     const m = new Map<number, Set<string>>();
     for (const x of items) {
-      const n = x.kind === 'pad' ? want.get(x.ref)?.id : undefined, r = u.find(x.k);
+      const n = netOf(x), r = u.find(x.k);
       if (n) (m.get(r) ?? m.set(r, new Set()).get(r)!).add(n);
     }
     return m;
@@ -178,7 +180,7 @@ function connect(c: Circuit): Copper {
     if (!name) names.set(root, (name = `n:${x.ref}`)), members.set(name, []);
     node.set(x.ref, name);
     members.get(name)!.push(x);
-    const n = x.kind === 'pad' && want.get(x.ref)?.id;
+    const n = netOf(x);
     if (n) (nets.get(name) ?? nets.set(name, new Set()).get(name)!).add(n);
   }
   const clear = new Map([...nets].map(([name, ids]): [string, number] => [name, keep(ids)]).filter(([, d]) => Math.abs(d - usual) > 1e-6));

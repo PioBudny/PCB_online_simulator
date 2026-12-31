@@ -8,11 +8,12 @@ import { PART } from '../parts';
 import { area, collides, nearestFree } from '../place';
 import type { Settings } from '../settings';
 import { autoroute } from './autoroute';
-import { copperOf, type Item } from './copper';
+import { copperOf, covers, type Item } from './copper';
 import { cornersOf, cutRing, edgeOf } from './edge';
 import { offBoard } from './footprints';
 import { dist, inside, toSeg } from './geom';
 import { textLines } from './strokes';
+import { groundOf, guard, stitch, type Stitch } from './emc';
 import { goalOf, lengthsOf, tune, type Goal } from './length';
 import { pairDims, pairEnd, pairOf, pairPlan, type PairPlan, type PairState } from './pair';
 import { airwires, declare, foreign, newNet, syncNets } from './ratsnest';
@@ -54,6 +55,8 @@ export type Host = {
   tell(text: string, error?: boolean): void;
   /** Puts another circuit in place of the board's (parts, wires, copper). */
   replace(c: Circuit): void;
+  /** Brings a place of the board into view. */
+  look(p: Pt): void;
   /** Opens the window of something. */
   edit(id: string, at?: Pt): void;
 };
@@ -416,14 +419,34 @@ export class BoardTool {
     this.host.tell(left > 0.02 ? tr`${left.toFixed(2)} mm are still missing: click another piece of ${n.name}.` : tr`${n.name} is now ${(n.now + toMm(plan.got)).toFixed(2)} mm long.`, left > 0.02);
   }
 
+  // ---- against interference ----
+
+  /** Distance of ground vias in a row (mm). */
+  stitchStep = $state(5);
+  stitch(along: Stitch['along']) {
+    const gnd = groundOf(this.pcb), plan = gnd && stitch(this.host.plain(), gnd, { along, step: this.stitchStep });
+    if (!plan?.vias.length) return this.host.tell(tr('No room for ground vias: they need ground copper on two layers there.'), true);
+    this.put(plan, true);
+    this.host.tell(tr`${plan.vias.length} ground vias put on the board.`);
+  }
+  guard(track: string) {
+    const gnd = groundOf(this.pcb), plan = gnd && guard(this.host.plain(), track, gnd, this.stitchStep);
+    if (!plan?.add.length) return this.host.tell(tr('No room for guard tracks, or no ground copper to join them to.'), true);
+    this.put(plan, true);
+    this.host.tell(tr`Guard tracks of ${gnd!.name} with ${plan.vias.length} vias put beside it.`);
+  }
+  show(p: Pt) { this.host.look(p); }
+
   putVia() {
     if (this.layers.length < 2) return this.host.tell(tr('This board has copper on one side only.'), true);
     const plan = this.plan;
     if (!plan) return;
     if (this.mouse.item?.kind === 'pad') return this.host.tell(tr('A pad with a hole joins all layers already.'), true);
     if (!plan.ok) return this.host.tell(plan.hits.length ? this.why(plan) : tr('Too near the edge of the board.'), true);
-    const at = this.mouse.p;
-    this.put(plan, true);
+    const at = this.mouse.p, cu = copperOf(this.host.plain());
+    // In a copper area with nothing else there: the via belongs to the area.
+    const area = !this.mouse.item && cu.areas.find((a) => covers(a.fill, at)), net = area && [...(cu.nets.get(area.node) ?? [])][0];
+    this.put(net ? { ...plan, vias: plan.vias.map((v) => ({ ...v, net })) } : plan, true);
     const pcb = structuredClone(this.pcb);
     splitAt(pcb, at, 15);
     this.host.circuit().pcb = pcb;

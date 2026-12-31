@@ -71,7 +71,7 @@ export function declare(c: Circuit, a: string, b: string) {
     p.pins.push(...q.pins);
     if (q.cls) p.cls = q.cls;
     if (/^Net/.test(p.name) && !/^Net/.test(q.name)) p.name = q.name;
-    for (const z of b0.zones) if (z.net === q.id) z.net = p.id;
+    for (const z of [...b0.zones, ...b0.vias]) if (z.net === q.id) z.net = p.id;
     b0.nets = b0.nets.filter((n) => n !== q);
   } else if (p || q) (p ?? q)!.pins.push(p ? b : a);
   else newNet(c, [a, b]);

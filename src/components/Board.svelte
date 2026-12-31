@@ -28,6 +28,7 @@
   import { BIT, LAYER_COLORS, LAYER_NAMES, toMm, type Layer } from '../lib/pcb/types';
   import { airwires } from '../lib/pcb/ratsnest';
   import { drc } from '../lib/pcb/drc';
+  import { emc, emcText } from '../lib/pcb/emc';
   import { Maps } from '../lib/pcb/maps.svelte';
   import BoardMaps from './BoardMaps.svelte';
   import MapLegend from './MapLegend.svelte';
@@ -863,6 +864,17 @@
 
     {#if (maps.heat || maps.drop) && !tool.draft}<g class="overlay"><BoardMaps show="values" {maps} circuit={plain} /></g>{/if}
 
+    <!-- Hints against interference. -->
+    {#if settings.showEmc && !tool.draft}
+      {#each emc(plain) as f}
+        {@const t = emcText(f)}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <g class="rule hint" transform="translate({f.at.x} {f.at.y})" data-emc={f.rule} onpointermove={(e) => (e.stopPropagation(), tip(e, `${t.text} ${t.fix}`))} onpointerleave={() => (hover = null)}>
+          <circle r="0.42" /><path d="M-0.26 0.04C-0.16 -0.24 -0.08 -0.24 0 0.04S0.16 0.28 0.26 0" fill="none" />
+        </g>
+      {/each}
+    {/if}
+
     <!-- Broken design rules. -->
     {#if settings.showRules && !tool.draft}
       {#each drc(plain).filter((v) => v.rule !== 'missing' || !settings.showMissing) as v}
@@ -997,6 +1009,7 @@
   .rule { cursor: help; }
   .rule circle { fill: #ffffffe0; stroke: #e53935; stroke-width: 0.09; }
   .rule path { stroke: #e53935; stroke-width: 0.11; stroke-linecap: round; }
+  .rule.hint circle, .rule.hint path { stroke: #1e88e5; }
   .rule.warning circle, .rule.warning path { stroke: #f08c00; }
   .pin-tag { font: bold 0.42px sans-serif; text-anchor: middle; fill: #111; stroke: #fff; stroke-width: 0.12px; paint-order: stroke; pointer-events: none; }
   /* Voltage overlay (colors set on the elements, as in Falstad); a floating net is hatched and dashed light gray. */

@@ -15,7 +15,8 @@ export const LAYER_NAMES: Record<Layer, string> = { F: 'Top copper', '1': 'Inner
 
 export type Track = { id: string; layer: Layer; w: number; a: Pt; b: Pt };
 /** `d` = outer diameter, `h` = hole. */
-export type Via = Pt & { id: string; d: number; h: number };
+/** `net`: set for a via that joins copper areas and touches nothing else (stitching, guard tracks), so that they fill up to it. */
+export type Via = Pt & { id: string; d: number; h: number; net?: string };
 /** A copper area ("pour"): fills its outline on one layer, keeping clear of every other net. */
 export type Zone = { id: string; layer: Layer; pts: Pt[]; net: string; top?: number };
 /** Pins that should be connected (from a "connect" line, the schematic or a loaded example); `cls`: its class (see

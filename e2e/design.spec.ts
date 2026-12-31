@@ -1,6 +1,6 @@
 // Designing a board: texts, outline and openings, changed pads, net classes, files for production, the schematic carried over.
 import { test, expect, type Page } from '@playwright/test';
-import { clickAt, clickPad, inspector, menu, middle, openDoc, part, tracks } from './helpers';
+import { clickAt, clickPad, inspector, menu, middle, openDoc, part, tracks, vias } from './helpers';
 
 const rules = { track: 0.25, power: 0.5, min: 0.2, clear: 0.2, via: 0.8, drill: 0.4, ring: 0.15, edge: 0.5, holes: 0.25 };
 const pcb = { w: 20, h: 16, layers: 2, tracks: [], vias: [], zones: [], nets: [{ id: 'n1', name: 'A', pins: ['R1.b', 'R2.a'] }], rules };
@@ -131,4 +131,24 @@ test('maps of temperature and of the voltage lost along a net', async ({ page })
   await expect(page.locator('[data-drop]')).toHaveText(/µV|mV/);
   await page.locator('[data-drop-net]').selectOption({ label: 'VCC' });
   await expect(page.locator('[data-drop]')).toHaveText(/µV|mV/);
+});
+
+test('ground vias along the edge, guard tracks beside a track, hints against interference', async ({ page }) => {
+  const whole = [{ x: 0, y: 0 }, { x: 32, y: 0 }, { x: 32, y: 20 }, { x: 0, y: 20 }], net = 'n2';
+  await openDoc(page, { parts: pins, pcb: {
+    ...pair, nets: [{ id: 'n1', name: 'CLK', pins: ['J1.1', 'J2.1'] }, { id: 'n2', name: 'GND', pins: ['J1.2', 'J2.2'], cls: 'power' }],
+    tracks: [{ id: 't1', layer: 'F', w: 0.1, a: { x: 4, y: 4 }, b: { x: 4, y: 9 } }, { id: 't2', layer: 'F', w: 0.1, a: { x: 4, y: 9 }, b: { x: 24, y: 9 } }, { id: 't3', layer: 'F', w: 0.1, a: { x: 24, y: 9 }, b: { x: 24, y: 15 } }],
+    zones: [{ id: 'z1', layer: 'F', net, pts: whole }, { id: 'z2', layer: 'B', net, pts: [{ x: 0, y: 0 }, { x: 14, y: 0 }, { x: 14, y: 20 }, { x: 0, y: 20 }] }],
+  } } as never);
+  await menu(page, 'Board', 'Interference');
+  await expect(page.locator('[data-emc="gap"]')).toHaveCount(1);
+  await expect(page.locator('[data-emc-hint="gap"]')).toContainText('CLK');
+  await page.locator('[data-stitch="edge"]').click();
+  await expect.poll(() => vias(page).count()).toBeGreaterThan(10);
+  const before = await vias(page).count();
+  await page.keyboard.press('Escape');
+  await clickAt(page, 9, 9, { button: 'right' });
+  await page.locator('[data-guard]').click();
+  await expect.poll(() => tracks(page).count()).toBeGreaterThan(4);
+  expect(await vias(page).count()).toBeGreaterThan(before);
 });
