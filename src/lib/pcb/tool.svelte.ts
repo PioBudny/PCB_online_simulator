@@ -163,12 +163,19 @@ export class BoardTool {
     this.host.select(null);
     this.group = [];
   }
+  /** The finished board in 3D hides the copper under its mask and inside: a chosen layer is shown there by its color. */
+  private colored() {
+    const s = this.host.settings();
+    if (s.view === '3d') s.look3d = 'layers';
+  }
+
   setLayer(l: Layer) {
     if (!this.layers.includes(l)) return;
     if (this.routing && l !== this.active) return void this.changeLayer(l);
     if (this.pairing && l !== this.active) return this.pairLayer(l);
     this.layer = l;
     if (this.hidden[l]) this.hidden[l] = false;
+    this.colored();
     this.replan();
   }
   /** Looks at the board from the other side; the copper there becomes the active layer. */
@@ -319,6 +326,7 @@ export class BoardTool {
     r.back.push({ pcb: this.pcb, from: { ...r.from, layer: this.active } });
     const ids = this.put({ ...plan, vias: v?.vias ?? [] }, r.first);
     this.layer = next;
+    this.colored();
     if (this.hidden[next]) this.hidden[next] = false;
     this.go(r, ids, plan.end);
     this.plan = null;
@@ -399,6 +407,7 @@ export class BoardTool {
     if (!here || here.done || !here.ok) return this.host.tell(tr('No room for a via here.'), true);
     this.pairing = { now: { ...s, side: here.side, layer: next, legs: [...here.legs, { layer: next, pts: [here.end] }] }, back: [...this.pairing!.back, s] };
     this.layer = next;
+    this.colored();
     this.plan = null;
   }
   get pairSize() { return pairDims(this.pcb, this.pairing?.now.pair); }
@@ -842,6 +851,7 @@ export class BoardTool {
     else if (k === 'w') this.nextWidth(e.shiftKey ? -1 : 1);
     else if (k === 'r' && e.shiftKey) { const s = this.host.settings(), all = ['push', 'around', 'mark'] as const; s.routeMode = all[(all.indexOf(s.routeMode) + 1) % 3]; this.replan(); }
     else if (k === 'f' && e.shiftKey) this.turnOver();
+    else if (k === 'z' && e.shiftKey) this.parts = this.parts === 'outline' ? 'solid' : 'outline'; // as in Altium
     else if (k === 'f' && sel) this.flip(sel);
     else if (k === 'g') { const s = this.host.settings(), n = GRIDS.length; s.grid = GRIDS[(GRIDS.indexOf(s.grid) + (e.shiftKey ? n - 1 : 1)) % n]; }
     else if (!e.shiftKey && TOOL_KEYS[k]) this.pick(TOOL_KEYS[k]);

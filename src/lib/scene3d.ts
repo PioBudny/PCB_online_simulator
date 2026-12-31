@@ -26,6 +26,7 @@ import { emptyPcb, mm } from './pcb/types';
 import { burnt } from './messages';
 import { hiddenPins, pinLabels, pinsOnlyHides } from './pins';
 import type { Quality3d } from './settings';
+import { PLATE_EDGE, PLATE_PX } from './plate';
 import { backdrop, paintDesk, type BackdropId } from './backdrops';
 import { clearance, curveOf, insulation, wirePaths } from './wires3d';
 
@@ -676,6 +677,7 @@ export class Scene3D {
   private flow = new Flow();
   private last = 0;
   private desk: THREE.MeshStandardMaterial;
+  private deskMesh: THREE.Mesh;
   private hemi = new THREE.HemisphereLight('#ffffff', '#9a9488', 1.2);
   private c: Circuit = { parts: [], wires: [], pcb: emptyPcb() };
   private sun = new THREE.DirectionalLight('#ffffff', 3.2);
@@ -689,10 +691,80 @@ export class Scene3D {
   /** The hovered part: see-through, its hidden legs marked (see `peek`). */
   private peeked: { id: string; obj: THREE.Object3D; marks: THREE.Group } | null = null;
 
-  constructor(private canvas: HTMLCanvasElement) {
-    // Frames are drawn into the composer's (multisampled) targets and copied to the canvas: the canvas itself needs no
-    // anti-aliasing of its own.
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  // ---- the 2D board's picture on the board (see lib/plate.ts) ----
+  /** The picture lies in the page over this canvas; what stands in front of it is drawn once more on `front` over both. */
+  private plate: { svg: () => SVGElement | undefined; front: HTMLCanvasElement } | null = null;
+  /** Something is to be seen on the plate; how solid the bodies of the parts on the board are (1: they hide it, 0: not
+   *  shown). */
+  private plateOn = false;
+  private solid = 1;
+  private depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
+  setPlate(plate: { svg: () => SVGElement | undefined; front: HTMLCanvasElement }) { this.plate = plate; }
+  showPlate(on: boolean, solid: number) {
+    if (on === this.plateOn && solid === this.solid) return;
+    this.plateOn = on;
+    this.solid = solid;
+    this.invalidate();
+  }
+  /** The parts on the board themselves, not the instruments. */
+  private bodiesOfBoard() { return this.parts.children.filter((o) => { const p = this.c.parts.find((q) => q.id === o.userData.part); return p && !offBoard(p.type); }); }
+  /** What stands in front of the board's surface, with nothing where the board or the background is. */
+  private drawFront() {
+    const cv = this.plate!.front, g = cv.getContext('2d')!, r = this.renderer;
+    if (cv.width !== this.canvas.width || cv.height !== this.canvas.height) (cv.width = this.canvas.width), (cv.height = this.canvas.height);
+    g.clearRect(0, 0, cv.width, cv.height);
+    if (!this.plateOn) return;
+    const bg = this.scene.background, was = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>(), off = [this.deskMesh, this.solder].filter((o) => o?.visible);
+    this.scene.background = null;
+    for (const o of off) o!.visible = false;
+    for (const o of this.boards.children as THREE.Mesh[]) was.set(o, o.material), (o.material = this.depthOnly);
+    r.setRenderTarget(null);
+    r.setClearColor(0x000000, 0);
+    const pass = (alpha: number) => { r.clear(); r.render(this.scene, this.camera); g.globalAlpha = alpha; g.drawImage(this.canvas, 0, 0); };
+    // Seen-through bodies first, then all the rest as it is.
+    const own = this.solid < 1 ? new Set(this.bodiesOfBoard().filter((o) => o.visible)) : null;
+    if (own && this.solid) {
+      const rest = [...this.parts.children.filter((o) => !own.has(o)), this.wires, this.dots, this.rims, this.glows].filter((o) => o.visible);
+      for (const o of rest) o.visible = false;
+      pass(this.solid);
+      for (const o of rest) o.visible = true;
+    }
+    for (const o of own ?? []) o.visible = false;
+    pass(1);
+    for (const o of own ?? []) o.visible = true;
+    this.scene.background = bg;
+    for (const o of off) o!.visible = true;
+    for (const [o, m] of was) o.material = m;
+  }
+  /** Lays the picture on the side of the board that is looked at: the way from its pixels to those of the view. */
+  private layPlate() {
+    const svg = this.plate?.svg();
+    if (!svg) return;
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight, k = 1 / PLATE_PX, y = this.below ? -BOARD - 0.004 : 0.004;
+    this.camera.updateMatrixWorld();
+    // Pixels to pitches (from below the picture is turned over), a height of its own that is never used, then the camera.
+    const onto = new THREE.Matrix4().set(this.below ? -k : k, 0, 0, this.below ? this.size.w + PLATE_EDGE : -PLATE_EDGE, 0, 0, 0, y, 0, k, 0, -PLATE_EDGE, 0, 0, 0, 1);
+    const m = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).multiply(onto);
+    const view = new THREE.Matrix4().set(w / 2, 0, 0, w / 2, 0, -h / 2, 0, h / 2, 0, 0, 0, 0, 0, 0, 0, 1).multiply(m), e = view.elements;
+    [e[2], e[6], e[10], e[14]] = [0, 0, 1, 0];
+    [e[8], e[9], e[11]] = [0, 0, 0];
+    svg.style.transform = `matrix3d(${e.map((v) => +v.toPrecision(9)).join(',')})`;
+    // Texts of the picture stand upright also when the camera looks from behind the board (see Board.svelte).
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+    svg.style.setProperty('--up', (this.below ? right.x > 0 : right.x < 0) ? '-1' : '1');
+  }
+  /** The place of the board's side that is looked at under the mouse. */
+  at(e: { clientX: number; clientY: number }) {
+    const p = this.planeUnder(e, this.below ? -BOARD : 0);
+    return p && { x: p.x, y: p.z };
+  }
+  /** Told when the camera goes to the other side of the board. */
+  onside?: (below: boolean) => void;
+
+  constructor(private canvas: HTMLCanvasElement, smooth = true, stage: HTMLElement = canvas) {
+    // Frames are drawn into the composer's (multisampled) targets and copied to the canvas; its own anti-aliasing is for
+    // what stands in front of the plate, which is drawn without the composer.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: smooth, alpha: true });
     this.renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -715,7 +787,7 @@ export class Scene3D {
     // The desk is a clearly darker gray-blue (an ESD mat) than the background: the boards and the instruments are
     // seen standing on the same surface.
     this.desk = new THREE.MeshStandardMaterial({ color: '#8f9ca3', roughness: 0.9 });
-    const desk = new THREE.Mesh(new THREE.PlaneGeometry(DESK, DESK), this.desk);
+    const desk = (this.deskMesh = new THREE.Mesh(new THREE.PlaneGeometry(DESK, DESK), this.desk));
     desk.rotation.x = -Math.PI / 2;
     desk.position.y = -THICK;
     desk.receiveShadow = true;
@@ -752,7 +824,7 @@ export class Scene3D {
     this.composer.addPass(this.outline);
     this.composer.addPass(new OutputPass());
 
-    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls = new OrbitControls(this.camera, stage);
     // Left button edits the circuit; right button orbits, middle pans, wheel zooms.
     this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.maxPolarAngle = Math.PI - 0.05; // the desk is not seen from below: the bottom of the board is
@@ -761,6 +833,10 @@ export class Scene3D {
     this.resetView();
     // Frames are drawn only when needed: a camera move, a change of the scene, or current dots moving.
     this.renderer.shadowMap.autoUpdate = false; // see invalidate()
+    this.controls.addEventListener('change', () => {
+      const under = this.camera.position.y < -BOARD / 2;
+      if (this.shown && under !== this.below) (this.below = under), this.onside?.(under);
+    });
     this.controls.addEventListener('change', () => ((this.turned = performance.now()), this.invalidate(false)));
     this.invalidate();
   }
@@ -798,9 +874,18 @@ export class Scene3D {
 
   private draw() {
     const t0 = performance.now();
-    this.composer.render();
+    this.frame3d();
     this.spent = performance.now() - t0;
     this.frames++;
+  }
+
+  private frame3d() {
+    if (this.plate) this.drawFront(), this.layPlate();
+    // Bodies that are not solid are left out here: they are only on `front`, seen through.
+    const hide = this.plateOn && this.solid < 1 ? this.bodiesOfBoard().filter((o) => o.visible) : [];
+    for (const o of hide) o.visible = false;
+    this.composer.render();
+    for (const o of hide) o.visible = true;
   }
 
   /** Keeps the view moving on a slow graphics card. `ms`: what the last frame took, with the wait for the next one:
@@ -981,7 +1066,7 @@ export class Scene3D {
     const [x0, x1, y0, y1] = [Math.min(...rs.map((r) => r.x0)), Math.max(...rs.map((r) => r.x1)), Math.min(...rs.map((r) => r.y0)), Math.max(...rs.map((r) => r.y1))];
     const k = Math.max(0.45, (x1 - x0) / 38 / Math.min(1.6, this.camera.aspect || 1.6) * 1.5, (y1 - y0) / 22), tx = (x0 + x1) / 2, ty = (y0 + y1) / 2;
     this.controls.target.set(tx, 0, ty);
-    this.camera.position.set(tx, (below ? -34 : 31) * k, ty + (below ? 16 : 27) * k);
+    this.camera.position.set(tx, (below ? -34 : 31) * k, ty + (below ? -16 : 27) * k);
     this.controls.update();
   }
 
@@ -1036,10 +1121,13 @@ export class Scene3D {
 
   /** The point of the desk plane under the mouse when the view was grabbed (dragging the empty desk or the board). */
   private grabbed: THREE.Vector3 | null = null;
-  private planeUnder(e: { clientX: number; clientY: number }) {
+  private planeUnder(e: { clientX: number; clientY: number }, height = 0) {
     const rect = this.canvas.getBoundingClientRect();
     this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), this.camera);
-    return this.raycaster.ray.intersectPlane(this.plane, new THREE.Vector3());
+    this.plane.constant = -height;
+    const p = this.raycaster.ray.intersectPlane(this.plane, new THREE.Vector3());
+    this.plane.constant = 0;
+    return p;
   }
   /** Starts moving the view with the mouse: the desk follows the mouse like a sheet of paper. */
   grabView(e: { clientX: number; clientY: number }) {
@@ -1061,10 +1149,10 @@ export class Scene3D {
   }
 
   /** Turns the camera to look at a part or a wire (problems list), keeping its distance and angle. */
-  focus(id: string) {
+  focus(id: string, at?: Pt) {
     const obj = this.built.get(id)?.obj;
-    if (!obj) return;
-    const center = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+    if (!obj && !at) return;
+    const center = at ? V(at.x, at.y, 0) : new THREE.Box3().setFromObject(obj!).getCenter(new THREE.Vector3());
     const shift = center.clone().sub(this.controls.target);
     this.controls.target.add(shift);
     this.camera.position.add(shift);
@@ -1102,7 +1190,7 @@ export class Scene3D {
     this.camera.updateProjectionMatrix();
     // A new size clears the canvas; draw again at once, or it shows blank until the next frame (white flashes
     // while the components panel slides).
-    this.composer.render();
+    this.frame3d();
     this.frames++;
   }
 

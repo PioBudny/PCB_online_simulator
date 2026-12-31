@@ -94,6 +94,7 @@
         <li>{@html tr('<b>V</b> or Alt+3 switches the board between 2D and 3D, <b>P</b> between the board and the schematic (or the buttons in the top left corner). Shift+F looks at the board from below.')}</li>
         <li>{@html tr('<b>Zoom:</b> mouse wheel. <b>Pan:</b> drag the empty background or the middle mouse button. Shift and a drag select everything in a box.')}</li>
         <li>{@html tr('<b>3D:</b> drag with the right mouse button to orbit; a right click without dragging edits a part. A part turns see-through while you drag it, so the legs under it show.')}</li>
+        <li>{@html tr('<b>Drawing in 3D:</b> every tool, layer and overlay of the 2D board works on the board in 3D too: tracks, vias, copper areas, texts, holes. While you draw, the parts are see-through. “By layers” colors the copper, “3D models” (Shift+Z) hides the parts, and turning the view under the board changes to its other side.')}</li>
         <li>{@html tr('<b>Schematic:</b> a circuit of its own, with live values. Drag symbols; drag a box on empty space with the left button to select several (Shift or Ctrl+click adds one), then drag, R, F, the arrows or Del act on all of them; the right button drags the view; click a pin and another pin (or a wire) to connect; select a wire and press Del to disconnect; R rotates, F mirrors. Tidy up places the symbols again so that the drawing is easy to read.')}</li>
       </ul>
     </details>
@@ -155,6 +156,7 @@
         <dt>Ctrl+H</dt><dd>{tr('other layers: normal, dimmed, hidden')}</dd>
         <dt>{tr('R / F / Del / C')}</dt><dd>{tr('rotate / other side (mirror in the schematic) / delete / wire color')}</dd>
         <dt>G</dt><dd>{tr('next grid')}</dd>
+        <dt>Shift+Z</dt><dd>{tr('3D models of the parts on or off (in 2D: their outlines)')}</dd>
         <dt>Shift+F</dt><dd>{tr('look at the board from below')}</dd>
         <dt>{tr('Arrows')}</dt><dd>{tr('move the selected parts')}</dd>
         <dt>{tr('Ctrl+A')}</dt><dd>{tr('select everything')}</dd>

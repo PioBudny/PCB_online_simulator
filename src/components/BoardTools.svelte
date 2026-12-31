@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Around the 2D board: the drawing tools on the left, what the one in the hand is set to below, and the layers in the
+  // Around the board, in 2D and in 3D: the drawing tools on the left, what the one in the hand is set to below, and the layers in the
   // bottom right corner.
   import { tr } from '../lib/i18n';
   import type { Settings } from '../lib/settings';
@@ -9,7 +9,7 @@
   import { airwires } from '../lib/pcb/ratsnest';
   import type { Circuit } from '../lib/circuit';
 
-  let { tool, settings = $bindable(), circuit, onedit }: { tool: BoardTool; settings: Settings; circuit: Circuit; onedit: (id: string, x: number, y: number) => void } = $props();
+  let { tool, settings = $bindable(), circuit, onedit, flat = true }: { /** The 2D view. */ flat?: boolean; tool: BoardTool; settings: Settings; circuit: Circuit; onedit: (id: string, x: number, y: number) => void } = $props();
   const pcb = $derived(circuit.pcb!);
   const left = $derived(airwires(circuit).length);
   const width = $derived(+toMm(tool.routing?.from.w ?? tool.widthFor()).toFixed(3));
@@ -146,7 +146,7 @@
 <div class="layers" role="group" aria-label={tr('Layers')}>
   <div class="head">
     <b>{tr('Layers')}</b>
-    <select aria-label={tr('Look')} title={tr('Copper in the colors of its layers, or as the finished board looks')} bind:value={settings.look}>
+    <select aria-label={tr('Look')} title={tr('Copper in the colors of its layers, or as the finished board looks')} value={flat ? settings.look : settings.look3d} onchange={(e) => { const v = e.currentTarget.value as Settings['look']; if (flat) settings.look = v; else settings.look3d = v; }}>
       <option value="layers">{tr('By layers')}</option><option value="real">{tr('Finished board')}</option>
     </select>
   </div>
@@ -159,8 +159,8 @@
   <label title={tr('Ctrl+H')}>{tr('Other layers')}
     <select bind:value={settings.otherLayers}><option value="normal">{tr('normal')}</option><option value="dim">{tr('dimmed')}</option><option value="hide">{tr('hidden')}</option></select>
   </label>
-  <label>{tr('Parts')}
-    <select bind:value={tool.parts}><option value="solid">{tr('as they look')}</option><option value="faded">{tr('see-through')}</option><option value="outline">{tr('outlines')}</option></select>
+  <label title={flat ? 'Shift+Z' : tr('3D models of the parts on the board: on, see-through or off (Shift+Z)')}>{flat ? tr('Parts') : tr('3D models')}
+    <select bind:value={tool.parts} data-models><option value="solid">{tr('as they look')}</option><option value="faded">{tr('see-through')}</option><option value="outline">{flat ? tr('outlines') : tr('off')}</option></select>
   </label>
   <label class="check"><input type="checkbox" bind:checked={settings.zoneFill} /> {tr('Copper areas filled')}</label>
   <div class="foot">

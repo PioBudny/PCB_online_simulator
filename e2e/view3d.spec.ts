@@ -1,6 +1,6 @@
 // The board in 3D. CI draws WebGL in software: a frame can take seconds, so most tests use the low quality.
 import { test, expect, type Page } from '@playwright/test';
-import { addPart, cable, inspector, menu, notes, part } from './helpers';
+import { addPart, cable, inspector, menu, notes, openDoc, part } from './helpers';
 
 type Scene = {
   project(x: number, y: number, z: number): { x: number; y: number };
@@ -159,4 +159,56 @@ test('1, 2 and 3 show the schematic, the board and the board in 3D; Shift with a
   const before = await on.textContent();
   await page.keyboard.press('Shift+Digit3');
   await expect(on).not.toHaveText(before!);
+});
+
+test.describe('drawing in 3D', () => {
+  test.beforeEach(async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(() => localStorage.setItem('pcb-settings', JSON.stringify({ quality3d: 'low', view: '3d', layer: '3d', panel: false })));
+    await openDoc(page, { parts: [{ id: 'R1', type: 'resistor', x: 6, y: 4, rot: 0, p: { resistance: 330 } }, { id: 'R2', type: 'resistor', x: 14, y: 9, rot: 0, p: { resistance: 330 } }],
+      pcb: { w: 26, h: 15, layers: 2, tracks: [], vias: [], zones: [], nets: [{ id: 'n1', name: 'A', pins: ['R1.b', 'R2.a'] }], rules: { track: 0.5, power: 0.5, min: 0.2, clear: 0.2, via: 0.8, drill: 0.4, ring: 0.15, edge: 0.5, holes: 0.25, hole: 0.2, silk: 0, parts: 0 } } } as never);
+    await expect(page.locator('[data-plate]')).toHaveAttribute('style', /matrix3d/, { timeout: 30_000 });
+  });
+  const go = async (page: Page, x: number, y: number) => { const p = await place(page, x, y); await page.mouse.move(p.x, p.y, { steps: 3 }); return p; };
+  const click = async (page: Page, x: number, y: number) => { const p = await go(page, x, y); await page.mouse.click(p.x, p.y); };
+
+  test('the picture lies on the board; a track, a via and a dragged track; layers and overlays', async ({ page }) => {
+    // A pad in the picture is where the scene has it.
+    await expect(page.locator('[data-missing]')).toHaveCount(1);
+    await page.keyboard.press('x');
+    await click(page, 10, 4);
+    await click(page, 12, 6);
+    await page.keyboard.press('v'); // a via, and on at the bottom: the layers are shown by their colors
+    await expect(page.locator('.layers select').first()).toHaveValue('layers');
+    await click(page, 14, 9);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-missing]')).toHaveCount(0);
+    await expect(page.locator('[data-track]').first()).toBeAttached();
+    await expect(page.locator('[data-via]')).toHaveCount(1);
+    const pad = (await page.locator('[data-pad="R1.b"] .hole').boundingBox())!, want = await place(page, 10, 4);
+    expect(Math.hypot(pad.x + pad.width / 2 - want.x, pad.y + pad.height / 2 - want.y)).toBeLessThan(2);
+    // The window of the board by a right click, and an overlay of the 2D board.
+    await page.keyboard.press('Escape');
+    const p = await go(page, 20, 3);
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await expect(inspector(page)).toContainText('Board');
+    await page.keyboard.press('Shift+Digit9');
+    await page.keyboard.press('Shift+Digit6');
+    await expect(page.locator('[data-tag="R1.a"]')).toBeAttached();
+  });
+
+  test('parts are moved by their bodies; without their models they are outlines; the view from below is the other side', async ({ page }) => {
+    await page.locator('[data-models]').selectOption('outline');
+    await expect(page.locator('[data-plate] [data-part="R1"]')).toBeAttached();
+    await page.locator('[data-models]').selectOption('solid');
+    const a = await place(page, 8, 4, 0.5), b = await place(page, 8, 7, 0.5);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 5 });
+    await page.mouse.up();
+    await expect(page.locator('[data-missing]')).not.toHaveAttribute('y1', '4');
+    await page.keyboard.press('Shift+F');
+    await expect(page.locator('[data-plate] g[transform^="translate(26"]').first()).toBeAttached();
+    await expect(page.locator('[data-layer-button="B"]')).toHaveAttribute('aria-pressed', 'true');
+  });
 });

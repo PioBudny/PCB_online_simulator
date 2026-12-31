@@ -1,7 +1,9 @@
 <script lang="ts">
   // The board from above (or from below): copper by layers, pads, parts, wires and instruments, the overlays, and the
-  // drawing tools' previews. What the tools do is in lib/pcb/tool.svelte.ts.
+  // drawing tools' previews. What the tools do is in lib/pcb/tool.svelte.ts. The 3D view lays the same picture on its board
+  // (`plate`): then the parts, cables and what moves come from the 3D scene, and the view is moved there.
   import { onMount, untrack } from 'svelte';
+  import { PLATE_EDGE, PLATE_PX, type Plate } from '../lib/plate';
   import { tr } from '../lib/i18n';
   import { nameOf, pinText } from '../lib/parts/names';
   import { pinPositions, syncEnds, transformOf, wireBows, wireMid, wirePath, type Circuit, type End, type PartInst, type Pt, type Wire } from '../lib/circuit';
@@ -52,13 +54,15 @@
     messages: Msg[];
     /** Logic levels of the nets (logic overlay), when worked out. */
     levels?: Levels | null;
+    /** The picture lies on the board of the 3D view. */
+    plate?: Plate;
   };
-  let { circuit, result, settings, tool, selected = $bindable(), snapshot, onedit, messages, levels = null }: Props = $props();
+  let { circuit, result, settings, tool, selected = $bindable(), snapshot, onedit, messages, levels = null, plate }: Props = $props();
   /** The circuit as plain data, and as it is shown: with what is being dragged. */
   const plain = $derived($state.snapshot(circuit) as Circuit);
   const shown = $derived(tool.draft ?? plain);
   const pcb = $derived(shown.pcb!);
-  const real = $derived(settings.look === 'real');
+  const real = $derived((plate ? settings.look3d : settings.look) === 'real');
   /** Copper of the board; of a draft without its areas (they fill again when it is dropped). */
   const copper: Copper = $derived(tool.draft ? copperOf({ ...shown, pcb: { ...pcb, zones: [] } }) : copperOf(plain));
   const areas = $derived(copperOf(plain).areas);
@@ -80,8 +84,8 @@
     const id = setInterval(go, 600);
     return () => clearInterval(id);
   });
-  const heat = $derived(settings.showHeat ? heatOf(circuit, result) : []);
-  const warnings = $derived(settings.showWarnings && levels ? pinWarnings(circuit, levels) : []);
+  const heat = $derived(settings.showHeat && !plate ? heatOf(circuit, result) : []);
+  const warnings = $derived(settings.showWarnings && levels && !plate ? pinWarnings(circuit, levels) : []);
   const range = $derived(voltRange(result));
   /** Voltage color of a node, wire (`w:<id>`) or pin's net with the voltage overlay on (none: floating, or off). */
   const vc = (key: string | undefined, v?: number) => {
@@ -132,8 +136,10 @@
   const own = (inst: PartInst) => !offBoard(inst.type);
   /** On the side that is looked at. */
   const near = (inst: PartInst) => (inst.side === 'b') === tool.flipped;
-  const bench = $derived(tool.flipped ? [] : shown.parts.filter((p) => !own(p)));
+  const bench = $derived(tool.flipped || plate ? [] : shown.parts.filter((p) => !own(p)));
   /** How a part is drawn: 1 = as it looks. */
+  /** On the 3D board only the outlines of parts that are not shown there. */
+  const drawn = $derived(!plate ? shown.parts : tool.parts === 'outline' ? shown.parts.filter(own) : []);
   const solid = (inst: PartInst) => (!near(inst) ? 0.1 : tool.parts === 'outline' ? 0 : tool.parts === 'faded' ? 0.35 : drawing ? 0.22 : 1);
 
   /** The view of the board and the instruments behind it. */
@@ -147,7 +153,7 @@
     return { x: (x0 + x1) / 2 - (l + (w - l - r) / 2) / s, y: (y0 + y1) / 2 - (t + (h - t - b) / 2) / s, w: w / s, h: h / s };
   }
   let svg = undefined as unknown as SVGSVGElement;
-  let vb = $state(home());
+  let vb = $state({ x: 0, y: 0, w: 100, h: 100 });
   /** Everything on the board is in this group (turned over when the board is seen from below). */
   let world: SVGGElement;
   let hover = $state<{ text: string; x: number; y: number; part?: string; track?: string } | null>(null);
@@ -190,7 +196,7 @@
   }
   /** Straight wires on top of each other are bent apart, so each one shows (see wireBows). */
   const bows = $derived(wireBows(shown.wires));
-  const wires = $derived(tool.flipped ? [] : shown.wires.map((w) => (endDrag?.id === w.id ? { ...w, [endDrag.end]: endDrag.to } : w)));
+  const wires = $derived(tool.flipped || plate ? [] : shown.wires.map((w) => (endDrag?.id === w.id ? { ...w, [endDrag.end]: endDrag.to } : w)));
   /** The wire under the mouse (its ends get handles) and the end the mouse is close enough to grab. */
   let hoverWire = $state<string | null>(null);
   let nearEnd = $state<{ id: string; end: 'a' | 'b' } | null>(null);
@@ -231,7 +237,7 @@
     w[d.end] = d.to;
   }
 
-  onMount(() => void (vb = home()));
+  onMount(() => void (plate || (vb = home())));
   export function resetView() {
     vb = home();
   }
@@ -248,13 +254,20 @@
     vb = { ...vb, x: (tool.flipped ? pcb.w - x : x) - vb.w / 2, y: y - vb.h / 2 };
   }
   /** Parts drawn burnt (darkened, with a badge). */
-  const scorched = $derived(burnt(circuit, result));
+  const scorched = $derived(plate ? new Set<string>() : burnt(circuit, result));
   /** A picture of the board and instruments (File → Export), without the moving current dots. */
   export const exportPicture = () => picture(svg, { background: getComputedStyle(svg.parentElement!).backgroundColor, drop: '.flow, .ghost, .dotgrid' });
   /** Board point under a screen position (dropping a part from the components panel). */
   export const gridAt = (x: number, y: number): Pt => toGrid({ clientX: x, clientY: y });
 
+  /** For the 3D view: the picture itself, a right click on it, and the mouse going to something in front of it. */
+  export const sheet = () => svg;
+  export const openMenu = (e: MouseEvent) => menu(e);
+  export const leave = () => ((hover = null), (hoverKey = null));
+  $effect(() => plate?.lit(hoverKey));
+
   function toGrid(e: { clientX: number; clientY: number }): Pt {
+    if (plate) { const p = plate.at(e); return p ? { x: p.x, y: p.y } : cursor; }
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(world.getScreenCTM()!.inverse());
     return { x: p.x, y: p.y };
   }
@@ -268,6 +281,7 @@
 
   /** Mouse wheel zooms around the cursor; over a knob of an instrument it turns the knob. */
   function wheel(e: WheelEvent) {
+    if (plate) return; // the camera takes it
     e.preventDefault();
     const id = (e.target as Element).closest?.('[data-part]')?.getAttribute('data-part');
     const inst = id ? partOf(id) : undefined;
@@ -284,11 +298,13 @@
   }
 
   function startPan(e: PointerEvent) {
+    plate?.pan('start', e);
     pan = { cx: e.clientX, cy: e.clientY, x: vb.x, y: vb.y, scale: svg.getScreenCTM()!.a, moved: false };
     svg.setPointerCapture(e.pointerId);
   }
   /** A press on the background: a drawing tool acts there; with Select it takes a track, or moves the view. */
   function down(e: PointerEvent) {
+    if (plate && (e.button !== 0 || !plate.takes(e))) return;
     if (e.button === 1) return startPan(e);
     if (e.button !== 0) return;
     cursor = toGrid(e);
@@ -334,6 +350,7 @@
   }
 
   function move(e: PointerEvent) {
+    if (plate && !plate.takes(e)) return;
     cursor = toGrid(e);
     if (endDrag) return dragEnd();
     if (box) return void (box = { ...box, b: cursor });
@@ -341,6 +358,7 @@
       // A few pixels of wobble is still a click.
       if (Math.hypot(e.clientX - pan.cx, e.clientY - pan.cy) > 4) pan.moved = true;
       if (!pan.moved) return;
+      if (plate) return void ((hover = null), plate.pan('move', e));
       vb.x = pan.x - (e.clientX - pan.cx) / pan.scale;
       vb.y = pan.y - (e.clientY - pan.cy) / pan.scale;
       return;
@@ -394,6 +412,7 @@
   }
 
   function up(e: PointerEvent) {
+    if (plate && (e.type === 'pointerup' && e.button !== 0 || !plate.takes(e))) return;
     if (endDrag) return dropEnd();
     if (box) {
       tool.box(box.a, box.b);
@@ -408,6 +427,7 @@
         tool.group = [];
       }
     }
+    if (pan) plate?.pan('end', e);
     pan = null;
     if (pressed) {
       const inst = partOf(pressed.id);
@@ -433,7 +453,7 @@
   }
 
   // Cable ends follow their part (moved, rotated, deleted).
-  $effect(() => syncEnds(circuit));
+  $effect(() => { if (!plate) syncEnds(circuit); });
 
   function edit(e: MouseEvent, id: string) {
     e.preventDefault();
@@ -445,6 +465,7 @@
   /** A right click on the background: what lies there, or the board. While drawing it stops the track. */
   function menu(e: MouseEvent) {
     e.preventDefault();
+    if (plate && e.type === 'contextmenu') return; // the 3D view tells a click from a turn of the camera
     if (wireStart || tool.tool !== 'select' || tool.picking) return void cancel();
     const p = toGrid(e), id = tool.under(p);
     if (id) return edit(e, id);
@@ -456,7 +477,7 @@
   // Current dots: round dots along each current path, moved every frame (see Flow).
   const layerOfTrack = $derived(new Map(plain.pcb!.tracks.map((t) => [t.id, t.layer])));
   const flows = $derived.by(() => {
-    if (!settings.showCurrent || !settings.running || tool.draft) return [];
+    if (!settings.showCurrent || !settings.running || tool.draft || plate) return [];
     const keys = flowKeys(result.segments);
     // The result may still be that of the circuit before, with parts that are gone.
     const front = new Set(plain.parts.filter(near).map((p) => p.id));
@@ -502,10 +523,13 @@
   });
 </script>
 
-<div class="wrap">
+<div class="wrap" class:plate>
   <svg
     bind:this={svg}
-    viewBox="{vb.x} {vb.y} {vb.w} {vb.h}"
+    viewBox={plate ? `${-PLATE_EDGE} ${-PLATE_EDGE} ${pcb.w + 2 * PLATE_EDGE} ${pcb.h + 2 * PLATE_EDGE}` : `${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
+    style:width={plate ? `${(pcb.w + 2 * PLATE_EDGE) * PLATE_PX}px` : undefined}
+    style:height={plate ? `${(pcb.h + 2 * PLATE_EDGE) * PLATE_PX}px` : undefined}
+    data-plate={plate ? '' : undefined}
     role="application"
     aria-label={tr('Board')}
     class:drawing={tool.tool !== 'select' || !!wireStart || !!tool.picking}
@@ -544,12 +568,12 @@
     </defs>
 
     <g bind:this={world} class:flip={tool.flipped} transform={tool.flipped ? `translate(${pcb.w} 0) scale(-1 1)` : undefined}>
-    {#if edge.plain}<rect class="board" class:real class:chosen={selected === 'board'} width={pcb.w} height={pcb.h} rx="0.35" data-board />
-    {:else}<path class="board" class:real class:chosen={selected === 'board'} d={boardD} fill-rule="evenodd" data-board />{/if}
+    {#if edge.plain}<rect class="board" class:real class:clear={plate && real} class:chosen={selected === 'board'} width={pcb.w} height={pcb.h} rx="0.35" data-board />
+    {:else}<path class="board" class:real class:clear={plate && real} class:chosen={selected === 'board'} d={boardD} fill-rule="evenodd" data-board />{/if}
     {#if !real && vb.w / tool.grid < 170}<path class="dotgrid" d={boardD} fill-rule="evenodd" fill="url(#dotgrid)" />{/if}
 
     <!-- Copper, one group for each layer. -->
-    {#each stack as l (l)}
+    {#each plate && real ? [] : stack as l (l)}
       <g class="layer" data-layer={l} class:dimmed={dimmed(l)} style:--c={colorOf(l)}>
         {#if settings.zoneFill || real}
           {#each areas.filter((a) => a.layer === BIT[l]) as a}
@@ -579,7 +603,7 @@
     {#if (maps.heat || maps.drop || maps.field) && !tool.draft}<BoardMaps show="maps" {maps} circuit={plain} path={boardD} layers={stack} />{/if}
 
     <!-- Pads and vias with their holes: through all layers. -->
-    {#each holes as x (x.kind + x.ref + x.k)}
+    {#each plate && real ? [] : holes as x (x.kind + x.ref + x.k)}
       {@const node = copper.node.get(x.ref)}
       <g class={x.kind} class:lit={lit(node)} class:want={wanted.has(x.ref)} class:gone={x.kind === 'via' && tool.plan?.remove.includes(x.ref)} data-pad={x.kind === 'pad' ? x.ref : undefined} data-via={x.kind === 'via' ? x.ref : undefined} data-logic={lv(node)}>
         <path class="ring" d={outlineOf(x)} stroke-width={2 * x.r} style:stroke={vc(node, nv(node))} style:fill={x.pts.length > 2 ? vc(node, nv(node)) : undefined} />
@@ -589,7 +613,7 @@
     {/each}
 
     <!-- The white print, and what is chosen of texts and openings. -->
-    {#each (pcb.texts ?? []).filter((t) => t.layer.length > 1 && tool.sees(t.layer)) as t (t.id)}
+    {#each plate && real ? [] : (pcb.texts ?? []).filter((t) => t.layer.length > 1 && tool.sees(t.layer)) as t (t.id)}
       <path class="text print" d={strokePath(textLines(t))} stroke-width={t.w / 2.54} data-text={t.id} />
     {/each}
     {#each (pcb.texts ?? []).filter((t) => selected === `s:${t.id}` || tool.group.includes(`s:${t.id}`)) as t (t.id)}
@@ -633,7 +657,7 @@
       {/each}
     {/if}
 
-    {#each [...shown.parts].sort((p, q) => +near(p) - +near(q)) as inst (inst.id)}
+    {#each [...drawn].sort((p, q) => +near(p) - +near(q)) as inst (inst.id)}
       {@const def = PART[inst.type]}
       {@const onb = own(inst)}
       {#if onb || !tool.flipped}
@@ -666,7 +690,7 @@
         onfocus={() => tool.tool === 'select' && !tool.group.length && (selected = inst.id)}
       >
         {#if onb}<rect class="court" class:thin={alpha === 1} x={b[0]} y={b[1]} width={b[2] - b[0]} height={b[3] - b[1]} />{/if}
-        <g class="body" class:burnt={scorched.has(inst.id)} style:opacity={alpha < 1 ? alpha : undefined}>{@html art2d(inst, { ...viewOf(result, inst), printed: settings.resistorMarking === 'printed', ...useGlow(settings.ledGlow ?? 1) })}</g>
+        {#if !plate}<g class="body" class:burnt={scorched.has(inst.id)} style:opacity={alpha < 1 ? alpha : undefined}>{@html art2d(inst, { ...viewOf(result, inst), printed: settings.resistorMarking === 'printed', ...useGlow(settings.ledGlow ?? 1) })}</g>{/if}
       </g>
       {/if}
       <!-- Legs under the body: their labels while the part is hovered or selected. -->
@@ -863,7 +887,7 @@
         {/each}
       {/if}
       {#if settings.showPinLabels || settings.showPinsOnly}
-        {#each shown.parts.filter((p) => (settings.showPinLabels || pinsOnlyHides(PART[p.type])) && (own(p) || !tool.flipped)) as inst (inst.id)}
+        {#each shown.parts.filter((p) => (settings.showPinLabels || pinsOnlyHides(PART[p.type])) && (own(p) || (!tool.flipped && !plate))) as inst (inst.id)}
           {@const flat = PART[inst.type].flat}
           {#each pinLabels(inst) as p (p.id)}
             {@const [dx, dy] = p.side}
@@ -929,7 +953,7 @@
     {/if}
     </g>
   </svg>
-  <svg class="dots" bind:this={dots} viewBox="{vb.x} {vb.y} {vb.w} {vb.h}" aria-hidden="true">
+  <svg class="dots" class:none={!!plate} bind:this={dots} viewBox="{vb.x} {vb.y} {vb.w} {vb.h}" aria-hidden="true">
     <g transform={tool.flipped ? `translate(${pcb.w} 0) scale(-1 1)` : undefined}>
     {#each flows as f (f.key)}
       {@const w = f.wire && plain.wires.find((w) => w.id === f.wire)}
@@ -954,9 +978,21 @@
   .wrap { position: absolute; inset: 0; background: var(--backdrop, var(--stage)); }
   svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
   svg.drawing { cursor: crosshair; }
+  /* On the board of the 3D view: laid there by its matrix (scene3d.ts). */
+  .wrap.plate { background: none; pointer-events: none; overflow: hidden; }
+  .wrap.plate > svg:first-child { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: auto; overflow: visible; }
+  .plate .part { pointer-events: none; }
+  .plate .part.instrument { will-change: auto; } /* a layer of its own would blur all that lies on it */
+  .plate :global(.legends) { pointer-events: auto; }
+  .dots.none { display: none; }
+  .board.real.clear { fill: transparent; stroke: none; }
+  .board.real.clear.chosen { stroke: var(--accent); }
   .dots { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
   /* Seen from below everything is mirrored; its texts are turned back. */
-  .flip .overlay text, .flip .ref, .flip .pin-tag, .flip .badge text, .flip .ghost text { transform: scale(-1, 1); transform-box: fill-box; transform-origin: center; }
+  .flip .overlay :global(text), .flip .ref, .flip .pin-tag, .flip .badge text, .flip .ghost text { transform: scale(-1, 1); transform-box: fill-box; transform-origin: center; }
+  /* In 3D, when the camera looks from behind: the texts are turned round, so that they are not read upside down. */
+  .plate .overlay :global(text), .plate .ref, .plate .pin-tag, .plate .ghost text { transform: scale(var(--up, 1)); transform-box: fill-box; transform-origin: center; }
+  .plate .flip .overlay :global(text), .plate .flip .ref, .plate .flip .pin-tag, .plate .flip .ghost text { transform: scale(calc(-1 * var(--up, 1)), var(--up, 1)); }
   .board { fill: #17211f; stroke: #d6c878; stroke-width: 0.07; }
   .board.real { fill: #17633d; stroke: #0c3f26; }
   .board.chosen { stroke: var(--accent); stroke-width: 0.2; }

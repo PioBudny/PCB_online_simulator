@@ -3094,6 +3094,10 @@ export const texts: Record<string, string> = {
   "lines {0} mm": "lignes de {0} mm",
   "<b>Checking the files:</b> File → Look at Gerber files… reads the production files back and draws them layer by layer, also files and ZIPs of other programs.": "<b>Vérifier les fichiers :</b> Fichier → Voir les fichiers Gerber… relit les fichiers de production et les dessine couche par couche, y compris les fichiers et ZIP d'autres programmes.",
   "schematic / board in 2D / board in 3D": "schéma / carte en 2D / carte en 3D",
+  "3D models": "Modèles 3D",
+  "3D models of the parts on the board: on, see-through or off (Shift+Z)": "Modèles 3D des composants sur la carte : affichés, transparents ou masqués (Shift+Z)",
+  "3D models of the parts on or off (in 2D: their outlines)": "modèles 3D des composants affichés ou masqués (en 2D : leurs contours)",
+  "<b>Drawing in 3D:</b> every tool, layer and overlay of the 2D board works on the board in 3D too: tracks, vias, copper areas, texts, holes. While you draw, the parts are see-through. “By layers” colors the copper, “3D models” (Shift+Z) hides the parts, and turning the view under the board changes to its other side.": "<b>Dessiner en 3D :</b> tous les outils, couches et calques de la carte 2D fonctionnent aussi sur la carte en 3D : pistes, vias, zones de cuivre, textes, trous. Pendant le dessin, les composants sont transparents. « Par couches » colore le cuivre, « Modèles 3D » (Shift+Z) masque les composants, et tourner la vue sous la carte passe à son autre face.",
 };
 
 /** Texts put together from pieces (see pl.ts). */

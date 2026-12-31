@@ -22,18 +22,18 @@ export type Overlay = { key: OverlayKey; name: string; hint: string; shortcut: s
 export const OVERLAYS: Overlay[] = [
   { key: 'showCurrent', name: 'Current flow', hint: 'Yellow dots move the way the current flows (+ to −); the larger the current, the faster they go', shortcut: 'Shift+1', views: ['2d', '3d', 'sch'] },
   { key: 'showVoltage', name: 'Voltage and logic levels', hint: 'Nets colored by voltage as in Falstad: green positive, gray 0 V, red negative, brighter the higher. Logic chips: H / L on their pins, floating nets dashed', shortcut: 'Shift+2', views: ['2d', '3d', 'sch'] },
-  { key: 'showWireCurrent', name: 'Current values', hint: 'The current of every track, wire and two-pin part, with an arrow the way it flows', shortcut: 'Shift+3', views: ['2d', 'sch'] },
+  { key: 'showWireCurrent', name: 'Current values', hint: 'The current of every track, wire and two-pin part, with an arrow the way it flows', shortcut: 'Shift+3', views: ['2d', '3d', 'sch'] },
   { key: 'showHeat', name: 'Heat', hint: 'Parts colored by the power they turn into heat: the more, the darker (pale yellow, orange, red, dark red at the rating)', shortcut: 'Shift+4', views: ['2d', '3d', 'sch'] },
   { key: 'showWarnings', name: 'Warnings', hint: 'Pins connected to nothing, and CMOS inputs left floating (they pick up noise and switch at random)', shortcut: 'Shift+5', views: ['2d', '3d', 'sch'] },
-  { key: 'showPinLabels', name: 'Pin labels', hint: 'The name of every pin of every part', shortcut: 'Shift+6', views: ['2d', 'sch'] },
+  { key: 'showPinLabels', name: 'Pin labels', hint: 'The name of every pin of every part', shortcut: 'Shift+6', views: ['2d', '3d', 'sch'] },
   { key: 'showPinsOnly', name: 'Pins only', hint: 'The parts on the board are hidden: only their pads (with their names) and the copper are shown', shortcut: 'Shift+7', views: ['2d', '3d'] },
-  { key: 'showMissing', name: 'Missing connections', hint: 'Thin lines between pads that belong together and are not joined by copper yet', shortcut: 'Shift+8', views: ['2d'] },
-  { key: 'showRules', name: 'Rule errors', hint: 'Marks where the board breaks the design rules: copper too near, shorts, thin tracks, unconnected pins, parts on top of each other', shortcut: 'Shift+9', views: ['2d'] },
-  { key: 'showLoad', name: 'Track load', hint: 'Tracks colored by their current against what their width carries at 10 °C of heating (IPC-2221)', shortcut: 'Shift+0', views: ['2d'] },
-  { key: 'showTemp', name: 'Board temperature', hint: 'How warm the board gets from the heat of its parts and tracks, in still air', shortcut: 'H', views: ['2d'] },
-  { key: 'showDrop', name: 'Voltage drop', hint: 'The voltage lost along the copper of one net, such as ground or a supply', shortcut: 'J', views: ['2d'] },
-  { key: 'showEmc', name: 'Interference hints', hint: 'Marks where a fast signal would radiate or pick up noise: no ground copper under a track, no ground via beside a change of the layer, a chip without a capacitor near', shortcut: 'E', views: ['2d'] },
-  { key: 'showField', name: 'Field lines', hint: 'The magnetic field of the currents in the copper, or the electric field between its voltages, close over the board: lines with their direction, colors for the strength', shortcut: 'Q', views: ['2d'] },
+  { key: 'showMissing', name: 'Missing connections', hint: 'Thin lines between pads that belong together and are not joined by copper yet', shortcut: 'Shift+8', views: ['2d', '3d'] },
+  { key: 'showRules', name: 'Rule errors', hint: 'Marks where the board breaks the design rules: copper too near, shorts, thin tracks, unconnected pins, parts on top of each other', shortcut: 'Shift+9', views: ['2d', '3d'] },
+  { key: 'showLoad', name: 'Track load', hint: 'Tracks colored by their current against what their width carries at 10 °C of heating (IPC-2221)', shortcut: 'Shift+0', views: ['2d', '3d'] },
+  { key: 'showTemp', name: 'Board temperature', hint: 'How warm the board gets from the heat of its parts and tracks, in still air', shortcut: 'H', views: ['2d', '3d'] },
+  { key: 'showDrop', name: 'Voltage drop', hint: 'The voltage lost along the copper of one net, such as ground or a supply', shortcut: 'J', views: ['2d', '3d'] },
+  { key: 'showEmc', name: 'Interference hints', hint: 'Marks where a fast signal would radiate or pick up noise: no ground copper under a track, no ground via beside a change of the layer, a chip without a capacitor near', shortcut: 'E', views: ['2d', '3d'] },
+  { key: 'showField', name: 'Field lines', hint: 'The magnetic field of the currents in the copper, or the electric field between its voltages, close over the board: lines with their direction, colors for the strength', shortcut: 'Q', views: ['2d', '3d'] },
 ];
 /** Keys of the overlays; L also switches the voltage and logic levels overlay. */
 export const OVERLAY_KEYS: Record<string, OverlayKey> = { ...Object.fromEntries(OVERLAYS.map((o) => [o.shortcut.toLowerCase(), o.key])), l: 'showVoltage' };

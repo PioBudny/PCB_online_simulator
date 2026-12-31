@@ -3095,6 +3095,10 @@ export const texts: Record<string, string> = {
   "lines {0} mm": "linie {0} mm",
   "<b>Checking the files:</b> File → Look at Gerber files… reads the production files back and draws them layer by layer, also files and ZIPs of other programs.": "<b>Sprawdzenie plików:</b> Plik → Podgląd plików Gerber… odczytuje pliki produkcyjne i rysuje je warstwa po warstwie, także pliki i ZIP-y z innych programów.",
   "schematic / board in 2D / board in 3D": "schemat / płytka w 2D / płytka w 3D",
+  "3D models": "Modele 3D",
+  "3D models of the parts on the board: on, see-through or off (Shift+Z)": "Modele 3D elementów na płytce: widoczne, przezroczyste albo wyłączone (Shift+Z)",
+  "3D models of the parts on or off (in 2D: their outlines)": "modele 3D elementów wł./wył. (w 2D same obrysy)",
+  "<b>Drawing in 3D:</b> every tool, layer and overlay of the 2D board works on the board in 3D too: tracks, vias, copper areas, texts, holes. While you draw, the parts are see-through. “By layers” colors the copper, “3D models” (Shift+Z) hides the parts, and turning the view under the board changes to its other side.": "<b>Rysowanie w 3D:</b> wszystkie narzędzia, warstwy i nakładki płytki 2D działają też na płytce w 3D: ścieżki, przelotki, pola miedzi, napisy, otwory. Podczas rysowania elementy są przezroczyste. „Według warstw” koloruje miedź, „Modele 3D” (Shift+Z) chowa elementy, a obrócenie widoku pod płytkę przełącza na jej drugą stronę.",
 };
 
 /** Texts put together from pieces (pin names, parts lists): the first pattern that fits is used, and the pieces that

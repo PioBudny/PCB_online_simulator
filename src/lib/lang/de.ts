@@ -3094,6 +3094,10 @@ export const texts: Record<string, string> = {
   "lines {0} mm": "Linien {0} mm",
   "<b>Checking the files:</b> File → Look at Gerber files… reads the production files back and draws them layer by layer, also files and ZIPs of other programs.": "<b>Dateien prüfen:</b> Datei → Gerber-Dateien ansehen… liest die Fertigungsdaten zurück und zeichnet sie Lage für Lage, auch Dateien und ZIPs anderer Programme.",
   "schematic / board in 2D / board in 3D": "Schaltplan / Platine in 2D / Platine in 3D",
+  "3D models": "3D-Modelle",
+  "3D models of the parts on the board: on, see-through or off (Shift+Z)": "3D-Modelle der Bauteile auf der Platine: an, durchscheinend oder aus (Shift+Z)",
+  "3D models of the parts on or off (in 2D: their outlines)": "3D-Modelle der Bauteile an oder aus (in 2D: ihre Umrisse)",
+  "<b>Drawing in 3D:</b> every tool, layer and overlay of the 2D board works on the board in 3D too: tracks, vias, copper areas, texts, holes. While you draw, the parts are see-through. “By layers” colors the copper, “3D models” (Shift+Z) hides the parts, and turning the view under the board changes to its other side.": "<b>Zeichnen in 3D:</b> Alle Werkzeuge, Lagen und Overlays der 2D-Platine funktionieren auch auf der Platine in 3D: Leiterbahnen, Vias, Kupferflächen, Texte, Bohrungen. Beim Zeichnen sind die Bauteile durchscheinend. „Nach Lagen“ färbt das Kupfer, „3D-Modelle“ (Shift+Z) blendet die Bauteile aus, und dreht man die Ansicht unter die Platine, wechselt sie zur anderen Seite.",
 };
 
 /** Texts put together from pieces (see pl.ts). */

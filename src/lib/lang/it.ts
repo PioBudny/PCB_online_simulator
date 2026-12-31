@@ -3094,6 +3094,10 @@ export const texts: Record<string, string> = {
   "lines {0} mm": "linee da {0} mm",
   "<b>Checking the files:</b> File → Look at Gerber files… reads the production files back and draws them layer by layer, also files and ZIPs of other programs.": "<b>Controllare i file:</b> File → Guarda i file Gerber… rilegge i file di produzione e li disegna strato per strato, anche file e ZIP di altri programmi.",
   "schematic / board in 2D / board in 3D": "schema / scheda in 2D / scheda in 3D",
+  "3D models": "Modelli 3D",
+  "3D models of the parts on the board: on, see-through or off (Shift+Z)": "Modelli 3D dei componenti sulla scheda: visibili, trasparenti o nascosti (Shift+Z)",
+  "3D models of the parts on or off (in 2D: their outlines)": "modelli 3D dei componenti visibili o nascosti (in 2D: i loro contorni)",
+  "<b>Drawing in 3D:</b> every tool, layer and overlay of the 2D board works on the board in 3D too: tracks, vias, copper areas, texts, holes. While you draw, the parts are see-through. “By layers” colors the copper, “3D models” (Shift+Z) hides the parts, and turning the view under the board changes to its other side.": "<b>Disegnare in 3D:</b> tutti gli strumenti, i livelli e le sovrapposizioni della scheda 2D funzionano anche sulla scheda in 3D: piste, via, aree di rame, testi, fori. Mentre si disegna i componenti sono trasparenti. «Per livelli» colora il rame, «Modelli 3D» (Shift+Z) nasconde i componenti, e ruotare la vista sotto la scheda passa all'altra faccia.",
 };
 
 /** Texts put together from pieces (see pl.ts). */

@@ -438,8 +438,8 @@
   }
   /** Does something on the 2D board, which is shown first. */
   function onBoard(f: () => void) {
-    if (settings.view === '2d') return f();
-    settings.view = '2d';
+    if (!schematic) return f();
+    settings.view = settings.layer;
     tick().then(f);
   }
 
@@ -453,12 +453,7 @@
     toggleSchematic,
     toggleLayer,
     show: (v) => (settings.view = v),
-    boardKey(e) {
-      // In 3D only parts are moved: a drawing tool brings the 2D board back.
-      const drawing = !e.shiftKey && TOOL_KEYS[e.key.toLowerCase()];
-      if (settings.view === '3d' && drawing && drawing !== 'select') settings.view = '2d';
-      return tool.key(e);
-    },
+    boardKey: (e) => tool.key(e),
     nextLook: () => tool.nextLook(),
     selectAll: () => (schematic ? board?.key?.(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true })) : tool.box({ x: -1e3, y: -1e3 }, { x: 1e3, y: 1e3 })),
     toggleOverlay: (k) => (settings[k] = !settings[k]),
@@ -536,6 +531,7 @@
         {#await import('./components/Board3D.svelte') then { default: Board3D }}
           <Board3D bind:this={board} {tool} {circuit} {result} bind:settings {levels} bind:selected {snapshot} {onedit} {messages} {dark} />
         {/await}
+        <BoardTools {tool} bind:settings circuit={plain} {onedit} flat={false} />
       {:else}
         <Board bind:this={board} {circuit} {result} {settings} {tool} {levels} bind:selected {snapshot} {onedit} {messages} />
         <BoardTools {tool} bind:settings circuit={plain} {onedit} />
@@ -564,7 +560,7 @@
 <BomDialog bind:open={bomOpen} circuit={() => plain} name={files.name} tell={files.tell} />
 <HistoryDialog bind:open={historyOpen} circuit={copy} restore={(v) => files.load(openVersion(v), v.name)} />
 <GerberDialog bind:open={gerberOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} />
-<FabDialog bind:open={fabOpen} view={() => ((fabOpen = false), (gerberOpen = true))} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => ((settings.view = '2d'), (settings.showRules = true))} />
+<FabDialog bind:open={fabOpen} view={() => ((fabOpen = false), (gerberOpen = true))} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => onBoard(() => (settings.showRules = true))} />
 <ImpedanceDialog bind:open={ohmsOpen} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} onstack={() => ((stackTab = 'stack'), (stackOpen = true))} />
 <StackDialog bind:open={stackOpen} bind:tab={stackTab} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} chosen={tool.viaType} onuse={(id) => ((tool.viaType = id), tool.tool !== 'route' && tool.pick('via'), (stackOpen = false))} onohms={() => (ohmsOpen = true)} />
 <SyncDialog bind:open={syncOpen} doc={() => $state.snapshot(doc) as Doc}

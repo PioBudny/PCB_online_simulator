@@ -12,7 +12,12 @@
   import type { Msg } from '../lib/messages';
   import { endAt, type BoardTool } from '../lib/pcb/tool.svelte';
   import { copperOf } from '../lib/pcb/copper';
+  import { offBoard } from '../lib/pcb/footprints';
   import Tip from './Tip.svelte';
+  import Board from './Board.svelte';
+  import type { Plate } from '../lib/plate';
+  import { airwires } from '../lib/pcb/ratsnest';
+  import { drc } from '../lib/pcb/drc';
   import type { Levels } from '../lib/levels';
   import { heatAlpha, heatColor, heatOf, heatSpot, pinWarnings, voltColor, voltRange } from '../lib/overlays';
 
@@ -34,7 +39,9 @@
   };
   let { circuit, result, settings = $bindable(), tool, selected = $bindable(), snapshot, onedit, messages, dark = false, levels = null }: Props = $props();
 
-  let canvas: HTMLCanvasElement;
+  let canvas: HTMLCanvasElement, view: HTMLDivElement, front: HTMLCanvasElement;
+  /** The 2D board's picture, laid on the board: the drawing tools, the overlays and the copper by layers. */
+  let sheet = $state<Board>();
   let scene = $state<Scene3D>();
   let hover = $state<{ text: string; x: number; y: number; part?: string } | null>(null);
   /** The net under the mouse (its node). */
@@ -50,6 +57,8 @@
   /** The left button pressed on the board or the empty desk: a click on a pad starts or ends a cable, elsewhere it clears
    *  the selection; dragging moves the view. */
   let grab: { x: number; y: number; pad?: End; moved: boolean } | null = null;
+  /** The left button was pressed on the board: its picture takes the mouse until it is released. */
+  let below = false;
   // Buttons and knobs on the instruments' front panels.
   const panel = new PanelInput(() => snapshot(), (inst) => viewOf(result, inst));
   let cursor = $state<string | undefined>();
@@ -74,6 +83,7 @@
   export const resetView = () => scene?.resetView();
   export const cancel = (): boolean => {
     if (drag?.moved) return tool.cancel();
+    if (!wireStart) return tool.cancel();
     const had = !!wireStart;
     wireStart = null;
     scene?.showGhost(null, null);
@@ -82,11 +92,14 @@
   /** The view as a PNG (File → Export). */
   export const exportPng = () => scene?.png();
   /** Turns the camera to a part or a wire (problems list). */
-  export const focus = (id: string) => scene?.focus(id);
+  export const focus = (id: string, at?: Pt) => scene?.focus(id, at);
   export const gridAt = (x: number, y: number): Pt | null => scene?.pick({ clientX: x, clientY: y }).point ?? null;
 
   onMount(() => {
-    scene = new Scene3D(canvas);
+    scene = new Scene3D(canvas, settings.quality3d !== 'low', view);
+    scene.setPlate({ svg: () => sheet?.sheet(), front });
+    // The camera went round to the other side of the board: that side is worked on.
+    scene.onside = (under) => { if (under !== tool.flipped) (seen = under), tool.turnOver(); };
     (window as unknown as { scene3d: Scene3D }).scene3d = scene; // lets browser tests find screen positions
     const ro = new ResizeObserver(([e]) => scene!.resize(e.contentRect.width, e.contentRect.height));
     ro.observe(canvas.parentElement!);
@@ -114,6 +127,39 @@
   $effect(() => scene?.setLight(settings.lightAngle ?? 207, settings.lightHeight ?? 67, settings.lightPower ?? 1));
   /** The light window (☀ button at the bottom left of the view). */
   let lightOpen = $state(false);
+
+  // ---- the picture on the board ----
+  const drawing = $derived((tool.tool !== 'select' && tool.tool !== 'cable' && tool.tool !== 'measure') || !!tool.picking);
+  /** Bodies of the parts: as they look, seen through (also while something is drawn under them), or not at all. */
+  const solid = $derived(tool.parts === 'outline' ? 0 : tool.parts === 'faded' || drawing ? 0.3 : 1);
+  /** Something of the picture shows, so what stands in front of the board must hide it. */
+  const plateOn = $derived(settings.look3d === 'layers' || solid < 1 || tool.tool !== 'select' || !!tool.drag || tool.group.length > 0 || !!selected?.match(/^([tzsc]:|board$)/)
+    || settings.showPinLabels || settings.showPinsOnly || settings.showLoad || settings.showWireCurrent || settings.showTemp || settings.showDrop || settings.showField || settings.showEmc || settings.showVoltage
+    || (settings.showMissing && airwires(plain).length > 0) || (settings.showRules && drc(plain).length > 0));
+  $effect(() => scene?.showPlate(plateOn, solid));
+  // The picture is there a moment after the scene, and its size changes with the board.
+  $effect(() => { void [sheet, shown.pcb!.w, shown.pcb!.h]; scene?.invalidate(false); });
+  type Hit = ReturnType<Scene3D['pick']>;
+  let last: { e: Event; hit: Hit } | null = null;
+  /** What is under the mouse, looked for once for each event. */
+  const pick = (e: PointerEvent | MouseEvent): Hit => (last?.e === e ? last.hit : (last = { e, hit: scene!.pick(e) }).hit);
+  const plate: Plate = {
+    at: (e) => scene?.at(e) ?? null,
+    takes(e) {
+      if (below) return true;
+      if (!scene || drag || endDrag || grab || wireStart || tool.tool === 'cable' || e.buttons & 6) return false;
+      if (!sheet?.sheet().contains(e.target as Node)) return false;
+      const hit = pick(e), inst = hit.part ? circuit.parts.find((p) => p.id === hit.part) : undefined;
+      if (hit.terminal || hit.wire) return drawing && !!hit.wire;
+      return !inst || ((drawing || tool.tool === 'measure') && !offBoard(inst.type));
+    },
+    pan(step, e) {
+      if (step === 'start') scene?.grabView(e);
+      else if (step === 'move') scene?.dragView(e);
+      else scene?.releaseView();
+    },
+    lit: (node) => (lit = node),
+  };
   // Overlays: voltage colors (Falstad: green +, gray 0 V, red −) on the copper and the cables, floating nets light
   // gray; hot parts glow darker the hotter they are; warning rings at open pins and floating CMOS inputs.
   const logic = $derived(settings.showVoltage ? levels : null);
@@ -181,8 +227,9 @@
   function down(e: PointerEvent) {
     if (e.button === 2) right = { x: e.clientX, y: e.clientY };
     if (e.button !== 0 || !scene) return;
+    if (plate.takes(e)) return void ((below = true), (hover = null));
     scene.showEndRing(null);
-    const hit = scene.pick(e);
+    const hit = pick(e);
     const t = hit.terminal && terminal(circuit, hit.terminal);
     // A button acts on a click; a knob turns only with the wheel (a press on it is a press on the part).
     const c = !t ? controlOf(hit) : undefined;
@@ -191,7 +238,7 @@
       wireStart = null;
       panel.press(c.inst, c.ctl);
       hover = { text: controlTip(c.inst, c.ctl.id), x: e.clientX, y: e.clientY, part: c.inst.id };
-      canvas.setPointerCapture(e.pointerId);
+      view.setPointerCapture(e.pointerId);
     } else if (t) endClick({ ...t.pos, on: hit.terminal });
     else if (hit.part) {
       const inst = circuit.parts.find((p) => p.id === hit.part)!;
@@ -201,7 +248,7 @@
       if (hit.point) tool.grab(inst.id, hit.point);
       pressDown(inst);
       hover = null;
-      canvas.setPointerCapture(e.pointerId);
+      view.setPointerCapture(e.pointerId);
     } else if (hit.wire) {
       selected = hit.wire;
       wireStart = null;
@@ -211,24 +258,26 @@
       if (w && end) {
         endDrag = { id: w.id, end: end.end, from: { ...w[end.end] }, before: JSON.stringify(circuit) };
         hover = null;
-        canvas.setPointerCapture(e.pointerId);
+        view.setPointerCapture(e.pointerId);
       }
     } else {
-      grab = { x: e.clientX, y: e.clientY, pad: padAt(hit), moved: false };
+      grab = { x: e.clientX, y: e.clientY, pad: tool.tool === 'cable' || wireStart ? padAt(hit) : undefined, moved: false };
       scene.grabView(e);
-      canvas.setPointerCapture(e.pointerId);
+      view.setPointerCapture(e.pointerId);
     }
   }
 
   function move(e: PointerEvent) {
     if (!scene) return;
+    if (plate.takes(e)) { hover = null; litTerm = undefined; cursor = undefined; scene.showEndRing(null); return; }
+    if (!e.buttons) sheet?.leave();
     if (grab) {
       if (!grab.moved && Math.hypot(e.clientX - grab.x, e.clientY - grab.y) > 4) (grab.moved = true), (hover = null), (cursor = 'grabbing');
       if (grab.moved) return scene.dragView(e);
     }
     // The right or middle button turns or pans the camera: nothing under the mouse is looked for meanwhile.
     if (e.buttons & 6 && !endDrag && !drag) return void (hover = null);
-    const hit = scene.pick(e);
+    const hit = pick(e);
     if (endDrag) {
       const w = circuit.wires.find((x) => x.id === endDrag!.id);
       const t = hit.terminal && terminal(circuit, hit.terminal);
@@ -274,6 +323,7 @@
   }
 
   function up(e: PointerEvent) {
+    if (below && e.button === 0) return void (below = false);
     if (grab) {
       const g = grab;
       grab = null;
@@ -304,9 +354,9 @@
     // A right click without dragging (dragging orbits the camera) opens the part window (on the board: the board's
     // window, its size).
     if (e.button === 2 && right && Math.hypot(e.clientX - right.x, e.clientY - right.y) < 5) {
-      const hit = scene?.pick(e);
-      const id = hit?.part ?? hit?.wire ?? (hit?.board ? 'board' : undefined);
+      const hit = pick(e), id = drawing || tool.tool === 'measure' ? undefined : hit.part ?? hit.wire;
       if (id) edit(e, id);
+      else if (hit.board || drawing) (wireStart = null), sheet?.openMenu(e);
     }
     right = null;
   }
@@ -319,22 +369,26 @@
 </script>
 
 <div class="wrap">
-  <canvas
-    bind:this={canvas}
-    aria-label={tr('Board in 3D')}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="view"
+    bind:this={view}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
+    onpointercancel={up}
     onwheel={wheel}
-    onpointerleave={() => ((hover = null), (lit = null), (cursor = undefined), scene?.peek(null), scene?.showEndRing(null))}
+    onpointerleave={() => (sheet?.leave(), (hover = null), (lit = null), (cursor = undefined), scene?.peek(null), scene?.showEndRing(null))}
     style:cursor={cursor}
     oncontextmenu={(e) => e.preventDefault()}
-  ></canvas>
+  >
+    <canvas bind:this={canvas} aria-label={tr('Board in 3D')}></canvas>
+    <Board bind:this={sheet} {plate} {circuit} {result} {settings} {tool} {levels} bind:selected {snapshot} {onedit} {messages} />
+    <canvas class="front" bind:this={front} aria-hidden="true"></canvas>
+  </div>
   {#if hover}
     <Tip {...hover} notes={notesFor(messages, hover.part)} />
   {/if}
   <div class="light">
-    <button class:on={tool.flipped} aria-pressed={tool.flipped} title={tr('Look at the board from below (Shift+F)')} onclick={() => tool.turnOver()}>{tr('From below')}</button>
     <button class:on={lightOpen} aria-expanded={lightOpen} title={tr('Light: where the lamp over the desk shines from')} onclick={() => (lightOpen = !lightOpen)}>{tr('☀ Light')}</button>
     {#if lightOpen}
       <div class="box" role="group" aria-label={tr('Light')}>
@@ -355,8 +409,10 @@
 
 <style>
   .wrap { position: absolute; inset: 0; }
-  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
-  .light { position: absolute; left: 0.6rem; bottom: 0.6rem; display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 0.3rem; font-size: 0.78rem; }
+  .view { position: absolute; inset: 0; touch-action: none; user-select: none; }
+  canvas { width: 100%; height: 100%; display: block; }
+  .front { position: absolute; inset: 0; pointer-events: none; }
+  .light { position: absolute; z-index: 1; right: 0.6rem; top: 0.6rem; display: flex; flex-direction: column; align-items: flex-end; gap: 0.3rem; font-size: 0.78rem; }
   .light > button { padding: 0.2rem 0.55rem; border-radius: 5px; border: 1px solid var(--line); background: var(--bar); color: var(--fg); opacity: 0.85; }
   .light > button.on, .light > button:hover { opacity: 1; border-color: var(--accent); }
   .box { display: grid; gap: 0.3rem; padding: 0.5rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bar); color: var(--fg); box-shadow: 0 4px 16px var(--shadow); }
