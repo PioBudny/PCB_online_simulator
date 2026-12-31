@@ -3287,6 +3287,14 @@ export const texts: Record<string, string> = {
   "+ Sheet": "+ Blatt",
   "Add a port: a pin of the block that stands for this sheet": "Port hinzufügen: ein Pin des Blocks, der für dieses Blatt steht",
   "+ Port": "+ Port",
+  "Export a 3D model (STEP)…": "3D-Modell exportieren (STEP)…",
+  "Export a 3D model (STEP)": "3D-Modell exportieren (STEP)",
+  "The board in millimeters as solids, for FreeCAD, Fusion, SolidWorks and other mechanical programs. The outline, the holes and each part under its name.": "Die Platine in Millimetern als Volumenkörper, für FreeCAD, Fusion, SolidWorks und andere mechanische Programme. Der Umriss, die Löcher und jedes Bauteil unter seinem Namen.",
+  "Models of the parts": "Modelle der Bauteile",
+  "Copper of the outer layers (a bigger file)": "Kupfer der Außenlagen (größere Datei)",
+  "Working…": "Läuft…",
+  "Download": "Herunterladen",
+  "<b>3D model:</b> File → Export a 3D model (STEP) makes the board with its parts as solids for mechanical programs such as FreeCAD or Fusion.": "<b>3D-Modell:</b> Datei → 3D-Modell exportieren (STEP) speichert die Platine mit ihren Bauteilen als Volumenkörper für mechanische Programme wie FreeCAD oder Fusion.",
 };
 
 /** Texts put together from pieces (see pl.ts). */

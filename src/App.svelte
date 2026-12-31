@@ -26,6 +26,7 @@
   import SaveDialog from './components/SaveDialog.svelte';
   import BomDialog from './components/BomDialog.svelte';
   import FabDialog from './components/FabDialog.svelte';
+  import StepDialog from './components/StepDialog.svelte';
   import LibraryDialog from './components/LibraryDialog.svelte';
   import FootprintEditor from './components/FootprintEditor.svelte';
   import PartEditor from './components/PartEditor.svelte';
@@ -88,7 +89,7 @@
   let offlineOpen = $state(false);
   let saveOpen = $state(false);
   let bomOpen = $state(false);
-  let fabOpen = $state(false);
+  let fabOpen = $state(false), stepOpen = $state(false);
   let gerberOpen = $state(false);
   // The libraries, and the editors of footprints and parts.
   let libOpen = $state(false), libMode = $state<'parts' | 'feet'>('parts'), libQuery = $state(''), libFor = $state(''), libFiles = $state.raw<File[]>([]);
@@ -435,6 +436,7 @@
         { label: tr('Export SPICE netlist (.cir)'), action: () => files.exportSpice() },
         { label: tr('Files for production (Gerber, drill, pos)…'), action: () => (fabOpen = true), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length },
         { label: tr('Look at Gerber files…'), action: () => (gerberOpen = true) },
+        { label: tr('Export a 3D model (STEP)…'), action: () => (stepOpen = true), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length },
         { label: tr('Export a KiCad project (.zip)'), action: () => files.exportKicad(), disabled: !doc.pcb.parts.length && !doc.sch.parts.length && !doc.pcb.pcb!.tracks.length },
         { label: tr('Bill of materials…'), action: () => (bomOpen = true) },
         { label: files.copied ? tr('Link copied!') : tr('Copy link to this project'), action: () => files.copyLink() },
@@ -502,6 +504,7 @@
     { label: tr('Output') },
     { label: tr('Files for production (Gerber, drill, pos)…'), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length, action: () => (fabOpen = true) },
     { label: tr('Look at Gerber files…'), action: () => (gerberOpen = true) },
+    { label: tr('Export a 3D model (STEP)…'), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length, action: () => (stepOpen = true) },
     { label: tr('Export a KiCad project (.zip)'), disabled: !doc.pcb.parts.length && !doc.sch.parts.length && !doc.pcb.pcb!.tracks.length, action: () => files.exportKicad() },
     { label: tr('Bill of materials…'), action: () => (bomOpen = true) },
     { label: tr('Version history…'), action: () => (files.saveNow(), (historyOpen = true)) },
@@ -638,6 +641,7 @@
 <PartEditor bind:open={partOpen} bind:tab={partTab} bind:foot={partFoot} file={partFile} where={schematic ? 'sch' : 'pcb'} replaces={!!partFor} onsave={savePart} onfoot={(f) => ((fpFile = f), (fpOpen = true))} onfind={() => openLibrary('feet')} />
 <FootprintEditor bind:open={fpOpen} file={fpFile} action={partOpen ? tr('Use it in the part') : tr('Use this footprint')} onsave={(f) => (takeFoot(f), partOpen || (libOpen = false))} />
 <GerberDialog bind:open={gerberOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} />
+<StepDialog bind:open={stepOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} />
 <FabDialog bind:open={fabOpen} view={() => ((fabOpen = false), (gerberOpen = true))} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => onBoard(() => (settings.showRules = true))} />
 <ImpedanceDialog bind:open={ohmsOpen} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} onstack={() => ((stackTab = 'stack'), (stackOpen = true))} />
 <StackDialog bind:open={stackOpen} bind:tab={stackTab} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} chosen={tool.viaType} onuse={(id) => ((tool.viaType = id), tool.tool !== 'route' && tool.pick('via'), (stackOpen = false))} onohms={() => (ohmsOpen = true)} />

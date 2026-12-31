@@ -50,6 +50,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Own footprints, symbols and parts; editors | `lib/pcb/ownfp.ts`, `fpgen.ts`, `fpview.ts`, `lib/schematic/draw.ts`, `components/FootprintEditor.svelte`, `PartEditor.svelte` | `schematic/draw`, e2e `library` |
 | Kinds of parts with their models (right-click in the list), changed pins | `lib/parts/families.ts`, `components/Pinout.svelte`, `lib/pcb/variants.ts` | `families`, `pcb/variants`, e2e `library` |
 | Export to KiCad (board, rules, schematic) | `lib/boards/kicad-out.ts`, `kicad-sch.ts`, `kicad-list.ts`, `lib/schematic/shapes.ts` (`KICAD_OUT=<folder>` keeps the test's files) | `boards/kicad-out`, e2e `design` |
+| Export to STEP (solids of the board and parts; `STEP_OUT=<folder>` keeps the test's files) | `lib/pcb/step.ts`, `components/StepDialog.svelte` | `pcb/step`, e2e `design` |
 | 2D board / 3D board (tools and overlays in 3D: the 2D board's SVG laid on the 3D board, `lib/plate.ts`) | `components/Board.svelte`, `BoardTools.svelte` / `components/Board3D.svelte` + `lib/scene3d.ts`, `lib/pcb/paint.ts` (the made board), `lib/wires3d.ts` | e2e `board`, `view3d` |
 | Schematic; sheets with blocks and ports (one list of parts, `Schematic.on` says where each is drawn) | `lib/schematic/*` (`sheets.ts`), `components/Schematic.svelte` | `schematic/*`, e2e `schematic` |
 | Ready circuits (Circuits menu) | `lib/examples.ts`; made by `scripts/examples/make.test.ts` from `circuits.json` | `examples` |

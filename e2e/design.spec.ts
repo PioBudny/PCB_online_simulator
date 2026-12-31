@@ -54,6 +54,16 @@ test('the project is downloaded for KiCad as one ZIP', async ({ page }) => {
   expect(readFileSync(await d.path()).toString('latin1')).toContain('.kicad_pcb');
 });
 
+test('the board is downloaded as solids for mechanical programs', async ({ page }) => {
+  await board(page, { nets: [] });
+  await menu(page, 'File', 'Export a 3D model (STEP)');
+  await page.locator('[data-step-copper]').check();
+  const [d] = await Promise.all([page.waitForEvent('download'), page.locator('[data-step-save]').click()]);
+  expect(d.suggestedFilename()).toMatch(/\.step$/);
+  const text = readFileSync(await d.path(), 'utf8');
+  for (const name of ['PCB', 'Copper top', 'R1']) expect(text).toContain(`,'${name}',`);
+});
+
 test('the schematic is compared with the board and carried over', async ({ page }) => {
   await openDoc(page, { parts, pcb: { ...pcb, nets: [] } } as never, {
     sch: { parts: [{ id: 'R1', type: 'resistor', x: 0, y: 0, rot: 0, p: { resistance: 470 } }, { id: 'D1', type: 'led', x: 0, y: 0, rot: 0, p: { color: 'red' } }], wires: [],

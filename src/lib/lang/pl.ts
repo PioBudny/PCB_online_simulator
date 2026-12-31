@@ -3288,6 +3288,14 @@ export const texts: Record<string, string> = {
   "+ Sheet": "+ Arkusz",
   "Add a port: a pin of the block that stands for this sheet": "Dodaj port: nóżkę bloku, który przedstawia ten arkusz",
   "+ Port": "+ Port",
+  "Export a 3D model (STEP)…": "Eksportuj model 3D (STEP)…",
+  "Export a 3D model (STEP)": "Eksport modelu 3D (STEP)",
+  "The board in millimeters as solids, for FreeCAD, Fusion, SolidWorks and other mechanical programs. The outline, the holes and each part under its name.": "Płytka w milimetrach jako bryły, do FreeCAD, Fusion, SolidWorks i innych programów mechanicznych. Obrys, otwory i każdy element pod swoją nazwą.",
+  "Models of the parts": "Modele elementów",
+  "Copper of the outer layers (a bigger file)": "Miedź warstw zewnętrznych (większy plik)",
+  "Working…": "Pracuję…",
+  "Download": "Pobierz",
+  "<b>3D model:</b> File → Export a 3D model (STEP) makes the board with its parts as solids for mechanical programs such as FreeCAD or Fusion.": "<b>Model 3D:</b> Plik → Eksportuj model 3D (STEP) zapisuje płytkę z elementami jako bryły dla programów mechanicznych, takich jak FreeCAD czy Fusion.",
 };
 
 /** Texts put together from pieces (pin names, parts lists): the first pattern that fits is used, and the pieces that

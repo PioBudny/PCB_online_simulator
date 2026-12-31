@@ -3287,6 +3287,14 @@ export const texts: Record<string, string> = {
   "+ Sheet": "+ Foglio",
   "Add a port: a pin of the block that stands for this sheet": "Aggiungi una porta: un pin del blocco che rappresenta questo foglio",
   "+ Port": "+ Porta",
+  "Export a 3D model (STEP)…": "Esporta un modello 3D (STEP)…",
+  "Export a 3D model (STEP)": "Esporta un modello 3D (STEP)",
+  "The board in millimeters as solids, for FreeCAD, Fusion, SolidWorks and other mechanical programs. The outline, the holes and each part under its name.": "La scheda in millimetri come solidi, per FreeCAD, Fusion, SolidWorks e altri programmi meccanici. Il contorno, i fori e ogni componente con il suo nome.",
+  "Models of the parts": "Modelli dei componenti",
+  "Copper of the outer layers (a bigger file)": "Rame degli strati esterni (file più grande)",
+  "Working…": "In corso…",
+  "Download": "Scarica",
+  "<b>3D model:</b> File → Export a 3D model (STEP) makes the board with its parts as solids for mechanical programs such as FreeCAD or Fusion.": "<b>Modello 3D:</b> File → Esporta un modello 3D (STEP) salva la scheda con i suoi componenti come solidi per programmi meccanici come FreeCAD o Fusion.",
 };
 
 /** Texts put together from pieces (see pl.ts). */
