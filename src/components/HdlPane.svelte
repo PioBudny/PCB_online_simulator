@@ -4,6 +4,7 @@
   import { nameOf } from '../lib/parts/names';
   import type { Circuit } from '../lib/circuit';
   import type { Sim } from '../lib/simulate';
+  import { draftOf, keepDraft } from '../lib/drafts';
   import { PART } from '../lib/parts';
   import { download } from '../lib/files';
   import { HDL_EXAMPLES, type HdlExample } from '../lib/hdl/examples';
@@ -26,8 +27,11 @@
   $effect(() => {
     if (!inst || shownFor === id) return;
     shownFor = id;
-    draft = String(inst.p.src ?? '');
     lang = inst.p.lang === 'vhdl' ? 'vhdl' : 'sv';
+    draft = draftOf(`${inst.type}:${id}`, String(inst.p.src ?? ''))?.text ?? String(inst.p.src ?? '');
+  });
+  $effect(() => {
+    if (inst && shownFor === id) keepDraft({ on: `${inst.type}:${id}`, from: String(inst.p.src ?? ''), text: draft });
   });
   const changed = $derived(!!inst && (draft !== inst.p.src || lang !== inst.p.lang));
 

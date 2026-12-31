@@ -51,6 +51,13 @@ test('the lengths of a pair leave out the branch to a resistor across it', () =>
   expect(goalOf(c, 'n1', 'auto')).toMatchObject({ from: 'D-', now: p.run!.mm });
 });
 
+test('a meander counts along the middle of its track, its lines may be close to each other', () => {
+  const c = board(), p = tune(c, 't1', { x: 4, y: 9 }, mm(4), { amp: mm(1.5) })!, was = lengthsOf(c)[0].run!.mm;
+  const d = { ...c, pcb: { ...c.pcb! } } as Circuit;
+  apply(d.pcb!, p);
+  expect(lengthsOf(d)[0].run!.mm - was).toBeCloseTo(toMm(p.got), 2);
+});
+
 test('a track across two others: both shorts, each where the copper crosses', () => {
   const c = board();
   c.parts.push(h('J3', 12, 9) as never), c.pcb!.nets.push({ id: 'g', name: 'GND', pins: ['J3.1'] });

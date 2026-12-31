@@ -24,7 +24,8 @@ export function violationText(c: Circuit, v: Violation): { text: string; fix: st
     case 'edge': return { text: tr`${a} is ${n(v.value)} from the edge of the board: ${n(v.least)} is needed.`, fix: tr('Move it inwards or make the board larger.') };
     case 'missing': return { text: tr`${v.refs[1]} and ${v.refs[2]} belong to net ${c.pcb!.nets.find((x) => x.id === v.refs[0])?.name ?? ''} but no copper joins them yet.`, fix: tr('Draw the track (X), or let the autorouter do it.') };
     case 'overlap': return v.value ? { text: tr`${a} and ${b} are ${n(v.value)} apart: at least ${n(v.least)} is needed.`, fix: tr('Move one of them away.') } : { text: tr`${a} and ${b} are on top of each other.`, fix: tr('Move one of them, or put it on the other side (F).') };
-    case 'outside': return { text: tr`${a} has pads outside the board.`, fix: tr('Move it onto the board or drag the edge of the board out.') };
+    case 'outside': if (v.refs[0].startsWith('c:')) return { text: tr('A hole or opening lies outside the board: it will not be made.'), fix: tr('Move it onto the board, or delete it.') };
+      return { text: tr`${a} has pads outside the board.`, fix: tr('Move it onto the board or drag the edge of the board out.') };
     case 'dangling': return { text: tr`${a} ends without joining anything.`, fix: tr('Lead it to a pad or take it off.') };
     case 'silk': return { text: v.value ? tr`${a} is ${n(v.value)} from pad ${b}: ${n(v.least)} is needed.` : tr`${a} lies on pad ${b}: solder does not hold there.`, fix: tr('Move the text away.') };
     case 'angle': return { text: tr`Two tracks meet at ${Math.round(v.value ?? 0)}°: less than a right angle.`, fix: tr('Lead one of them round at 45°.') };

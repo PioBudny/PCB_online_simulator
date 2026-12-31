@@ -408,6 +408,8 @@
       choose([addSheet(circuit.sch, on, at, name).id]);
     }
   }
+  /** What is typed goes into this field at once, over what it says. */
+  const typing = (el: HTMLInputElement) => { el.focus(); el.select(); };
   /** The small window of a block, a port or a supply label. */
   let menu = $state<{ id: string; x: number; y: number; name: string; pin: string } | null>(null);
   function rename(e: MouseEvent, id: string) {
@@ -676,7 +678,7 @@
     {@const block = circuit.sch?.sheets?.some((t) => t.id === menu!.id)}
     <div class="menu" role="dialog" aria-label={block ? tr('Sheet') : tr('Name')} style:left="{menu.x}px" style:top="{menu.y}px">
       <form onsubmit={(e) => (e.preventDefault(), named())}>
-        <label>{tr('Name')} <!-- svelte-ignore a11y_autofocus --><input bind:value={menu.name} maxlength={block ? 40 : 16} autofocus data-sheet-name onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Escape') menu = null; }} /></label>
+        <label>{tr('Name')} <input bind:value={menu.name} maxlength={block ? 40 : 16} use:typing data-sheet-name onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Escape') menu = null; }} /></label>
         <button>{tr('OK')}</button>
       </form>
       {#if block}

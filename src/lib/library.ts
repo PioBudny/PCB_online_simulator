@@ -73,11 +73,23 @@ export function find<T extends { name: string; key: string; sim?: string }>(list
 }
 
 const glob = (s: string) => new RegExp(`^${s.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i');
-/** The footprints a symbol is meant for: its own one first, then those its filters let through. */
-export function feetFor(s: Pick<KiSymbol, 'footprint' | 'filters'>, list: LibFoot[], most = 150): string[] {
+/** How many pads a footprint's name says it has (SOIC-8, DFN-8-1EP: 9), if it does. */
+function padsNamed(name: string): number | undefined {
+  const m = /^[A-Za-z]+(?:-?[A-Za-z]+)*-(\d+)(?:-(\d+)EP)?(?=[_-]|$)/.exec(name);
+  return m ? +m[1] + +(m[2] ?? 0) : undefined;
+}
+/** Cases people solder most, the usual size of each first. */
+const USUAL = [/^SOIC-\d+W?_(3\.9|7\.5)x/, /^DIP-\d+_W7\.62mm$/, /^SOT-23/, /^TO-92/, /^TO-220-\d_Vertical$/, /^SOT-/, /^TO-/, /^SOIC/, /^DIP/, /^TSSOP/, /^MSOP/, /^SO/, /^LQFP/, /^QFN/, /^PinHeader/];
+/** The footprints a symbol is meant for: its own one first, then those its filters let through: with as many pads as it has
+ *  pins, the usual cases before the rare ones. */
+export function feetFor(s: Pick<KiSymbol, 'footprint' | 'filters'> & Partial<Pick<KiSymbol, 'pins'>>, list: LibFoot[], most = 150): string[] {
   const res = s.filters.map((f) => ({ re: glob(f.replace(/^.*:/, '')), lib: f.includes(':') ? glob(f.replace(/:.*$/, '')) : null }));
   const l = list.filter((f) => res.some((r) => r.re.test(f.name) && (!r.lib || r.lib.test(f.lib)))).map((f) => `${f.lib}:${f.name}`).filter((id) => id !== s.footprint);
   // Hand-solder and thermal-via variants after the plain ones.
-  const rank = (id: string) => +/HandSolder|ThermalVias|Pad\d/.test(id) * 1000 + id.length;
+  const pins = s.pins?.reduce((n, p) => n + 1 + (p.same?.length ?? 0), 0);
+  const rank = (id: string) => {
+    const name = id.slice(id.indexOf(':') + 1), n = padsNamed(name), k = USUAL.findIndex((r) => r.test(name));
+    return +/HandSolder|ThermalVias|Pad\d/.test(id) * 1000 + id.length + (k < 0 ? USUAL.length : k) * 200 + (pins === undefined || n === pins ? 0 : n === undefined ? 1e4 : 1e5);
+  };
   return [...(s.footprint ? [s.footprint] : []), ...l.sort((a, b) => rank(a) - rank(b)).slice(0, most)];
 }

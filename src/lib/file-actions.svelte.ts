@@ -158,6 +158,7 @@ export class FileActions {
     try {
       await navigator.clipboard.writeText(location.href);
       this.copied = true;
+      this.tell(tr('Link copied.'));
       setTimeout(() => (this.copied = false), 1500);
     } catch {
       prompt(tr('Copy this link:'), location.href);

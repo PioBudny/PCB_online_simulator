@@ -329,9 +329,10 @@
       if (there) Object.assign(inst, { x: there.x, y: there.y });
     }
     circuit.parts.push(inst);
+    const far = !!at && Math.hypot(inst.x - at.x, inst.y - at.y) > 3;
     selected = inst.id;
     if (tool.tool !== 'select') tool.pick('select'), (selected = inst.id);
-    if (offBoard(type) && !at && !schematic) tick().then(() => board?.resetView()); // it stands outside the board
+    if (offBoard(type) && (!at || far) && !schematic) tick().then(() => board?.resetView()); // it stands outside the board
   }
   function drop(e: DragEvent) {
     const type = e.dataTransfer?.getData('application/x-part');
@@ -388,7 +389,13 @@
   const files = new FileActions({
     doc: copy,
     circuit: () => plain,
-    replace: (d) => (snapshot(), restore(d)),
+    replace: (d) => {
+      snapshot();
+      restore(d);
+      // Another project: windows and measurements of the old one's parts would pass to parts of the same names.
+      (pinned = []), (programFor = null);
+      guard(() => Object.values(sims).forEach((s) => s.reset()));
+    },
     resetView: () => board?.resetView(),
     picture: pictureOf,
     viewName: () => viewName,

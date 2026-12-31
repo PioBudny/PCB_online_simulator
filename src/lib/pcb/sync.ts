@@ -6,6 +6,7 @@ import type { Param } from '../parts/types';
 import { designator, newPart, syncEnds, type Circuit, type PartInst } from '../circuit';
 import { addWire } from '../editor';
 import { circuitNets, netOf } from '../nets';
+import { specOn } from '../bom';
 import { PART } from '../parts';
 import { area, placeNew } from '../place';
 import { schNets, Joint } from '../schematic/netlist';
@@ -95,6 +96,21 @@ export function compare(sch: Circuit, pcb: Circuit): Difference[] {
   for (const [net, by] of split) if (by.size > 1) { const pins = sorted(by); out.push({ kind: 'open', net: names.get(net)?.name ?? title(pins[0][0]) ?? pins[0][0], pins }); }
   for (const [, by] of merged) if (by.size > 1) { const pins = sorted(by); out.push({ kind: 'joined', net: title(pins[0][0]) ?? pins[0][0], pins }); }
   return out;
+}
+
+/** What is no difference, but good to know: parts that are only on the board (connectors, holes), and cases that are not
+ *  those the schematic says. */
+export function remarks(sch: Circuit, pcb: Circuit): { own: string[]; cases: string[] } {
+  const plan = new Map(sch.parts.map((p) => [p.id, p]));
+  return {
+    own: pcb.parts.filter((p) => boardOnly(p.type) && !plan.has(p.id)).map((p) => p.id),
+    cases: pcb.parts.flatMap((q) => {
+      const p = plan.get(q.id), pins = PART[q.type]?.pins.length ?? 0;
+      if (!p || p.type !== q.type || pins < 3 || offBoard(q.type)) return [];
+      const [a, b] = [specOn(p).pkg, specOn(q).pkg];
+      return a && b && a !== b ? [`${q.id} (${a} → ${b})`] : [];
+    }),
+  };
 }
 
 export type Transfer = { circuit: Circuit; added: string[]; gone: string[]; changed: string[] };

@@ -3,7 +3,7 @@ import data from '../examples-data.json';
 import type { Circuit } from '../circuit';
 import { emptyDoc } from '../circuit';
 import { clean } from '../share';
-import { compare, transfer } from './sync';
+import { compare, remarks, transfer } from './sync';
 import { routeAll } from './autoroute';
 import { drc } from './drc';
 
@@ -63,3 +63,10 @@ test('schematics become boards that can be laid', () => {
     expect(again.circuit.pcb!.nets.map((n) => n.id).sort()).toEqual(c.pcb!.nets.map((n) => n.id).sort());
   }
 }, 60_000);
+
+test('a connector only on the board and another case are remarks, not differences', () => {
+  const { sch, pcb } = of('LED with resistor');
+  pcb.parts.push({ id: 'J9', type: 'header2', x: 5, y: 5, rot: 0, p: {} });
+  expect(compare(sch, pcb).filter((d) => 'part' in d && d.part === 'J9')).toEqual([]);
+  expect(remarks(sch, pcb).own).toContain('J9');
+});

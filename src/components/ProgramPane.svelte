@@ -6,6 +6,7 @@
   import type { Sim } from '../lib/simulate';
   import { PART } from '../lib/parts';
   import { ARDUINO_EXAMPLES, NUCLEO_EXAMPLES, PICO_EXAMPLES, type Example } from '../lib/parts/mcu';
+  import { draftOf, keepDraft } from '../lib/drafts';
   import { compileSketch } from '../lib/arduino';
   import type { Diagnostic } from '../lib/arduino/compile';
 
@@ -28,13 +29,21 @@
   /** The code was edited by hand: the first click on Blocks only warns that the blocks will replace it. */
   let warnBlocks = $state(false);
   const handEdited = $derived(tab === 'code' && draft.trim() !== '' && draft !== generated && !examples.some((e) => e.src === draft));
+  /** The example picked over code edited by hand: picked once more it replaces that code. */
+  let warnExample = $state<Example | null>(null);
   let shownFor = '';
+  const source = () => String((python ? inst?.p.script : inst?.p.src) ?? '');
   $effect(() => {
     if (!inst || shownFor === id) return;
     shownFor = id;
-    draft = String(python ? inst.p.script : inst.p.src) ?? '';
-    blocks = String(inst.p.blocks ?? '');
+    const kept = draftOf(`${inst.type}:${id}`, source());
+    draft = kept?.text ?? source();
+    blocks = kept ? (kept.blocks ?? '') : String(inst.p.blocks ?? '');
+    if (kept?.blocks) generated = draft;
     tab = blocks ? 'blocks' : 'code';
+  });
+  $effect(() => {
+    if (inst && shownFor === id) keepDraft({ on: `${inst.type}:${id}`, from: source(), text: draft, ...(blocks && draft === generated && { blocks }) });
   });
   function showBlocks() {
     if (tab === 'blocks') return;
@@ -71,7 +80,7 @@
     status = tr('Compiling… (the first time the compiler is downloaded, about 6 MB)');
     const r = await compileSketch(src);
     busy = false;
-    if ('failed' in r) return void ((error = tr(r.failed)), (status = ''));
+    if ('failed' in r) return void ((error = tr`The compiler could not be loaded (${r.failed}). It is downloaded once, on the first compile: check the internet connection.`), (status = ''));
     diags = r.diagnostics;
     if (r.hex === null) return void (status = '');
     status = tr`Uploaded: ${r.flash} of 32256 bytes of program memory, ${r.ram} of 2048 bytes of RAM.`;
@@ -90,6 +99,8 @@
 
   function useExample(ex: Example) {
     if (!inst) return;
+    if (handEdited && changed && warnExample !== ex) return void (warnExample = ex);
+    warnExample = null;
     error = '';
     diags = [];
     status = '';
@@ -181,6 +192,7 @@
     </header>
 
     {#if warnBlocks}<p class="error" role="alert">{tr('The code was edited by hand. The blocks will replace it with their own code: click Blocks again to go on.')}</p>{/if}
+    {#if warnExample}<p class="error" role="alert">{tr`Your code is not on the board yet. Pick “${tr(warnExample.name)}” once more to replace it.`}</p>{/if}
     {#if tab === 'blocks'}
       {#await import('./BlocksEditor.svelte')}
         <p class="note">{tr('Loading blocks…')}</p>

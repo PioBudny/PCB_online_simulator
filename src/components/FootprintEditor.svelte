@@ -2,6 +2,7 @@
   // The editor of footprints: pads are dragged on a grid or written in numbers, or made all at once from a case's sizes; the body
   // shows on the board and in 3D. All in millimetres from the middle.
   import { tr } from '../lib/i18n';
+  import { untrack } from 'svelte';
   import Dialog from './Dialog.svelte';
   import { FP_FORMAT, validateFootprint, type FpFile, type FpPad } from '../lib/pcb/ownfp';
   import { bodySvg, padSvg, viewOf } from '../lib/pcb/fpview';
@@ -14,9 +15,15 @@
   let f = $state<FpFile>(fresh(START.spec, tr('My footprint'))), gen = $state<GenSpec>({ ...START.spec }), chosen = $state<number[]>([]), grid = $state(0.1), tool = $state<'select' | 'pad'>('select'), making = $state(false), error = $state('');
   let past: string[] = [], view = $state({ x: 0, y: 0, k: 40 }), size = $state({ w: 0, h: 0 }), svg = $state<SVGSVGElement>(), was = false;
   $effect(() => {
-    if (open && !was) { f = file ? (structuredClone($state.snapshot(file)) as FpFile) : fresh(START.spec, tr('My footprint')); past = []; chosen = []; making = !file; tool = 'select'; error = ''; queueMicrotask(fit); }
+    if (open && !was) untrack(() => { if (start && of === file && JSON.stringify(f) !== start) (resumed = true), (error = ''); else begin(); });
     was = open;
   });
+  /** A footprint left without saving (Esc, ✕) is there again when the window opens for the same one. */
+  let start = '', of: FpFile | null = null, resumed = $state(false);
+  function begin() {
+    f = file ? (structuredClone($state.snapshot(file)) as FpFile) : fresh(START.spec, tr('My footprint')); past = []; chosen = []; making = !file; tool = 'select'; error = ''; queueMicrotask(fit);
+    resumed = false; of = file; start = JSON.stringify(f);
+  }
   let sized = false;
   $effect(() => { if (size.w && !sized) (sized = true), fit(); });
   function fit() { if (!size.w) return; const [x, y, w, h] = viewOf($state.snapshot(f) as FpFile, 0.12); view = { x: x + w / 2, y: y + h / 2, k: Math.min(size.w / w, size.h / h) }; }
@@ -80,7 +87,7 @@
     else return;
     e.preventDefault(); e.stopPropagation();
   }
-  function save() { try { onsave(validateFootprint($state.snapshot(f))); open = false; } catch (e) { error = tr((e as Error).message); } }
+  function save() { try { onsave(validateFootprint($state.snapshot(f))); start = ''; open = false; } catch (e) { error = tr((e as Error).message); } }
   /** Lines of the grid far enough apart to be seen. */
   const mesh = $derived.by(() => { let s = grid; while (s * view.k < 9) s *= s * 1.0001 < 0.1 ? 2 : 5; return s; });
 </script>
@@ -90,6 +97,7 @@
 {/snippet}
 
 <Dialog title={tr('Footprint editor')} bind:open wide="full">
+  {#if resumed}<p role="status">{tr('This is the footprint you had not finished.')} <button onclick={begin}>{tr('Start again')}</button></p>{/if}
   <div class="ed">
     <div class="table">
       <div class="bar">

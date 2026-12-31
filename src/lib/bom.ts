@@ -269,6 +269,13 @@ function surfaceMount(s: Spec, inst: PartInst) {
   if (s.notes === 'polarized: longer leg +') s.notes = 'polarized: the black mark is −';
 }
 
+/** How a part of a circuit is bought, in the case it has on the board. */
+export function specOn(inst: PartInst): Spec {
+  const s = specOf(inst);
+  if (inst.fp && !offBoard(inst.type)) surfaceMount(s, inst);
+  return s;
+}
+
 /** The bill of materials of a circuit. */
 export function bom(c: Circuit): Bom {
   const refs = designators(c);
@@ -282,9 +289,8 @@ export function bom(c: Circuit): Bom {
 
   // Parts and tools.
   for (const inst of c.parts) {
-    const s = specOf(inst);
+    const s = specOn(inst);
     if (s.skip) continue;
-    if (inst.fp && !offBoard(inst.type)) surfaceMount(s, inst);
     const item = itemOf(s);
     const section: BomSection = s.tool ? 'tools' : 'parts';
     add(`${section}|${item}|${s.pkg ?? ''}|${s.notes ?? ''}`, { section, item, kind: s.kind, value: s.value ?? '', pkg: s.pkg ?? '', notes: s.notes ?? '' }, refs[inst.id], prefixRank(s.prefix));

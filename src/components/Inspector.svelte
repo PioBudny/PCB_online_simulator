@@ -111,6 +111,14 @@
   let win: HTMLElement;
   const move = $derived({ key: `part:${id}`, at: { x, y }, onjoin: () => pinned || pin?.(win.offsetLeft - 8, win.offsetTop - 8) });
 
+  // What is typed goes into the part's value (R1: 330) and not to the page, where digits and letters are shortcuts.
+  $effect(() => {
+    void id;
+    if (pinned || !matchMedia('(hover: hover)').matches) return;
+    const field = win.querySelector<HTMLInputElement>('.params input.value');
+    field?.focus({ preventScroll: true }), field?.select();
+  });
+
   type NumParam = Extract<Param, { range: unknown }>;
 
   /** Takes a typed number: within the range, snapped to the chosen E series for parts that come in one. */
@@ -215,7 +223,7 @@
   {/if}
 {/snippet}
 
-<svelte:window onpointerdown={(e) => !pinned && !(e.target as Element).closest?.('.floating') && close()} />
+<svelte:window onkeydown={(e) => e.key === 'Escape' && !pinned && win?.contains(e.target as Node) && e.target instanceof HTMLInputElement && close()} onpointerdown={(e) => !pinned && !(e.target as Element).closest?.('.floating') && close()} />
 
 {#snippet title(text: string, small?: string)}
   <!-- The title bar moves the window; the pin keeps it open, × closes it. -->
@@ -228,7 +236,8 @@
   </header>
 {/snippet}
 
-<section class="inspector" class:wide={def?.panel || (own && (id === 'rules' || id === 'classes'))} class:pinned aria-label={tr('Properties')} bind:this={win} use:floating={move}>
+<section class="inspector" class:wide={def?.panel || (own && (id === 'rules' || id === 'classes'))} class:pinned aria-label={tr('Properties')} bind:this={win} use:floating={move}
+>
   {#if inst && def}
     {@render title(nameOf(def), inst.id)}
     {#if def.panel}

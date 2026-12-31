@@ -2,7 +2,7 @@
 // of the Ucamco format specification), holes as Excellon drill files, and the places of the parts and a parts list for
 // the machine that puts them on. Millimetres, y up, from the bottom left corner of the board's box.
 import type { Circuit, Pt } from '../circuit';
-import { bom, csvField, specOf } from '../bom';
+import { bom, csvField, itemOf, specOn } from '../bom';
 import { PART } from '../parts';
 import { copperOf, type Item } from './copper';
 import { cutRing, edgeOf } from './edge';
@@ -127,10 +127,10 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
 
   // Places of the parts: the middle of their pads; turned counterclockwise from how KiCad's library has the case.
   const rows = c.parts.filter((p) => PART[p.type] && !offBoard(p.type) && p.type !== 'hole').map((p) => {
-    const own = pads.filter((x) => x.ref.startsWith(`${p.id}.`)), s = specOf(p);
+    const own = pads.filter((x) => x.ref.startsWith(`${p.id}.`)), s = specOn(p);
     const mid = (k: 'x' | 'y') => (Math.min(...own.map((x) => x[`${k}0`])) + Math.max(...own.map((x) => x[`${k}1`]))) / 2;
     const x = own.length ? mid('x') : p.x, y = own.length ? mid('y') : p.y;
-    return [p.id, s.value || s.item || s.kind, footprintOf(p).id || s.pkg || 'THT', toMm(x).toFixed(4), toMm(h - y).toFixed(4), String(standardTurn(p)), p.side ? 'bottom' : 'top'];
+    return [p.id, s.value || itemOf(s), s.pkg || footprintOf(p).id || 'THT', toMm(x).toFixed(4), toMm(h - y).toFixed(4), String(standardTurn(p)), p.side ? 'bottom' : 'top'];
   });
   const csv = (l: string[][]) => l.map((r) => r.map(csvField).join(',')).join('\r\n') + '\r\n';
   add('pos.csv', 'Places of the parts (pos, CPL)', csv([['Designator', 'Val', 'Package', 'Mid X', 'Mid Y', 'Rotation', 'Layer'], ...rows]));

@@ -36,6 +36,6 @@ self.onmessage = async (e: MessageEvent<{ id: number; src: string }>) => {
     const tc: Toolchain = { files: f, tool: load };
     self.postMessage({ id, result: await compile(src, tc) });
   } catch (err) {
-    self.postMessage({ id, failed: `The compiler could not be loaded (${(err as Error).message}). It is downloaded once, on the first compile: check the internet connection.` });
+    self.postMessage({ id, failed: (err as Error).message });
   }
 };

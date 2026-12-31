@@ -180,6 +180,10 @@
   let pan: { cx: number; cy: number; x: number; y: number; scale: number; moved: boolean } | null = null;
   /** A box drawn with Shift to select several things. */
   let box = $state<{ a: Pt; b: Pt } | null>(null);
+  /** What was selected when Shift was pressed on something, and that thing: a click without a move adds it (or takes it out). */
+  let adding: { was: string[]; id: string | null } | null = null;
+  /** Where the press that started a wire was: let go on another pad, it is that wire's end. */
+  let wireFrom: Pt | null = null;
   /** A wire end being dragged to another pad or terminal: `to` where the mouse is (it goes back if dropped where it
    *  cannot go). */
   let endDrag = $state<{ id: string; end: 'a' | 'b'; to: End; ok: boolean } | null>(null);
@@ -328,6 +332,8 @@
       return startPan(e);
     }
     if (e.shiftKey) {
+      const on = (e.target as Element).closest?.('[data-part]')?.getAttribute('data-part');
+      adding = { was: tool.group.length ? [...tool.group] : selected && selected !== 'board' ? [selected] : [], id: on ?? tool.under(cursor) ?? null };
       box = { a: cursor, b: cursor };
       svg.setPointerCapture(e.pointerId);
       return;
@@ -427,9 +433,19 @@
   function up(e: PointerEvent) {
     if (plate && (e.type === 'pointerup' && e.button !== 0 || !plate.takes(e))) return;
     if (endDrag) return dropEnd();
+    if (wireStart && wireFrom) {
+      const at = Math.hypot(cursor.x - wireFrom.x, cursor.y - wireFrom.y) > 0.6 ? endAt(plain, cursor) : null;
+      wireFrom = null;
+      if (at && !sameEnd(wireStart, at)) return joinWire(at);
+    }
     if (box) {
-      tool.box(box.a, box.b);
+      const { a, b } = box;
       box = null;
+      if (adding?.id && Math.hypot(a.x - b.x, a.y - b.y) < 0.15) {
+        const { was, id } = adding, list = was.includes(id) ? was.filter((x) => x !== id) : [...was, id];
+        selected = list.length === 1 ? list[0] : null;
+        tool.group = list.length > 1 ? list : [];
+      } else tool.box(a, b);
       return;
     }
     if (pan && !pan.moved) {
@@ -457,11 +473,13 @@
     const at = endAt(plain, cursor);
     if (!at) return void (wireStart = null);
     selected = null;
-    if (!wireStart) return void (wireStart = at);
-    if (!sameEnd(wireStart, at)) {
-      snapshot();
-      addWire(circuit, wireStart, at);
-    }
+    if (!wireStart) return void ((wireStart = at), (wireFrom = cursor));
+    if (sameEnd(wireStart, at)) return void (wireStart = null);
+    joinWire(at);
+  }
+  function joinWire(at: End) {
+    snapshot();
+    addWire(circuit, wireStart!, at);
     wireStart = null;
   }
 

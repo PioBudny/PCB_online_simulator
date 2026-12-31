@@ -93,3 +93,9 @@ test('files: everything comes back, and nonsense is left out', () => {
   expect(bad.pcb!.nets[0].cls).toBeUndefined();
   expect(bad.parts[0].pads).toBeUndefined();
 });
+
+test('a hole beside the board is an error, one that crosses its edge is a notch', () => {
+  const found = (x: number) => drc(board([], { cuts: [{ id: 'c1', pts: [{ x, y: 6 }], r: 1 }] })).filter((v) => v.rule === 'outside');
+  expect(found(30)).toMatchObject([{ severity: 'error', refs: ['c:c1'] }]);
+  expect(found(10)).toEqual([]);
+});

@@ -2,6 +2,7 @@
   // The editor of the user's own parts: the symbol (pins on a grid and drawn shapes), the footprint and the simulation (none, like
   // one of the simulator's parts, or a SPICE model). What comes out is a part file (partfile/format.ts).
   import { tr } from '../lib/i18n';
+  import { untrack } from 'svelte';
   import Dialog from './Dialog.svelte';
   import FootView from './FootView.svelte';
   import type { Pt } from '../lib/circuit';
@@ -33,7 +34,14 @@
   const DOES: Record<string, string> = { 'supply input': 'power_in', 'supply output': 'power_out', input: 'input', output: 'output', 'input and output': 'bidirectional', 'three-state output': 'tri_state', 'open-collector output': 'open_collector', 'open-emitter output': 'open_emitter', 'not connected': 'no_connect' };
   const KINDS: [string, string][] = [['passive', 'passive'], ['input', 'input'], ['output', 'output'], ['bidirectional', 'input and output'], ['power_in', 'supply input'], ['power_out', 'supply output'], ['open_collector', 'open-collector output'], ['tri_state', 'three-state output'], ['no_connect', 'not connected']];
 
-  $effect(() => { if (open && !was) begin(); was = open; });
+  /** A part left without saving (Esc, ✕) is there again when the window opens for the same one. */
+  let start = '', of: PartFile | null = null, resumed = $state(false);
+  const drawn = () => JSON.stringify([name, ref, about, shapes, pins, types, how, like, likePins, spice, order, foot?.pads]);
+  $effect(() => {
+    if (open && !was) untrack(() => { if (start && of === file && drawn() !== start) (resumed = true), (error = ''); else fresh(); });
+    was = open;
+  });
+  function fresh() { resumed = false; of = file; begin(); start = drawn(); }
   function begin() {
     error = ''; tool = 'select'; chosen = null; draft = []; past = []; old = kept = null;
     if (!file) {
@@ -161,11 +169,12 @@
     const model: ModelSpec = how === 'like' ? { like, pins: Object.fromEntries(Object.entries($state.snapshot(likePins)).filter(([num, p]) => p && pins.some((q) => q.num === num)).map(([num, p]) => [p, num])) } : how === 'spice' ? { spice, ...(order.trim() && { pins: order.trim().split(/[\s,;]+/) }) } : kept ?? { elements: [] };
     return partFile(s, $state.snapshot(foot) as FpFile | null ?? plainFootprint(s), model, file?.source ?? tr('own part'));
   }
-  function save() { error = ''; if (!pins.length) return void (error = tr('The part needs a pin.')); try { onsave(make()); open = false; } catch (e) { error = tr((e as Error).message); } }
+  function save() { error = ''; if (!pins.length) return void (error = tr('The part needs a pin.')); try { onsave(make()); start = ''; open = false; } catch (e) { error = tr((e as Error).message); } }
   const works = $derived.by(() => { if (how !== 'spice' || !spice.trim()) return ''; try { const f = make(); void buildPart(f); return 'ok'; } catch (e) { return (e as Error).message; } });
 </script>
 
 <Dialog title={file ? tr`Change ${file.name}` : tr('Draw a part')} bind:open wide="full">
+  {#if resumed}<p class="note" role="status">{tr('This is the part you had not finished.')} <button data-part-fresh onclick={fresh}>{tr('Start again')}</button></p>{/if}
   <div class="head">
     <label>{tr('Name')}<input bind:value={name} maxlength="60" data-part-name /></label>
     <label class="short">{tr('Letters')}<input bind:value={ref} maxlength="4" title={tr('The letters of its designator: U, Q, D…')} /></label>

@@ -85,7 +85,7 @@
             <!-- Groups fold away like Falstad's menus: each one opens to the side when the mouse is on it (or it is clicked). -->
             {#each sections(m.items) as sec}
               <div class="sub" role="none" onpointerenter={() => (sub = sec.group ?? null)}>
-                <button role="menuitem" aria-haspopup="menu" aria-expanded={sub === sec.group} class:active={sub === sec.group} onclick={() => (sub = sub === sec.group ? null : (sec.group ?? null))}>
+                <button role="menuitem" aria-haspopup="menu" aria-expanded={sub === sec.group} class:active={sub === sec.group} onclick={() => (sub = sec.group ?? null)}>
                   <span>{sec.group}</span><span class="arrow" aria-hidden="true">▸</span>
                 </button>
                 {#if sub === sec.group}

@@ -27,7 +27,7 @@ test('production files: one Gerber per layer, every pad and hole in them', () =>
   expect(of('NPTH.drl')).toContain(`T1C3.200\n%\nG90\nG05\nT1\nX4.064Y${((c.pcb!.h - 1.6) * 2.54).toFixed(3)}`);
   const pos = of('pos.csv').trim().split('\r\n');
   expect(pos[0]).toBe('Designator,Val,Package,Mid X,Mid Y,Rotation,Layer');
-  expect(pos.find((l) => l.startsWith('R1'))).toMatch(/^R1,.*,1206,\d+\.\d+,\d+\.\d+,(0|90|180|270),top$/);
+  expect(pos.find((l) => l.startsWith('R1'))).toMatch(/^R1,.*,SMD 1206,\d+\.\d+,\d+\.\d+,(0|90|180|270),top$/);
 });
 
 test('zip: the checksum of the standard, all names inside', () => {

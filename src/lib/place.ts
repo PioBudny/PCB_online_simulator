@@ -97,15 +97,24 @@ export function collides(c: Circuit, inst: PartInst) {
   return c.parts.some((o) => o.id !== inst.id && clash(inst, o));
 }
 
-/** The free spot nearest to where a part is (its place if that is free), at most `reach` pitches away. */
+/** The free spot nearest to where a part is (its place if that is free), at most `reach` pitches away. A part that stands
+ *  on the board stays on it while there is room. */
 export function nearestFree(c: Circuit, inst: PartInst, reach = 3, step = 0.5): PartInst | undefined {
   const spots: { x: number; y: number; d: number }[] = [];
   for (let dx = -reach; dx <= reach; dx += step) for (let dy = -reach; dy <= reach; dy += step) spots.push({ x: inst.x + dx, y: inst.y + dy, d: Math.hypot(dx, dy) });
   spots.sort((a, b) => a.d - b.d);
+  const board = c.pcb && !offBoard(inst.type) ? boardRect(c) : null;
+  const out = (p: PartInst) => { const b = area(p); return !board || b.x0 < board.x0 || b.y0 < board.y0 || b.x1 > board.x1 || b.y1 > board.y1; };
+  const stay = !!board && inst.x > board.x0 && inst.x < board.x1 && inst.y > board.y0 && inst.y < board.y1;
+  let beside: PartInst | undefined;
   for (const s of spots) {
     const at = { ...inst, x: s.x, y: s.y };
-    if (!collides(c, at)) return at;
+    if (stay && beside && out(at)) continue;
+    if (collides(c, at)) continue;
+    if (!stay || !s.d || !out(at)) return at;
+    beside = at;
   }
+  return beside;
 }
 
 /** Its pads keep clear of the copper that is there. */

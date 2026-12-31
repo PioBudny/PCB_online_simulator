@@ -5,7 +5,7 @@ let worker: Worker | null = null;
 let next = 0;
 const waiting = new Map<number, (r: Result | { failed: string }) => void>();
 
-/** Compiles a sketch in the worker; `failed` when the compiler itself could not be loaded. */
+/** Compiles a sketch in the worker; `failed` (why) when the compiler itself could not be loaded. */
 export function compileSketch(src: string): Promise<Result | { failed: string }> {
   if (!worker) {
     worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });

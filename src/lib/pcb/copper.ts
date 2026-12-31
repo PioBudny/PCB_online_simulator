@@ -326,22 +326,47 @@ function solve(n: number, pieces: Piece[]): Float64Array | null {
   return inv;
 }
 
-/** The shortest way through the tracks of a node from one pad to another (mm), its changes of layer counted with `deep`, the
- *  depth of a layer by its bit; branches off it do not count. Undefined: no tracks lead there. */
+/** The shortest way along the middle of the tracks of a node from one pad to another (mm), its changes of layer counted with
+ *  `deep`, the depth of a layer by its bit; branches off it do not count. Undefined: no tracks lead there. */
 export function wayBetween(cu: Copper, from: string, to: string, deep: (mask: number) => number): number | undefined {
-  const mesh = (cu.meshes ??= meshesOf(cu)).find((m) => m.pads.has(from) && m.pads.has(to));
-  if (!mesh) return undefined;
-  const ways = new Map<number, { to: number; mm: number; mask: number }[]>(), put = (u: number, v: number, x: Piece) => (ways.get(u) ?? ways.set(u, []).get(u)!).push({ to: v, mm: toMm(dist(x.a, x.b)), mask: x.mask });
-  for (const x of mesh.pieces) put(x.u, x.v, x), put(x.v, x.u, x);
-  const end = mesh.pads.get(to)!, best = new Map<string, number>(), open: { at: number; mask: number; mm: number }[] = [{ at: mesh.pads.get(from)!, mask: 0, mm: 0 }];
+  const name = cu.node.get(from);
+  if (!name || cu.node.get(to) !== name) return undefined;
+  const list = cu.members.get(name) ?? [];
+  // Tracks meet where their middle lines do. Copper that only touches (the lines of a tight meander) is a way as well for the
+  // current, but not one that a signal's length is measured on: it is used only if nothing else leads there.
+  return walk(cu, list, from, to, deep, 1e-3) ?? walk(cu, list, from, to, deep, Infinity);
+}
+function walk(cu: Copper, list: Item[], from: string, to: string, deep: (mask: number) => number, off: number): number | undefined {
+  type Step = { to: string; mm: number; mask: number };
+  const ways = new Map<string, Step[]>(), put = (a: string, b: string, mm: number, mask = 0) => { for (const [u, v] of [[a, b], [b, a]]) (ways.get(u) ?? ways.set(u, []).get(u)!).push({ to: v, mm, mask }); };
+  const places = new Map<Item, Map<string, number>>();
+  const place = (t: Item, s: number) => { const key = `${t.ref}@${s.toFixed(5)}`; (places.get(t) ?? places.set(t, new Map()).get(t)!).set(key, s); return key; };
+  for (const x of list) {
+    const near = [...cu.index.near(x)].filter((y) => y !== x && y.kind === 'track' && y.mask & x.mask && cu.node.get(y.ref) === cu.node.get(x.ref) && gap(x, y) < TOUCH);
+    if (x.kind === 'track') {
+      for (const y of near) {
+        if (y.k >= x.k) continue;
+        const { s, t } = segSeg(x.pts[0], x.pts[1], y.pts[0], y.pts[1]), d = dist(at(x.pts[0], x.pts[1], s), at(y.pts[0], y.pts[1], t));
+        if (d <= off) put(place(x, s), place(y, t), toMm(d));
+      }
+    } else {
+      const ends = near.map((y) => { const t = toSeg(x.c, y.pts[0], y.pts[1]).t; return { y, t, d: dist(x.c, at(y.pts[0], y.pts[1], t)) }; }), mid = ends.filter((e) => e.d <= 1e-3);
+      for (const e of mid.length ? mid : ends) put(`=${x.ref}`, place(e.y, e.t), toMm(e.d));
+    }
+  }
+  for (const [t, l] of places) {
+    const row = [...l].sort((a, b) => a[1] - b[1]), len = toMm(dist(t.pts[0], t.pts[1]));
+    for (let i = 1; i < row.length; i++) put(row[i - 1][0], row[i][0], (row[i][1] - row[i - 1][1]) * len, t.mask);
+  }
+  const best = new Map<string, number>(), open: { at: string; mask: number; mm: number }[] = [{ at: `=${from}`, mask: 0, mm: 0 }];
   while (open.length) {
     let k = 0;
     for (let i = 1; i < open.length; i++) if (open[i].mm < open[k].mm) k = i;
-    const [now] = open.splice(k, 1), key = `${now.at},${now.mask}`;
-    if (now.at === end) return now.mm;
+    const [now] = open.splice(k, 1), key = `${now.at}|${now.mask}`;
+    if (now.at === `=${to}`) return now.mm;
     if ((best.get(key) ?? Infinity) <= now.mm) continue;
     best.set(key, now.mm);
-    for (const w of ways.get(now.at) ?? []) open.push({ at: w.to, mask: w.mask, mm: now.mm + w.mm + (now.mask && now.mask !== w.mask ? Math.abs(deep(now.mask) - deep(w.mask)) : 0) });
+    for (const w of ways.get(now.at) ?? []) open.push({ at: w.to, mask: w.mask || now.mask, mm: now.mm + w.mm + (w.mask && now.mask && now.mask !== w.mask ? Math.abs(deep(now.mask) - deep(w.mask)) : 0) });
   }
   return undefined;
 }

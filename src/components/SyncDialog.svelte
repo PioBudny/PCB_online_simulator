@@ -5,7 +5,7 @@
   import Dialog from './Dialog.svelte';
   import type { Doc } from '../lib/circuit';
   import type { Circuit } from '../lib/circuit';
-  import { compare, transfer, type Difference } from '../lib/pcb/sync';
+  import { compare, remarks, transfer, type Difference } from '../lib/pcb/sync';
 
   let { open = $bindable(), doc, show, put }: {
     open: boolean;
@@ -16,6 +16,8 @@
   } = $props();
   let remove = $state(false), route = $state(false);
   const list = $derived<Difference[]>(open ? compare(doc().sch, doc().pcb) : []);
+  const also = $derived(open ? remarks(doc().sch, doc().pcb) : { own: [], cases: [] });
+  const few = (l: string[]) => l.slice(0, 12).join(', ') + (l.length > 12 ? '…' : '');
   const empty = $derived(open && !doc().sch.parts.length);
   const extra = $derived(list.some((d) => d.kind === 'extra'));
   const GROUPS: [string, Difference['kind'][]][] = [
@@ -66,6 +68,10 @@
     {#if extra}<label><input type="checkbox" bind:checked={remove} data-remove /> {tr('Take off the parts the schematic does not have')}</label>{/if}
     <label><input type="checkbox" bind:checked={route} data-route /> {tr('Then lay the tracks')}</label>
     <div class="buttons"><button class="primary" data-carry onclick={carry}>{tr('Carry the schematic over to the board')}</button></div>
+  {/if}
+  {#if !empty}
+    {#if also.cases.length}<p class="note" data-cases>{tr`Cases are chosen on the board, so these differ from the schematic: ${few(also.cases)}.`}</p>{/if}
+    {#if also.own.length}<p class="note" data-own>{tr`On the board only: ${few(also.own)}. That is fine for connectors, test points and holes.`}</p>{/if}
   {/if}
 </Dialog>
 

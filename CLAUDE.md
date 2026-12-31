@@ -31,7 +31,9 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 ## Where things are
 | Area | Code | Tests |
 |---|---|---|
-| Circuit data, designators, free places | `lib/circuit.ts`, `lib/place.ts`, `lib/editor.ts` (moving, copying) | `circuit`, `editor` |
+| Circuit data, designators, free places, swapped legs | `lib/circuit.ts`, `lib/place.ts`, `lib/editor.ts` (moving, copying), `lib/swap.ts` | `circuit`, `editor`, `place`, `swap` |
+| Marks printed on the board (pin 1, cathode, plus) | `lib/pcb/silk.ts` | `pcb/silk` |
+| Unfinished programs kept in the browser | `lib/drafts.ts` | e2e `app.spec.ts` |
 | Copper: data, nets and currents, geometry, areas | `lib/pcb/types.ts`, `copper.ts`, `geom.ts`, `zones.ts`, `ratsnest.ts` (missing connections), `layers.ts` | `pcb/copper` |
 | Pads, holes, surface-mount cases, parts from above | `lib/pcb/footprints.ts`, `lib/pcb/topview.ts` | `parts`, e2e `app.spec.ts` (boxes) |
 | Drawing and pushing tracks, autorouter, placement | `lib/pcb/search.ts`, `router.ts`, `autoroute.ts`, `autoplace.ts`; tools in hand `tool.svelte.ts` | `pcb/router`, `pcb/autoroute`, e2e `board` |

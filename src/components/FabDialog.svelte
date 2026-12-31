@@ -15,6 +15,8 @@
   const errors = $derived(found.filter((v) => v.severity === 'error').length);
   const missing = $derived(found.filter((v) => v.rule === 'missing').length);
   const all = () => download(`${name}-gerber.zip`, new Blob([zip(files)], { type: 'application/zip' }));
+  /** What a file holds; the layers of blind holes are named in it. */
+  const what = (text: string) => { const m = /^Plated holes, layers (\d+) to (\d+)$/.exec(text); return m ? tr`Plated holes, layers ${m[1]} to ${m[2]}` : tr(text); };
 </script>
 
 <Dialog title={tr('Files for production')} bind:open>
@@ -28,7 +30,7 @@
   {:else}<p class="fine">{tr('The design rule check finds no errors.')}</p>{/if}
   <ul>
     {#each files as f (f.name)}
-      <li><span>{tr(f.what)}</span> <button title={tr('Download this file')} data-fab={f.name} onclick={() => download(f.name, f.data, 'text/plain')}>{f.name}</button></li>
+      <li><span>{what(f.what)}</span> <button title={tr('Download this file')} data-fab={f.name} onclick={() => download(f.name, f.data, 'text/plain')}>{f.name}</button></li>
     {/each}
   </ul>
   <div class="buttons"><button data-fab-view onclick={view}>{tr('Look at them…')}</button> <button class="primary" data-fab-all onclick={all}>{tr('Download all (ZIP)')}</button></div>

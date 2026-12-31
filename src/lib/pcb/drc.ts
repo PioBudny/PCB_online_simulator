@@ -8,7 +8,7 @@ import type { PartInst } from '../circuit';
 import { apart, copperOf, type Copper, type Item } from './copper';
 import { edgeOf } from './edge';
 import { offBoard } from './footprints';
-import { at, boxOf, dist, gap, segSeg, toSeg } from './geom';
+import { at, boxOf, dist, gap, inside, segSeg, toSeg } from './geom';
 import { airwires } from './ratsnest';
 import { lengthsOf } from './length';
 import { pairsOf } from './pair';
@@ -161,6 +161,8 @@ function check(c: Circuit, cu: Copper): Violation[] {
       if (turn > 1 && turn < 89) out.push({ rule: 'angle', severity: 'warning', at: p, refs: [x.ref, y.ref], value: turn, least: 90 });
     }
   }
+  // Holes and cut-outs beside the board: nothing is made there.
+  if (want('outside')) for (const k of b.cuts ?? []) if (!k.pts.some((p) => inside(p, rim.ring))) out.push({ rule: 'outside', severity: 'error', at: k.pts[0], refs: [`c:${k.id}`] });
   // Limits of the classes: length of a net, its vias, how even a pair is.
   if (b.classes?.some((k) => k.most !== undefined || k.vias !== undefined || k.skew !== undefined)) {
     const long = new Map(lengthsOf(c).map((n) => [n.id, n])), spot = (id: string) => cu.items.find((x) => x.kind === 'track' && netsOf(x.ref).some((n) => n.id === id))?.c ?? { x: b.w / 2, y: b.h / 2 };
