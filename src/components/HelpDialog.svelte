@@ -21,7 +21,7 @@
         <li>{@html tr('<b>Turn, turn over, delete:</b> select and press R, F (the other side of the board) or Del.')}</li>
         <li>{@html tr('<b>Buttons and switches:</b> hold the mouse on a push button; click a slide switch or a lever of a DIP switch (also in 3D and in the schematic).')}</li>
         <li>{@html tr('<b>Circuits menu:</b> ready-made boards to start from, in groups; point at a group to open it. In the schematic it lists the circuits that have a drawn schematic.')}</li>
-        <li>{@html tr('<b>Board and schematic</b> are two circuits of one project for now: what you change in one does not change the other.')}</li>
+        <li>{@html tr('<b>Board and schematic</b> are two circuits of one project, each running on its own. Board → Schematic and board shows how they differ and carries the parts, values and connections of the schematic over to the board.')}</li>
       </ul>
     </details>
     <details>
@@ -39,10 +39,21 @@
       </ul>
     </details>
     <details>
+      <summary>{tr('Fast signals, heat and interference')}</summary>
+      <ul>
+        <li>{@html tr('<b>Net classes</b> (Board → Size, layers and design rules…) give groups of nets their own width, distance and vias, for example for supplies or high voltage. The class of a net is in the window of the net.')}</li>
+        <li>{@html tr('<b>Differential pairs</b> (D): two nets named like D+ and D−, or D_P and D_N, are drawn together, at an even distance. <b>Track length</b> (U): click a straight piece of track and meanders make up what it lacks; Board → Track lengths… lists every net and how much it lacks.')}</li>
+        <li>{@html tr('<b>Impedance:</b> Board → Track impedance… works out the impedance of a track or a pair from the build of the board, finds the width for 50 Ω or 100 Ω, and puts it into the rules of a class.')}</li>
+        <li>{@html tr('<b>Maps</b> in the Overlays list: board temperature (H) from the heat of the parts and tracks, and the voltage lost along one net (J). They are estimates for still air and direct current.')}</li>
+        <li>{@html tr('<b>Interference (EMC):</b> the overlay (E) marks tracks without ground copper under them, layer changes without a ground via near, chips without a capacitor and more; Board → Interference (EMC)… lists them, puts ground vias along the edge and over the areas, and says what each hint means.')}</li>
+      </ul>
+    </details>
+    <details>
       <summary>{tr('Board, parts and instruments')}</summary>
       <ul>
-        <li>{@html tr('<b>Size:</b> drag the right or bottom edge of the board, or its corner. Parts can also stand on the bottom side: press F.')}</li>
-        <li>{@html tr('<b>Footprints:</b> many parts come in more than one: through-hole or surface mounted (0402, 0805, SO-8, SOT-23…). Choose it in the window of the part.')}</li>
+        <li>{@html tr('<b>Size:</b> drag the right or bottom edge of the board, or its corner. The shape tool (O) draws any outline, round corners, holes, slots and cut-outs. Parts can also stand on the bottom side: press F.')}</li>
+        <li>{@html tr('<b>Text</b> (T): letters in the white print or in copper, on either side; click the board and type. Right-click a text for its size and layer.')}</li>
+        <li>{@html tr('<b>Footprints:</b> new parts are surface mounted where they come so; many can be changed to another case (0402, 0805, SO-8, SOT-23, through-hole…) in the window of the part. <b>Pads</b> in the same window changes the size, shape, hole and place of its pads.')}</li>
         <li>{@html tr('<b>Wires</b> (B) run over the board from pad to pad, or to the terminals of the instruments that stand beside it.')}</li>
         <li>{@html tr('<b>Windows:</b> drag one by its title; it sticks to the screen edges and to other windows. Drop a part window or the Program window on the title of another to keep them as tabs in one window; drag a tab away to take it out.')}</li>
         <li>{@html tr('<b>Instruments</b> (power supply, signal generator, multimeter, oscilloscope) and batteries stand beside the board. Click a terminal, then a pad, to wire them.')}</li>
@@ -107,6 +118,8 @@
         <li>{@html tr('<b>Save:</b> the project stays in the browser for next time. File → Save (Ctrl+S) writes a <code>.pcb.json</code> file, a PNG or SVG picture, a SPICE netlist or the bill of materials; File → Open file (Ctrl+O) or dropping a file on the page loads it.')}</li>
         <li>{@html tr('<b>Version history:</b> File → Version history… lists older versions of the projects you changed in this browser: one every few minutes and one whenever you open another project. Open one to go back to it.')}</li>
         <li>{@html tr('<b>Insert a saved project:</b> File → Insert saved project… adds a <code>.pcb.json</code> file to the open one, to the right, with its tracks and instruments. Undo takes it out again.')}</li>
+        <li>{@html tr('<b>Boards from KiCad and Altium:</b> File → Import board (KiCad, Altium)… opens a <code>.kicad_pcb</code> or a binary <code>.PcbDoc</code> file with its outline, up to four copper layers, areas, texts and parts. Parts the simulator knows by their value or number work; the others have only their pads. A window lists what was left out.')}</li>
+        <li>{@html tr('<b>Having it made:</b> File → Files for production… makes the Gerber, drill and position files and a parts list in one ZIP, ready for a board maker.')}</li>
         <li>{@html tr('<b>Bill of materials:</b> File → Bill of materials… lists every part to buy, the board, wires and instruments, as CSV, text or print.')}</li>
         <li>{@html tr('<b>Finding parts:</b> type in the search box at the top of the components panel: a kind (diode, transistor, amplifier) or a part number (1N4148, BC547, TL072). Right-click a part for its window: <b>Model</b> picks the real part (or Generic, with its own settings), the badge says how close the model is, and <i>Not simulated</i> lists what it leaves out.')}</li>
         <li>{@html tr('<b>Your own parts:</b> File → Import part… reads a <code>.part.json</code> file or a SPICE library (<code>.model</code>, <code>.subckt</code>, with <code>.param</code>, expressions, E/F/G/H/B sources and switches); select the files it includes together with it. The parts appear in the Imported group. See <i>Files you can add</i> below for examples.')}</li>
@@ -128,7 +141,7 @@
     <details>
       <summary>{tr('Keyboard shortcuts')}</summary>
       <dl class="keys">
-        <dt>S X I Z B N M</dt><dd>{tr('tools: select, track, via, copper area, wire, connection, measure')}</dd>
+        <dt>S X D U I Z T O B N M</dt><dd>{tr('tools: select, track, pair, track length, via, copper area, text, shape, wire, connection, measure')}</dd>
         <dt>V / W</dt><dd>{tr('while drawing: via and the other layer / next width (Shift+W: previous)')}</dd>
         <dt>/</dt><dd>{tr('while drawing: turn the bend')}</dd>
         <dt>{tr('Enter')}</dt><dd>{tr('while drawing: finish the connection; otherwise edit the selected part')}</dd>
@@ -146,7 +159,7 @@
         <dt>{tr('Ctrl+S / Ctrl+O')}</dt><dd>{tr('save / open')}</dd>
         <dt>V / P</dt><dd>{tr('2D ↔ 3D / board ↔ schematic')}</dd>
         <dt>{tr('Space')}</dt><dd>{tr('pause / run')}</dd>
-        <dt>1–9, 0, L</dt><dd>{tr('overlays (L = voltage and logic levels)')}</dd>
+        <dt>1–9, 0, H, J, E, L</dt><dd>{tr('overlays (L = voltage and logic levels)')}</dd>
         <dt>F1</dt><dd>{tr('this help')}</dd>
       </dl>
     </details>
