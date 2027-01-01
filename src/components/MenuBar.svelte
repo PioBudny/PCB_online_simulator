@@ -84,6 +84,13 @@
           {#if grouped}
             <!-- Groups fold away like Falstad's menus: each one opens to the side when the mouse is on it (or it is clicked). -->
             {#each sections(m.items) as sec}
+              {#if !sec.group}
+                {#each sec.items as item}
+                  <button role="menuitem" disabled={item.disabled} onpointerenter={() => (sub = null)} onclick={() => pick(item)}>
+                    <span>{item.label}</span>{#if item.key}<kbd>{item.key}</kbd>{/if}
+                  </button>
+                {/each}
+              {:else}
               <div class="sub" role="none" onpointerenter={() => (sub = sec.group ?? null)}>
                 <button role="menuitem" aria-haspopup="menu" aria-expanded={sub === sec.group} class:active={sub === sec.group} onclick={() => (sub = sec.group ?? null)}>
                   <span>{sec.group}</span><span class="arrow" aria-hidden="true">▸</span>
@@ -98,6 +105,7 @@
                   </div>
                 {/if}
               </div>
+              {/if}
             {/each}
           {:else}
             {#each m.items as item}

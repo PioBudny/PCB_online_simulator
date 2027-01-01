@@ -29,13 +29,15 @@
     selected: string | null;
     snapshot: (json?: string) => void;
     onedit: (id: string, x: number, y: number) => void;
+    /** A double click on a part, a wire or copper. */
+    onopen: (id: string, x: number, y: number) => void;
     messages: Msg[];
     /** Overlays (current flow and values, voltage and logic levels, heat, warnings, pin labels) and the logic levels
      *  of the nets. */
     settings?: Settings;
     levels?: Levels | null;
   };
-  let { circuit, result, selected = $bindable(), snapshot, onedit, messages, settings, levels = null }: Props = $props();
+  let { circuit, result, selected = $bindable(), snapshot, onedit, onopen, messages, settings, levels = null }: Props = $props();
   const logic = $derived(settings?.showVoltage ? levels : null);
   /** Logic level of a drawn net (by its first part pin). */
   const netLevel = (g: { pins: string[] }) => {
@@ -159,7 +161,8 @@
     return [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
   }
   /** Fits the whole schematic into the view. */
-  export function resetView() {
+  export const resetView = () => { vb = home(); };
+  function home() {
     const [x0, y0, x1, y1] = bbox();
     const r = svg?.getBoundingClientRect();
     const aspect = r && r.height ? r.width / r.height : 1.5;
@@ -167,7 +170,21 @@
     let h = Math.max(20, y1 - y0 + 8);
     if (w / h < aspect) w = h * aspect;
     else h = w / aspect;
-    vb = { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h };
+    return { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h };
+  }
+  /** Nearer (k > 1) or farther, round the middle of the view; how near it is (1: everything is in view). */
+  export function zoom(k: number) {
+    const w = Math.min(200, Math.max(8, vb.w / k)), f = w / vb.w;
+    vb = { x: vb.x + (vb.w * (1 - f)) / 2, y: vb.y + (vb.h * (1 - f)) / 2, w, h: vb.h * f };
+  }
+  export const level = () => (svg ? home().w / vb.w : 1);
+  /** A double click: into a block, to the window of a part, or to the name of a label. */
+  function twice(e: MouseEvent) {
+    const p = toGrid(e), hit = inBox({ a: p, b: p })[0];
+    if (!hit || wireStart) return;
+    if (hit.startsWith('$S')) enter(hit);
+    else if (hit.startsWith('$')) rename(e, hit);
+    else if (!symbolOf(circuit.parts.find((q) => q.id === hit)!.type).controls) (hover = null), onopen(hit, e.clientX, e.clientY);
   }
   export function cancel() {
     wireStart = null;
@@ -519,7 +536,7 @@
     onpointerup={up}
     onpointercancel={up}
     onlostpointercapture={up}
-    ondblclick={(e) => { const p = toGrid(e), hit = inBox({ a: p, b: p }).find((r) => r.startsWith('$S')); if (hit) enter(hit); }}
+    ondblclick={twice}
     oncontextmenu={(e) => e.preventDefault()}
   >
     <defs>
@@ -702,7 +719,7 @@
     {#if status}<span class="error">{status}</span>
     {:else if wireStart}{tr('Click another pin or a wire to connect · Esc cancels')}{branch ? tr(' · Del deletes the selected wire') : ''}
     {:else if multi.length}{tr`${multi.length} selected · drag one to move them all · arrows move · R rotate · F mirror · Del delete`}
-    {:else}{tr('Click a pin or a wire, then another pin or wire to connect · drag on empty space to select several (Shift adds) · right button drags the view · R rotate · F mirror · Del delete')}{/if}
+    {:else}{tr('Click a pin or a wire, then another pin or wire to connect · drag on empty space to select several (Shift adds) · right button drags the view · R rotate · F mirror · Del delete')} · {tr('a double click opens the window of a part')}{/if}
   </p>
 
   {#if hover}

@@ -51,3 +51,19 @@ export function printOf(inst: PartInst): Pt[][] {
   ];
 }
 export const PRINT = mm(0.15);
+
+/** The plus and the minus of a part that must not be turned round, beside its legs: for the drawing of the board while it is
+ *  being designed. */
+export function signsOf(inst: PartInst): { x: number; y: number; sign: '+' | '−' }[] {
+  const def = PART[inst.type], led = inst.type === 'led' || inst.type === 'irled';
+  if (!def || def.place === 'top') return [];
+  const plus = def.pins.find((p) => p.tag === '+' || p.id === 'pos' || p.id === 'vbus' || (led && p.id === 'a')), minus = def.pins.find((p) => p.tag === '−' || p.id === 'neg' || (plus?.id === 'vbus' && p.id === 'gnd') || (led && p.id === 'k') || (inst.type === 'buzzer' && p.id === 'm'));
+  if (!plus) return [];
+  const pads = footprintOf(inst).pads.map((q) => ({ pin: q.pin, w: q.w, ...toBoard(inst, q.x, q.y) })), a = area(inst), cx = (a.x0 + a.x1) / 2, cy = (a.y0 + a.y1) / 2;
+  const wide = a.x1 - a.x0 >= a.y1 - a.y0;
+  return ([[plus, '+'], [minus, '−']] as const).flatMap(([pin, sign]) => {
+    const p = pin && pads.find((q) => q.pin === pin.id);
+    if (!p) return [];
+    return [wide ? { x: p.x > cx ? a.x1 + 0.3 : a.x0 - 0.3, y: p.y, sign } : { x: p.x, y: p.y > cy ? a.y1 + 0.3 : a.y0 - 0.3, sign }];
+  });
+}

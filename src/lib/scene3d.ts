@@ -1070,6 +1070,12 @@ export class Scene3D {
     this.controls.update();
   }
 
+  /** Nearer (k > 1) or farther. */
+  zoom(k: number) {
+    const d = this.camera.position.clone().sub(this.controls.target), far = Math.min(this.controls.maxDistance, Math.max(this.controls.minDistance, d.length() / k));
+    this.camera.position.copy(this.controls.target).add(d.setLength(far));
+    this.controls.update();
+  }
   /** Pins only (overlay): the bodies of the parts on the boards are hidden, their legs and a labeled ring at each
    *  pin are shown. Instruments stay as they are. */
   private pinsOnly = false;

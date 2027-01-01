@@ -8,11 +8,13 @@
   import { ALIGN, GRIDS, ROUTE_MODES, SHAPES, STEPS, TOOLS, VIAS, WIDTHS, type BoardTool, type ToolName } from '../lib/pcb/tool.svelte';
   import Drop, { type DropItem } from './Drop.svelte';
   import { inBar } from './TopBar.svelte';
+  import { offBoard } from '../lib/pcb/footprints';
   import { airwires } from '../lib/pcb/ratsnest';
   import type { Circuit } from '../lib/circuit';
 
-  let { tool, settings = $bindable(), circuit, onedit, flat = true }: { /** The 2D view. */ flat?: boolean; tool: BoardTool; settings: Settings; circuit: Circuit; onedit: (id: string, x: number, y: number) => void } = $props();
+  let { tool, settings = $bindable(), circuit, onedit, flat = true, selected = null }: { selected?: string | null; /** The 2D view. */ flat?: boolean; tool: BoardTool; settings: Settings; circuit: Circuit; onedit: (id: string, x: number, y: number) => void } = $props();
   const pcb = $derived(circuit.pcb!);
+  const picked = $derived(!!selected && !tool.group.length && circuit.parts.some((p) => p.id === selected && !offBoard(p.type)));
   const left = $derived(airwires(circuit).length);
   const width = $derived(+toMm(tool.routing?.from.w ?? tool.widthFor()).toFixed(3));
   const widths = $derived([...new Set([...WIDTHS, pcb.rules.track, pcb.rules.power, width])].sort((a, b) => a - b));
@@ -72,14 +74,16 @@
 <div class="tools" role="toolbar" aria-label={tr('Drawing tools')} use:inBar>
   {#each TOOLS as t (t.id)}
     <div class="tool" class:on={tool.tool === t.id}>
-      <button class:on={tool.tool === t.id} aria-pressed={tool.tool === t.id} aria-label={tr(t.name)} title="{tr(t.name)} ({t.key}) · {tr(t.hint)}" data-tool={t.id} onclick={() => tool.pick(t.id)}>
+      <button class:on={tool.tool === t.id} aria-pressed={tool.tool === t.id} aria-label={tr(t.name)} data-tool={t.id} onclick={() => tool.pick(t.id)}>
         <svg viewBox="0 0 20 20" aria-hidden="true">{@html ICONS[t.id]}</svg>
+        <span class="tip" aria-hidden="true"><b>{tr(t.name)}</b> <kbd>{t.key}</kbd><br />{tr(t.hint)}</span>
       </button>
       {#if more[t.id]}<Drop id={t.id} title={tr`More: ${tr(t.name)}`} items={more[t.id]!} />{/if}
     </div>
   {/each}
-  <button aria-label={tr('Lay all tracks')} title={tr('Lays all connections that are missing by itself (autorouter)')} data-tool="auto" class:on={!!tool.auto} onclick={() => (tool.auto ? tool.cancel() : tool.autorun())}>
+  <button aria-label={tr('Lay all tracks')} data-tool="auto" class:on={!!tool.auto} onclick={() => (tool.auto ? tool.cancel() : tool.autorun())}>
     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16h4l3-5h3" /><path d="M14 3l1 2.6 2.6 1-2.6 1L14 10.2 13 7.6l-2.6-1 2.6-1z" fill="currentColor" stroke="none" /></svg>
+    <span class="tip" aria-hidden="true"><b>{tr('Lay all tracks')}</b><br />{tr('Lays all connections that are missing by itself (autorouter)')}</span>
   </button>
 </div>
 
@@ -165,6 +169,8 @@
     <span class="hint">{tr('Click two pads, or a terminal of an instrument and a pad')}</span>
   {:else if tool.tool === 'measure'}
     <span class="hint">{tr('Click two places')}</span>
+  {:else if picked}
+    <span class="hint" data-hint="part">{tr('Click one of its pads: a track starts there · double click: its window · R: turn')}</span>
   {:else if tool.group.length}
     <span>{tr`${tool.group.length} selected`}</span>
   {/if}
@@ -209,6 +215,11 @@
   .tools button[data-tool] { width: 1.85rem; height: 1.85rem; padding: 0.22rem; border: none; border-radius: 5px; background: none; }
   .tools button[data-tool]:hover { background: var(--hover); }
   .tools button[data-tool].on { background: var(--accent); color: var(--on-accent); }
+  .tools button[data-tool] { position: relative; }
+  /* The name of a tool shows at once, not after the browser's pause. */
+  .tip { display: none; position: absolute; z-index: 30; top: calc(100% + 5px); left: 0; width: max-content; max-width: 19rem; padding: 0.35rem 0.6rem; border: 1px solid var(--control-line); border-radius: 6px; background: var(--surface); color: var(--fg); box-shadow: 0 4px 12px var(--shadow); font-size: 0.76rem; line-height: 1.35; text-align: left; white-space: normal; pointer-events: none; }
+  .tip kbd { font: inherit; opacity: 0.65; }
+  button:hover > .tip, button:focus-visible > .tip { display: block; }
   .tools svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .status { position: absolute; z-index: 2; left: 0.6rem; bottom: 0.5rem; max-width: calc(100% - 15.5rem); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.25rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
   .status label { display: flex; align-items: center; gap: 0.3rem; color: var(--muted); }

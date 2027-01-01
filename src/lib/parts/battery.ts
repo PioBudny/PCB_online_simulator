@@ -22,7 +22,7 @@ const RED = clipLead(1.2, 4.6, POS[0]);
 const BLACK = clipLead(0.7, 3.6, NEG[0]);
 const RED2D = 'M0.4 -5.2 C-1.4 -5.2 -0.6 -3.2 3.2 -2.4';
 const BLACK2D = 'M0.4 -4.6 C-0.9 -4.6 -0.9 -3 1.2 -2.4';
-const sockets: El[] = [{ jack: NEG, color: '#1a1a1a' }, { jack: POS, color: '#c81e1e' }];
+const sockets: El[] = [{ text: '−', at: [NEG[0], -1.9], size: 0.8, fill: '#e6e8ea', anchor: 'middle' }, { text: '+', at: [POS[0], -1.9], size: 0.8, fill: '#ff8a80', anchor: 'middle' }, { jack: NEG, color: '#1a1a1a' }, { jack: POS, color: '#c81e1e' }];
 
 export const battery = {
   type: 'battery',

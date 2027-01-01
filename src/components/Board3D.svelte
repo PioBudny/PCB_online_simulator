@@ -31,13 +31,15 @@
     selected: string | null;
     snapshot: (json?: string) => void;
     onedit: (id: string, x: number, y: number) => void;
+    /** A double click on a part, a wire or copper. */
+    onopen: (id: string, x: number, y: number) => void;
     messages: Msg[];
     /** Dark theme: dark desk and background. */
     dark?: boolean;
     /** Logic levels of the nets (logic overlay), when worked out. */
     levels?: Levels | null;
   };
-  let { circuit, result, settings = $bindable(), tool, selected = $bindable(), snapshot, onedit, messages, dark = false, levels = null }: Props = $props();
+  let { circuit, result, settings = $bindable(), tool, selected = $bindable(), snapshot, onedit, onopen, messages, dark = false, levels = null }: Props = $props();
 
   let canvas: HTMLCanvasElement, view: HTMLDivElement, front: HTMLCanvasElement;
   /** The 2D board's picture, laid on the board: the drawing tools, the overlays and the copper by layers. */
@@ -81,6 +83,14 @@
   }
 
   export const resetView = () => scene?.resetView();
+  export const zoom = (k: number) => scene?.zoom(k);
+  /** A double click: the window of what lies there. */
+  function twice(e: MouseEvent) {
+    if (!scene || (tool.tool !== 'select' && !tool.once)) return;
+    const hit = scene.pick(e), id = hit.terminal ? undefined : hit.part ?? hit.wire ?? (hit.point ? tool.under(hit.point) : undefined);
+    if (!id || controlOf(hit)) return;
+    cancel(), (hover = null), onopen(id, e.clientX, e.clientY);
+  }
   export const cancel = (): boolean => {
     if (drag?.moved) return tool.cancel();
     if (!wireStart) return tool.cancel();
@@ -227,6 +237,8 @@
     if (scene) (scene.speed = settings.currentSpeed), (scene.dotSize = settings.dotSize ?? 1), scene.setLook({ glow: settings.ledGlow ?? 1, shadows: settings.shadows ?? true });
   });
 
+  /** A click on a pad of the part that was selected already starts a track there. */
+  let chosenBefore = false;
   function down(e: PointerEvent) {
     if (e.button === 2) right = { x: e.clientX, y: e.clientY };
     if (e.button !== 0 || !scene) return;
@@ -245,6 +257,7 @@
     } else if (t) endClick({ ...t.pos, on: hit.terminal });
     else if (hit.part) {
       const inst = circuit.parts.find((p) => p.id === hit.part)!;
+      chosenBefore = selected === inst.id;
       selected = inst.id;
       wireStart = null;
       drag = { id: inst.id, from: { x: e.clientX, y: e.clientY }, moved: false };
@@ -350,6 +363,8 @@
       else {
         tool.drag = null;
         if (inst) pressUp(inst, false, snapshot);
+        const p = chosenBefore && inst && !offBoard(inst.type) ? scene?.at(e) : null;
+        if (p) tool.startAt(p);
       }
       drag = null;
     }
@@ -380,12 +395,13 @@
     onpointerup={up}
     onpointercancel={up}
     onwheel={wheel}
+    ondblclick={twice}
     onpointerleave={() => (sheet?.leave(), (hover = null), (lit = null), (cursor = undefined), scene?.peek(null), scene?.showEndRing(null))}
     style:cursor={cursor}
     oncontextmenu={(e) => e.preventDefault()}
   >
     <canvas bind:this={canvas} aria-label={tr('Board in 3D')}></canvas>
-    <Board bind:this={sheet} {plate} {circuit} {result} {settings} {tool} {levels} bind:selected {snapshot} {onedit} {messages} />
+    <Board bind:this={sheet} {plate} {circuit} {result} {settings} {tool} {levels} bind:selected {snapshot} {onedit} {onopen} {messages} />
     <canvas class="front" bind:this={front} aria-hidden="true"></canvas>
   </div>
   {#if hover}

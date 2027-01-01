@@ -1,4 +1,5 @@
 import { lang, tr } from './i18n';
+import type { Mend } from './mend';
 import { pinPositions, type Circuit, type PartInst, type Pt } from './circuit';
 import { e12Above, forward, ledResistor, wiringHints, type WiringHints } from './hints';
 import { LIKE } from './parts/discretes';
@@ -14,7 +15,7 @@ import { GATE_SHOWN, SHOWN, STAGES, hertz, oscillators } from './crystal';
 
 /** A diagnostic: what happened and why (`text`), and what to change (`fix`). `part` is the part it is about (shown in its hover tip),
  *  `wire` the cable, `track` the track, via or area it is about, `at` the spot on the board. */
-export type Msg = { track?: string; rule?: string; level: 'error' | 'warn' | 'info'; text: string; fix?: string; part?: string; wire?: string; at?: Pt; /** Turning this part round (`swapLegs`) puts it right. */ swap?: string };
+export type Msg = { track?: string; rule?: string; level: 'error' | 'warn' | 'info'; text: string; fix?: string; part?: string; wire?: string; at?: Pt; /** Turning this part round (`swapLegs`) puts it right. */ swap?: string; /** What one click does about it (mend.ts). */ mend?: Mend };
 
 /** A resistor with this many times its rated power burns: it is drawn scorched (the simulation keeps its resistance). */
 const BURNS = 4;
@@ -61,6 +62,11 @@ const amps = (i: number) => si(Math.abs(i), 'A');
 
 /** The highest voltage between two nodes of the circuit now. */
 const span = (r: Result) => Math.max(0, ...Object.values(r.v)) - Math.min(0, ...Object.values(r.v));
+/** The same as a change: the resistor in series gets the value. */
+function ledMend(led: PartInst, volts: number, series?: PartInst, reset = false): { mend?: Mend } {
+  const vf = forward(led), r = ledResistor(Math.max(volts, vf), vf);
+  return series && +series.p.resistance < r ? { mend: { kind: 'set', part: series.id, p: { resistance: r }, reset } } : {};
+}
 /** What to do about an LED with too much current: the resistor to change, or the one to add. */
 function ledFix(led: PartInst, volts: number, series?: PartInst) {
   const vf = forward(led);
@@ -87,12 +93,12 @@ export function diagnose(c: Circuit, r: Result, wiring: WiringHints = wiringHint
     const i = r.partI[inst.id]?.[0] ?? 0;
     const v = (pin: string) => r.pinV[`${inst.id}.${pin}`] ?? 0;
     if (inst.type === 'irled' && r.failed.has(inst.id))
-      out.push({ part: inst.id, level: 'error', at: pins[0], text: tr`${name} burnt out from too much current (${burnReason(c, r, inst.id)}; rated 100 mA).`, fix: `${ledFix(inst, wiring.top || span(r), wiring.series.get(inst.id))} ${tr('Then Reset the simulation.')}` });
+      out.push({ part: inst.id, level: 'error', at: pins[0], text: tr`${name} burnt out from too much current (${burnReason(c, r, inst.id)}; rated 100 mA).`, fix: `${ledFix(inst, wiring.top || span(r), wiring.series.get(inst.id))} ${tr('Then Reset the simulation.')}`, ...ledMend(inst, wiring.top || span(r), wiring.series.get(inst.id), true) });
     else if (inst.type === 'led') {
       if (r.failed.has(inst.id))
-        out.push({ part: inst.id, level: 'error', at: pins[0], text: tr`${name} burnt out from too much current (${burnReason(c, r, inst.id)}; rated 20 mA).`, fix: `${ledFix(inst, wiring.top || span(r), wiring.series.get(inst.id))} ${tr('Then Reset the simulation.')}` });
+        out.push({ part: inst.id, level: 'error', at: pins[0], text: tr`${name} burnt out from too much current (${burnReason(c, r, inst.id)}; rated 20 mA).`, fix: `${ledFix(inst, wiring.top || span(r), wiring.series.get(inst.id))} ${tr('Then Reset the simulation.')}`, ...ledMend(inst, wiring.top || span(r), wiring.series.get(inst.id), true) });
       else if (i > 0.03)
-        out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name}: ${amps(i)} flows, but the LED is rated for about 20 mA.`, fix: ledFix(inst, wiring.top || span(r), wiring.series.get(inst.id)) });
+        out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name}: ${amps(i)} flows, but the LED is rated for about 20 mA.`, fix: ledFix(inst, wiring.top || span(r), wiring.series.get(inst.id)), ...ledMend(inst, wiring.top || span(r), wiring.series.get(inst.id), false) });
       else if (v('k') - v('a') > 1)
         out.push({ part: inst.id, level: 'info', at: pins[0], text: tr`${name} is reversed and does not light.`, fix: tr('Its plus leg (anode) must be on the side of the battery’s plus. Use “Swap its legs” here or in its window (right-click); turning it with R takes its tracks along.'), swap: inst.id });
     }
@@ -183,9 +189,9 @@ export function diagnose(c: Circuit, r: Result, wiring: WiringHints = wiringHint
     const watts = power(c, r, inst.id);
     const rated = wattsOf(inst);
     if (watts > BURNS * rated)
-      out.push({ part: inst.id, level: 'error', at: pins[0], text: tr`${name} is burning: ${si(watts, 'W')}, rated ${si(rated, 'W')}.`, fix: tr`Use at least ${ohm(cooler(inst, i))}.` });
+      out.push({ part: inst.id, level: 'error', at: pins[0], text: tr`${name} is burning: ${si(watts, 'W')}, rated ${si(rated, 'W')}.`, fix: tr`Use at least ${ohm(cooler(inst, i))}.`, mend: { kind: 'set', part: inst.id, p: { resistance: cooler(inst, i) }, reset: true } });
     else if (watts > rated)
-      out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name} is overheating: ${si(watts, 'W')}, rated ${si(rated, 'W')}.`, fix: tr`Use at least ${ohm(cooler(inst, i))}.` });
+      out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name} is overheating: ${si(watts, 'W')}, rated ${si(rated, 'W')}.`, fix: tr`Use at least ${ohm(cooler(inst, i))}.`, mend: { kind: 'set', part: inst.id, p: { resistance: cooler(inst, i) } } });
     const limit = max ?? 0.1;
     if (isBipolar(inst.type) && Math.abs(i) > limit)
       out.push({ part: inst.id, level: 'warn', at: pins[0], text: tr`${name}: collector current ${amps(i)} exceeds the transistor's ${amps(limit)} limit.`, fix: tr('Use a larger load resistance, or a stronger transistor (2N2222, a MOSFET).') });

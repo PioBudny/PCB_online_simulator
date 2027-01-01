@@ -168,7 +168,7 @@ export function wiringHints(c: Circuit): WiringHints {
         if (!r || r.type !== 'resistor') continue;
         out.series.set(inst.id, r);
         if (top && top / +r.p.resistance < DIM)
-          msgs.push({ ...about, level: 'info', text: tr`${name(inst)} is too dim to see: ${r.id} (${ohm(+r.p.resistance)}) lets almost no current through.`, fix: tr`Change ${r.id} to about ${ohm(ledResistor(top, forward(inst)))}.` });
+          msgs.push({ ...about, level: 'info', text: tr`${name(inst)} is too dim to see: ${r.id} (${ohm(+r.p.resistance)}) lets almost no current through.`, fix: tr`Change ${r.id} to about ${ohm(ledResistor(top, forward(inst)))}.`, mend: { kind: 'set', part: r.id, p: { resistance: ledResistor(top, forward(inst)) } } });
         break;
       }
 
@@ -185,7 +185,7 @@ export function wiringHints(c: Circuit): WiringHints {
     }
 
     if (PART[inst.type].group === 'Sources' && !els.length && c.wires.some((w) => [w.a.on, w.b.on].some((o) => o?.startsWith(`${inst.id}.`))))
-      msgs.push({ ...about, level: 'info', text: tr`${name(inst)}: the output is off, so the circuit gets no power from it.`, fix: tr('Switch it on with the buttons on its front panel.') });
+      msgs.push({ ...about, level: 'info', text: tr`${name(inst)}: the output is off, so the circuit gets no power from it.`, fix: tr('Switch it on with the buttons on its front panel.'), ...('power' in inst.p && { mend: { kind: 'set' as const, part: inst.id, p: { power: 1 } } }) });
   }
 
   // CMOS inputs that nothing drives, one message per chip (a chip without power has its own message).

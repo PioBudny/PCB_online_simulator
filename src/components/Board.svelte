@@ -16,6 +16,7 @@
   import Tip from './Tip.svelte';
   import { picture } from '../lib/image';
   import { circuitNets, netMembers, netOf } from '../lib/nets';
+  import { signsOf } from '../lib/pcb/silk';
   import { hiddenPins, pinLabels, pinsOnlyHides } from '../lib/pins';
   import { LEVEL_NAMES, type Levels } from '../lib/levels';
   import { heatAlpha, heatColor, heatOf, partCurrent, pinWarnings, trackLimit, voltColor, voltRange, wireWidth } from '../lib/overlays';
@@ -50,6 +51,8 @@
     snapshot: (json?: string) => void;
     /** Opens the window of a part, wire, track… next to the mouse. */
     onedit: (id: string, x: number, y: number) => void;
+    /** A double click on a part, a wire or copper. */
+    onopen: (id: string, x: number, y: number) => void;
     /** Diagnostics, shown in the hover tips. */
     messages: Msg[];
     /** Logic levels of the nets (logic overlay), when worked out. */
@@ -57,7 +60,7 @@
     /** The picture lies on the board of the 3D view. */
     plate?: Plate;
   };
-  let { circuit, result, settings, tool, selected = $bindable(), snapshot, onedit, messages, levels = null, plate }: Props = $props();
+  let { circuit, result, settings, tool, selected = $bindable(), snapshot, onedit, onopen, messages, levels = null, plate }: Props = $props();
   /** The circuit as plain data, and as it is shown: with what is being dragged. */
   const plain = $derived($state.snapshot(circuit) as Circuit);
   const shown = $derived(tool.draft ?? plain);
@@ -149,7 +152,7 @@
     const [x0, y0, x1, y1] = [Math.min(...rs.map((r) => r.x0)), Math.min(...rs.map((r) => r.y0)), Math.max(...rs.map((r) => r.x1)), Math.max(...rs.map((r) => r.y1))];
     // Clear of what lies over the view (pixels): the tools on the left, the layers on the right, the bars above and below.
     const box = svg?.getBoundingClientRect(), [w, h] = [box?.width || innerWidth - 240, box?.height || innerHeight - 40], wide = w > 700;
-    const [l, r, t, b] = wide ? [62, 218, 50, 52] : [20, 20, 50, 52];
+    const [l, r, t, b] = wide ? [62, settings.layerBox ? 218 : 62, 50, 52] : [20, 20, 50, 52];
     const s = Math.max(1, Math.min((w - l - r) / (x1 - x0), (h - t - b) / (y1 - y0)));
     return { x: (x0 + x1) / 2 - (l + (w - l - r) / 2) / s, y: (y0 + y1) / 2 - (t + (h - t - b) / 2) / s, w: w / s, h: h / s };
   }
@@ -245,6 +248,28 @@
   onMount(() => void (plate || (vb = home())));
   export function resetView() {
     vb = home();
+  }
+  /** Nearer (k > 1) or farther, round the middle of the view; how near it is (1: everything is in view). */
+  export function zoom(k: number) {
+    const w = Math.min(260, Math.max(2, vb.w / k)), f = w / vb.w;
+    vb = { x: vb.x + (vb.w * (1 - f)) / 2, y: vb.y + (vb.h * (1 - f)) / 2, w, h: vb.h * f };
+  }
+  export const level = () => (svg ? home().w / vb.w : 1);
+  /** A click on a pad of the part that was selected already: a track starts there (see `up`). */
+  let chosenBefore = false;
+  /** The part over a place (the view has the mouse during a press, so the event does not say). */
+  const partAt = (p: Pt) => [...plain.parts].reverse().find((q) => { const a = area(q); return p.x >= a.x0 && p.x <= a.x1 && p.y >= a.y0 && p.y <= a.y1 && (offBoard(q.type) || near(q)); })?.id;
+  /** A double click: the window of what lies there; while drawing it ends the track. */
+  function twice(e: MouseEvent) {
+    if (plate) return;
+    if (tool.tool !== 'select' && !tool.once) return tool.click({ end: true });
+    const p = toGrid(e), on = (e.target as Element).closest?.('[data-part], [data-wire]'), id = on?.getAttribute('data-part') ?? on?.getAttribute('data-wire') ?? partAt(p) ?? tool.under(p);
+    if (!id || (e.target as Element).closest?.('[data-term]')) return;
+    const inst = partOf(id);
+    if (inst && controlUnder(inst, e)) return; // a button or a knob of an instrument
+    cancel();
+    hover = null;
+    onopen(id, e.clientX, e.clientY);
   }
   export function cancel(): boolean {
     if (wireStart) return (wireStart = null), true;
@@ -355,6 +380,7 @@
     e.stopPropagation();
     const inst = partOf(id)!, g = toGrid(e);
     const ctl = controlAt(inst, localPoint(inst, g));
+    chosenBefore = selected === id && !tool.group.length;
     if (!tool.group.includes(id)) selected = id;
     // A button acts on a click; a knob turns only with the wheel (a press on it is a press on the part).
     if (ctl && !ctl.knob) {
@@ -463,6 +489,7 @@
       if (inst) pressUp(inst, false, snapshot);
       pressed = null;
       tool.group = [];
+      if (chosenBefore && inst && !offBoard(inst.type) && !real) tool.startAt(cursor);
     }
     if (tool.drag) tool.drop();
   }
@@ -476,6 +503,12 @@
     if (!wireStart) return void ((wireStart = at), (wireFrom = cursor));
     if (sameEnd(wireStart, at)) return void (wireStart = null);
     joinWire(at);
+  }
+  /** A track begun at a pad that goes to a terminal of an instrument: that is a wire, from the same pad. */
+  function fromTrack() {
+    const r = tool.routing, at = r && !r.added.size && endAt(plain, r.start);
+    if (r) tool.cancel();
+    if (at) wireStart = at;
   }
   function joinWire(at: End) {
     snapshot();
@@ -570,7 +603,7 @@
     onpointerup={up}
     onpointercancel={up}
     onpointerleave={() => ((hover = null), (hoverKey = null))}
-    ondblclick={() => tool.tool !== 'select' && tool.click({ end: true })}
+    ondblclick={twice}
     oncontextmenu={menu}
   >
     <defs>
@@ -730,6 +763,9 @@
           <text class="pin-tag" x={q.x} y={q.y - 0.38}>{q.tag}</text>
         {/each}
       {/if}
+      {#if onb && near(inst) && !real && !settings.showPinLabels && vb.w < 90}
+        {#each signsOf(inst) as s}<text class="sign" class:plus={s.sign === '+'} x={s.x} y={s.y + 0.17} data-sign={s.sign}>{s.sign}</text>{/each}
+      {/if}
       {#if onb && near(inst)}
         {@const a = area(inst)}
         <text class="ref" class:real x={(a.x0 + a.x1) / 2} y={a.y0 - 0.18}>{inst.id}</text>
@@ -780,7 +816,7 @@
           data-term={on}
           onpointerenter={(e) => ((hoverKey = on), tip(e, terminalTip(circuit, result, on)))}
           onpointerleave={() => ((hoverKey = null), (hover = null))}
-          onpointerdown={(e) => e.button === 0 && ((cursor = { x: p.x, y: p.y }), wireClick(e))}
+          onpointerdown={(e) => e.button === 0 && ((cursor = { x: p.x, y: p.y }), fromTrack(), wireClick(e))}
         />
       {/each}
     {/each}
@@ -1022,7 +1058,7 @@
   .board.real.clear.chosen { stroke: var(--accent); }
   .dots { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
   /* Seen from below everything is mirrored; its texts are turned back. */
-  .flip .overlay :global(text), .flip .ref, .flip .pin-tag, .flip .badge text, .flip .ghost text { transform: scale(-1, 1); transform-box: fill-box; transform-origin: center; }
+  .flip .overlay :global(text), .flip .ref, .flip .sign, .flip .pin-tag, .flip .badge text, .flip .ghost text { transform: scale(-1, 1); transform-box: fill-box; transform-origin: center; }
   /* In 3D, when the camera looks from behind: the texts are turned round, so that they are not read upside down. */
   .plate .overlay :global(text), .plate .ref, .plate .pin-tag, .plate .ghost text { transform: scale(var(--up, 1)); transform-box: fill-box; transform-origin: center; }
   .plate .flip .overlay :global(text), .plate .flip .ref, .plate .flip .pin-tag, .plate .flip .ghost text { transform: scale(calc(-1 * var(--up, 1)), var(--up, 1)); }
@@ -1100,6 +1136,8 @@
   .rule path { stroke: #e53935; stroke-width: 0.11; stroke-linecap: round; }
   .rule.hint circle, .rule.hint path { stroke: #1e88e5; }
   .rule.warning circle, .rule.warning path { stroke: #f08c00; }
+  .sign { font: 700 0.62px sans-serif; text-anchor: middle; fill: #aeb9c6; pointer-events: none; paint-order: stroke; stroke: #0c1514; stroke-width: 0.1px; }
+  .sign.plus { fill: #ff7b72; }
   .pin-tag { font: bold 0.42px sans-serif; text-anchor: middle; fill: #111; stroke: #fff; stroke-width: 0.12px; paint-order: stroke; pointer-events: none; }
   /* Voltage overlay (colors set on the elements, as in Falstad); a floating net is hatched and dashed light gray. */
   .wire[data-logic='Z'] { stroke: #a7adb5; stroke-dasharray: 0.2 0.25; }

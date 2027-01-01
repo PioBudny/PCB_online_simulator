@@ -260,6 +260,7 @@ test('layer stack: more layers, another build, names; own vias are kept in the b
   await expect(win.locator('[data-via-type="Blind, top"]')).toContainText('blind');
   await win.locator('[data-via-save]').click();
   await win.locator('[data-via-use]').click();
+  await page.getByRole('button', { name: 'Layers' }).first().click();
   await expect(page.locator('[data-layer-button="1"]')).toHaveText('Ground');
   // The via tool has it in hand.
   await clickAt(page, 6, 10);

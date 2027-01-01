@@ -1,9 +1,11 @@
 // The findings of the design rule check in words: for the Problems list, the marks on the board and their tips.
 import type { Circuit } from '../circuit';
 import { tr } from '../i18n';
+import type { Mend } from '../mend';
 import type { Msg } from '../messages';
 import type { Violation } from './drc';
 import { drc } from './drc';
+import { toMm } from './types';
 
 const n = (x?: number) => `${+(x ?? 0).toFixed(2)} mm`;
 
@@ -36,14 +38,29 @@ export function violationText(c: Circuit, v: Violation): { text: string; fix: st
   }
 }
 
+/** What one click can do about a finding. */
+function mendOf(c: Circuit, v: Violation): Mend | undefined {
+  const b = c.pcb!, ref = v.refs[0], via = b.vias.find((x) => x.id === ref), up = (x: number) => Math.ceil(x * 100 - 1e-6) / 100;
+  switch (v.rule) {
+    case 'width': return b.tracks.some((t) => t.id === ref) ? { kind: 'width', track: ref, w: v.least! } : undefined;
+    case 'drill': case 'ring': {
+      if (!via) return;
+      const h = Math.max(toMm(via.h), v.rule === 'drill' ? v.least! : 0);
+      return { kind: 'via', via: ref, h: up(h), d: up(Math.max(toMm(via.d), up(h) + 2 * (v.rule === 'ring' ? v.least! : b.rules.ring))) };
+    }
+    case 'dangling': return { kind: 'erase', id: `t:${ref}` };
+    case 'outside': return ref.startsWith('c:') ? { kind: 'erase', id: ref } : { kind: 'inside', part: ref };
+    case 'overlap': return { kind: 'aside', part: v.refs[1] };
+  }
+}
 /** The findings as messages; missing connections come as one. */
 export function drcMessages(c: Circuit): Msg[] {
   const list = drc(c), missing = list.filter((v) => v.rule === 'missing');
   const out = list.filter((v) => v.rule !== 'missing').map((v): Msg => {
     const t = violationText(c, v), part = c.parts.find((p) => p.id === v.refs[0].split('.')[0])?.id, track = v.refs.find((r) => /^[tv]\d+$/.test(r) && [...c.pcb!.tracks, ...c.pcb!.vias].some((x) => x.id === r));
-    return { level: v.severity === 'error' ? 'error' : 'warn', ...t, rule: v.rule, at: v.at, ...(track ? { track } : part && { part }) };
+    return { level: v.severity === 'error' ? 'error' : 'warn', ...t, rule: v.rule, at: v.at, ...(mendOf(c, v) && { mend: mendOf(c, v) }), ...(track ? { track } : part && { part }) };
   });
-  if (missing.length === 1) out.push({ level: 'info', ...violationText(c, missing[0]), rule: 'missing', at: missing[0].at });
-  else if (missing.length) out.push({ level: 'info', text: tr`${missing.length} connections are not laid yet.`, fix: tr('Draw the tracks (X), or let the autorouter do it.'), rule: 'missing', at: missing[0].at });
+  if (missing.length === 1) out.push({ level: 'info', ...violationText(c, missing[0]), rule: 'missing', at: missing[0].at, mend: { kind: 'route' } });
+  else if (missing.length) out.push({ level: 'info', text: tr`${missing.length} connections are not laid yet.`, fix: tr('Draw the tracks (X), or let the autorouter do it.'), rule: 'missing', at: missing[0].at, mend: { kind: 'route' } });
   return out;
 }

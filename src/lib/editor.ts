@@ -2,6 +2,7 @@
 import { tr } from './i18n';
 import { terminal, type Circuit, type End, type PartInst } from './circuit';
 import { PART } from './parts';
+import { pinText } from './parts/names';
 import { nameOf } from './parts/names';
 import { si } from './parts/format';
 import type { Result } from './simulate';
@@ -22,8 +23,8 @@ export const sameEnd = (a: End, b: End) => a.on === b.on;
 
 /** Hover tip of an instrument terminal: its name and voltage. */
 export function terminalTip(c: Circuit, r: Result, on: string) {
-  const v = r.pinV[on];
-  return `${tr(terminal(c, on)?.name ?? on)}${v === undefined ? '' : ` · ${si(v, 'V')}`}`;
+  const v = r.pinV[on], [id, pin] = on.split('.'), def = PART[c.parts.find((p) => p.id === id)?.type ?? ''], name = def?.pins.find((p) => p.id === pin)?.name;
+  return `${name ? `${nameOf(def)}: ${pinText(def, name)}` : on}${v === undefined ? '' : ` · ${si(v, 'V')}`}`;
 }
 
 /** Mouse down on a part with a `press` behavior (push button held down). */

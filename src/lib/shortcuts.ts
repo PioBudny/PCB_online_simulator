@@ -8,6 +8,10 @@ import type { View } from './parts/types';
 
 export type Shortcuts = {
   help(): void;
+  /** Ctrl+K: the list of all commands. */
+  commands(): void;
+  /** Home: everything in view. */
+  fit(): void;
   /** Opens the Save window. */
   save(): void;
   /** Asks for a file to open. */
@@ -76,6 +80,7 @@ export function shortcut(e: KeyboardEvent, a: Shortcuts) {
   if (document.querySelector('dialog:modal')) return;
   if (ctrl && !e.shiftKey && key === 's') return a.save();
   if (ctrl && !e.shiftKey && key === 'o') return e.preventDefault(), a.open();
+  if (ctrl && !e.shiftKey && key === 'k') return e.preventDefault(), a.commands();
   if (isField(e.target)) return;
   if (ctrl && (key === 'y' || (e.shiftKey && key === 'z'))) return e.preventDefault(), a.redo();
   if (ctrl && key === 'z') return e.preventDefault(), a.undo();
@@ -93,6 +98,7 @@ export function shortcut(e: KeyboardEvent, a: Shortcuts) {
   if (a.schematic() && a.schematicKey(e)) return;
   if (!a.schematic() && a.boardKey(e)) return;
   if (key === 'v') return a.toggleLayer();
+  if (e.key === 'Home') return e.preventDefault(), a.fit();
   const arrow = ARROWS[e.key];
   if (arrow) {
     e.preventDefault();

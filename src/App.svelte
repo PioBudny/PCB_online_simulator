@@ -44,6 +44,12 @@
   import HistoryDialog from './components/HistoryDialog.svelte';
   import { open as openVersion } from './lib/versions';
   import { MAX_PANES, MAX_TRACES, defaultSpan, exists, newPane } from './lib/scopes';
+  import Start from './components/Start.svelte';
+  import Palette, { type Command } from './components/Palette.svelte';
+  import ZoomBox from './components/ZoomBox.svelte';
+  import { placeInside, type Mend } from './lib/mend';
+  import { OVERLAYS } from './lib/overlays';
+  import { TOOLS } from './lib/pcb/tool.svelte';
   import TopBar from './components/TopBar.svelte';
   import Navigator from './components/Navigator.svelte';
   import type { DropItem } from './components/Drop.svelte';
@@ -130,7 +136,7 @@
   let stackTab = $state<'stack' | 'vias'>('stack');
   let historyOpen = $state(false);
   /** The view on the stage (2D, 3D board or schematic); the schematic view also has its own keys and actions. */
-  let board = $state<{ resetView(): void; cancel(): boolean | void; gridAt(x: number, y: number): Pt | null; spot?(type: string, at?: Pt | null): Place | undefined; onSheet?(): string; key?(e: KeyboardEvent): boolean; focus?(id: string, at?: Pt): void; rotate?(): void; remove?(): void; exportPicture?(): Picture; exportPng?(): string | undefined }>();
+  let board = $state<{ resetView(): void; zoom?(k: number): void; level?(): number; cancel(): boolean | void; gridAt(x: number, y: number): Pt | null; spot?(type: string, at?: Pt | null): Place | undefined; onSheet?(): string; key?(e: KeyboardEvent): boolean; focus?(id: string, at?: Pt): void; rotate?(): void; remove?(): void; exportPicture?(): Picture; exportPng?(): string | undefined }>();
   const onedit = (id: string, x: number, y: number) => {
     // The layer stack has a large window of its own.
     if (id === 'stack' || id === 'vias') return (stackTab = id), (stackOpen = true), (editing = null), undefined;
@@ -141,7 +147,7 @@
   $effect(() => void (tool.emcOpen = editing?.id === 'emc' || pinned.some((w) => w.id === 'emc')));
   const edits = new History();
   /** Whether there is something to redo (for the Edit menu). */
-  let canRedo = $state(false);
+  let canRedo = $state(false), canUndo = $state(false);
 
   // Each of the two circuits has its own simulation. The one that is shown runs all the time: every frame moves its
   // simulated time forward by (frame time × speed); the other one waits.
@@ -287,7 +293,7 @@
   function snapshot(json?: unknown) {
     // Called as an event handler too (e.g. a slider's focus): then the argument is the event.
     edits.push(typeof json === 'string' ? json : JSON.stringify(doc));
-    canRedo = false;
+    (canRedo = false), (canUndo = true);
   }
   function restore(d: Doc) {
     doc.pcb = d.pcb;
@@ -300,7 +306,7 @@
   function step(back: boolean) {
     const now = JSON.stringify(doc);
     const s = back ? edits.undo(now) : edits.redo(now);
-    canRedo = edits.canRedo;
+    (canRedo = edits.canRedo), (canUndo = edits.canUndo);
     if (s !== undefined) restore(JSON.parse(s));
   }
   const doUndo = () => step(true);
@@ -358,6 +364,27 @@
     if (!swapLegs(circuit, id)) (restore(before), files.tell(tr('Its pads lie unevenly, so it cannot be turned round in place.'), true));
     selected = id;
   }
+  /** The "Fix it" button of a problem. */
+  function mend(m: Mend) {
+    const b = doc.pcb.pcb!, inst = 'part' in m ? circuit.parts.find((p) => p.id === m.part) : undefined;
+    if (m.kind === 'route') return void tool.autorun();
+    if (m.kind === 'erase') return tool.remove([m.id]);
+    if (m.kind === 'inside' || m.kind === 'aside') {
+      const now = inst && ($state.snapshot(inst) as PartInst), to = now && (m.kind === 'inside' ? placeInside(plain, now) : nearestFree(plain, now, 15));
+      if (!to || !tool.change(m.part, { x: to.x, y: to.y })) files.tell(tr('There is no free place for it: make the board larger.'), true);
+      return;
+    }
+    snapshot();
+    if (m.kind === 'set') { if (inst) Object.assign(inst.p, m.p); if (m.reset) tick().then(resetSim); }
+    else if (m.kind === 'width') { const t = b.tracks.find((t) => t.id === m.track); if (t) t.w = mm(m.w); }
+    else { const v = b.vias.find((v) => v.id === m.via); if (v) (v.d = mm(m.d)), (v.h = mm(m.h)); }
+  }
+  /** A double click on something: a microcontroller opens its program, anything else its window. */
+  const onopen = (id: string, x: number, y: number) => {
+    selected = id;
+    if (PART[circuit.parts.find((p) => p.id === id)?.type ?? '']?.program) return openProgram(id);
+    onedit(id, x, y);
+  };
   function remove() {
     if (schematic) return board?.remove?.();
     const ids = tool.group.length ? tool.group : selected && selected !== 'board' ? [selected] : [];
@@ -393,7 +420,7 @@
       snapshot();
       restore(d);
       // Another project: windows and measurements of the old one's parts would pass to parts of the same names.
-      (pinned = []), (programFor = null);
+      (pinned = []), (programFor = null), (starting = false);
       guard(() => Object.values(sims).forEach((s) => s.reset()));
     },
     resetView: () => board?.resetView(),
@@ -448,13 +475,13 @@
         { label: tr('Draw a part of my own…'), action: drawPart },
         { label: tr('Save…'), key: 'Ctrl+S', action: () => (saveOpen = true) },
         { label: tr('Version history…'), action: () => (files.saveNow(), (historyOpen = true)) },
-        { label: schematic ? tr('Export schematic as PNG') : viewName === '3d' ? tr('Export 3D view as PNG') : tr('Export board as PNG'), action: () => files.exportImage('png') },
-        { label: schematic ? tr('Export schematic as SVG') : viewName === '3d' ? tr('Export 3D view as SVG') : tr('Export board as SVG'), action: () => files.exportImage('svg'), disabled: viewName === '3d' },
-        { label: tr('Export SPICE netlist (.cir)'), action: () => files.exportSpice() },
-        { label: tr('Files for production (Gerber, drill, pos)…'), action: () => (fabOpen = true), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length },
+        { group: tr('Export'), label: tr('Files for production (Gerber, drill, pos)…'), action: () => (fabOpen = true), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length },
+        { group: tr('Export'), label: tr('Export a KiCad project (.zip)'), action: () => files.exportKicad(), disabled: !doc.pcb.parts.length && !doc.sch.parts.length && !doc.pcb.pcb!.tracks.length },
+        { group: tr('Export'), label: tr('Export a 3D model (STEP)…'), action: () => (stepOpen = true), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length },
+        { group: tr('Export'), label: schematic ? tr('Export schematic as PNG') : viewName === '3d' ? tr('Export 3D view as PNG') : tr('Export board as PNG'), action: () => files.exportImage('png') },
+        { group: tr('Export'), label: schematic ? tr('Export schematic as SVG') : viewName === '3d' ? tr('Export 3D view as SVG') : tr('Export board as SVG'), action: () => files.exportImage('svg'), disabled: viewName === '3d' },
+        { group: tr('Export'), label: tr('Export SPICE netlist (.cir)'), action: () => files.exportSpice() },
         { label: tr('Look at Gerber files…'), action: () => (gerberOpen = true) },
-        { label: tr('Export a 3D model (STEP)…'), action: () => (stepOpen = true), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length },
-        { label: tr('Export a KiCad project (.zip)'), action: () => files.exportKicad(), disabled: !doc.pcb.parts.length && !doc.sch.parts.length && !doc.pcb.pcb!.tracks.length },
         { label: tr('Bill of materials…'), action: () => (bomOpen = true) },
         { label: files.copied ? tr('Link copied!') : tr('Copy link to this project'), action: () => files.copyLink() },
       ],
@@ -478,13 +505,13 @@
         { label: tr('Take all tracks off'), action: () => onBoard(() => tool.unroute()), disabled: !doc.pcb.pcb!.tracks.length },
         { label: tr('Copper area over the whole board'), action: () => onBoard(() => tool.addZone()) },
         { label: tool.flipped ? tr('Look from above') : tr('Look from below'), key: 'Shift+F', action: () => onBoard(() => tool.turnOver()) },
-        { label: tr('Track lengths…'), action: () => onBoard(() => onedit('lengths', innerWidth / 2 - 120, 90)) },
-        { label: tr('Interference (EMC)…'), action: () => onBoard(() => onedit('emc', innerWidth / 2 - 120, 90)) },
         { label: tr('Constraints and DRC…'), action: () => onBoard(() => onedit('rules', innerWidth / 2 - 180, 90)) },
-        { label: tr('Teardrops…'), action: () => onBoard(() => onedit('tear', innerWidth / 2 - 120, 90)) },
-        { label: tr('Layer stack and vias…'), action: () => ((stackTab = 'stack'), (stackOpen = true)) },
-        { label: tr('Track impedance…'), action: () => (ohmsOpen = true) },
         { label: tr('Size, layers and design rules…'), action: () => onBoard(() => onedit('board', innerWidth / 2 - 120, 90)) },
+        { group: tr('Advanced'), label: tr('Layer stack and vias…'), action: () => ((stackTab = 'stack'), (stackOpen = true)) },
+        { group: tr('Advanced'), label: tr('Track impedance…'), action: () => (ohmsOpen = true) },
+        { group: tr('Advanced'), label: tr('Track lengths…'), action: () => onBoard(() => onedit('lengths', innerWidth / 2 - 120, 90)) },
+        { group: tr('Advanced'), label: tr('Teardrops…'), action: () => onBoard(() => onedit('tear', innerWidth / 2 - 120, 90)) },
+        { group: tr('Advanced'), label: tr('Interference (EMC)…'), action: () => onBoard(() => onedit('emc', innerWidth / 2 - 120, 90)) },
       ],
     },
     { label: tr('Circuits'), items: EXAMPLES.filter((ex) => !schematic || ex.sch).map((ex) => ({ label: tr(ex.name), group: tr(ex.group), action: () => openExample(ex.name) })) },
@@ -499,32 +526,18 @@
         { label: tr('Offline version…'), action: () => (offlineOpen = true) },
       ],
     },
-    { label: tr('Help'), items: [{ label: tr('How to use…'), key: 'F1', action: () => (helpOpen = true) }] },
+    { label: tr('Help'), items: [
+      { label: tr('How to use…'), key: 'F1', action: () => (helpOpen = true) },
+      { label: tr('Search commands…'), key: 'Ctrl+K', action: () => ((paletteFirst = ''), (paletteOpen = true)) },
+      { label: tr('First steps'), action: () => ((settings.firstSteps = true), (starting = true)) },
+    ] },
   ]);
 
-  /** What can be opened around the board (the Panels button). */
-  const boardWindow = (id: string, w: number) => () => onBoard(() => onedit(id, innerWidth / 2 - w, 110));
+  /** What is shown around the board (the Panels button). */
   const panels: DropItem[] = $derived([
-    { label: tr('Beside the board') },
     { label: tr('Nets and parts'), id: 'nav', on: settings.nav, action: () => (settings.nav = !settings.nav) },
     { label: tr('Components'), id: 'panel', on: settings.panel, action: () => (settings.panel = !settings.panel) },
     { label: tr('Layers'), id: 'layerBox', on: settings.layerBox, disabled: schematic, action: () => (settings.layerBox = !settings.layerBox) },
-    { label: tr('Design') },
-    { label: tr('Size, layers and design rules…'), action: boardWindow('board', 120) },
-    { label: tr('Constraints and DRC…'), id: 'rules', action: boardWindow('rules', 180) },
-    { label: tr('Layer stack and vias…'), action: () => ((stackTab = 'stack'), (stackOpen = true)) },
-    { label: tr('Track lengths…'), action: boardWindow('lengths', 120) },
-    { label: tr('Teardrops…'), action: boardWindow('tear', 120) },
-    { label: tr('Track impedance…'), action: () => (ohmsOpen = true) },
-    { label: tr('Interference (EMC)…'), action: () => onBoard(() => onedit('emc', innerWidth / 2 - 120, 110)) },
-    { label: tr('Schematic and board: compare, carry over…'), action: () => (syncOpen = true) },
-    { label: tr('Output') },
-    { label: tr('Files for production (Gerber, drill, pos)…'), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length, action: () => (fabOpen = true) },
-    { label: tr('Look at Gerber files…'), action: () => (gerberOpen = true) },
-    { label: tr('Export a 3D model (STEP)…'), disabled: !doc.pcb.parts.length && !doc.pcb.pcb!.tracks.length, action: () => (stepOpen = true) },
-    { label: tr('Export a KiCad project (.zip)'), disabled: !doc.pcb.parts.length && !doc.sch.parts.length && !doc.pcb.pcb!.tracks.length, action: () => files.exportKicad() },
-    { label: tr('Bill of materials…'), action: () => (bomOpen = true) },
-    { label: tr('Version history…'), action: () => (files.saveNow(), (historyOpen = true)) },
   ]);
   /** Brings a part (it becomes the selected one) or a pin's net into view. */
   function find(id: string) {
@@ -548,7 +561,27 @@
     tick().then(f);
   }
 
+  // The first steps show on an empty board or schematic, and stay while the first circuit is being built.
+  let starting = $state(false);
+  const bare = $derived(!circuit.parts.length && !circuit.wires.length && !circuit.pcb?.tracks.length);
+  $effect(() => void (bare && settings.firstSteps && (starting = true)));
+  $effect(() => void (circuit.parts.length > 8 && (starting = false)));
+  const endSteps = () => ((starting = false), (settings.firstSteps = false));
+
+  let paletteOpen = $state(false), paletteFirst = $state('');
+  /** Everything Ctrl+K finds. */
+  const commands = (): Command[] => [
+    ...menus.flatMap((m) => m.items.map((i): Command => ({ label: i.label, where: i.group ? `${m.label} · ${i.group}` : m.label, key: i.key, disabled: i.disabled, action: i.action }))),
+    ...TOOLS.map((t): Command => ({ label: tr(t.name), where: tr('Drawing tools'), key: t.key, action: () => onBoard(() => tool.pick(t.id)) })),
+    ...OVERLAYS.filter((o) => o.views.includes(settings.view)).map((o): Command => ({ label: tr(o.name), where: tr('Overlays'), key: o.shortcut, action: () => (settings[o.key] = !settings[o.key]) })),
+    ...panels.filter((p) => p.action).map((p): Command => ({ label: p.label, where: tr('Panels'), disabled: p.disabled, action: p.action! })),
+  ];
+  /** Nothing gives current, so the speed of the simulation says nothing. */
+  const powered = $derived(circuit.parts.some((p) => PART[p.type]?.group === 'Sources' || PART[p.type]?.program || +(p.p.plugged ?? 0) > 0));
+
   const shortcuts: Shortcuts = {
+    commands: () => ((paletteFirst = ''), (paletteOpen = true)),
+    fit: () => board?.resetView(),
     help: () => ((optionsOpen = false), (helpOpen = true)),
     save: () => ((editing = null), (saveOpen = true)),
     open: () => picker.click(),
@@ -591,8 +624,8 @@
   <MenuBar {menus}>
     {#if failed}<span class="failed" role="status">{tr('Cannot solve this circuit – undo (Ctrl+Z)')}</span>{/if}
     {#if files.notice}<span class="notice" class:failed={files.notice.error} role={files.notice.error ? 'alert' : 'status'}>{files.notice.text}</span>{/if}
-    <Problems {messages} onpick={showProblem} onswap={swap} />
-    {#if settings.speedBar}
+    <Problems {messages} onpick={showProblem} onswap={swap} onmend={mend} />
+    {#if settings.speedBar && powered}
       <!-- Like Falstad's side bar: simulation speed and current dot speed always at hand. -->
       <label class="slider" title={tr`Simulation speed: ${si(settings.speed, 's')} of simulated time per second`}>
         <span>{tr('Speed')}</span>
@@ -615,21 +648,25 @@
     <button class="sim" title={tr('Reset the simulation (time 0, capacitors empty)')} onclick={resetSim}>{tr('↺ Reset')}</button>
     <LangPicker bind:value={settings.lang} />
   </MenuBar>
-  <TopBar bind:settings bind:overlaysOpen {panels} />
+  <TopBar bind:settings bind:overlaysOpen {panels} undo={doUndo} redo={doRedo} {canUndo} {canRedo} />
   <main>
     {#if settings.nav}<Navigator circuit={plain} {result} {selected} {schematic} {tool} {find} {onedit} close={() => (settings.nav = false)} />{/if}
     <div class="stage" role="presentation" ondragover={(e) => e.preventDefault()} ondrop={drop}>
       {#if schematic}
-        <Schematic bind:this={board} {circuit} {result} {settings} {levels} bind:selected {snapshot} {onedit} {messages} />
+        <Schematic bind:this={board} {circuit} {result} {settings} {levels} bind:selected {snapshot} {onedit} {onopen} {messages} />
       {:else if settings.view === '3d'}
         <!-- Three.js is loaded only when the 3D view is used. -->
         {#await import('./components/Board3D.svelte') then { default: Board3D }}
-          <Board3D bind:this={board} {tool} {circuit} {result} bind:settings {levels} bind:selected {snapshot} {onedit} {messages} {dark} />
+          <Board3D bind:this={board} {tool} {circuit} {result} bind:settings {levels} bind:selected {snapshot} {onedit} {onopen} {messages} {dark} />
         {/await}
-        <BoardTools {tool} bind:settings circuit={plain} {onedit} flat={false} />
+        <BoardTools {tool} bind:settings circuit={plain} {selected} {onedit} flat={false} />
       {:else}
-        <Board bind:this={board} {circuit} {result} {settings} {tool} {levels} bind:selected {snapshot} {onedit} {messages} />
-        <BoardTools {tool} bind:settings circuit={plain} {onedit} />
+        <Board bind:this={board} {circuit} {result} {settings} {tool} {levels} bind:selected {snapshot} {onedit} {onopen} {messages} />
+        <BoardTools {tool} bind:settings circuit={plain} {selected} {onedit} />
+      {/if}
+      <ZoomBox zoom={(k) => board?.zoom?.(k)} fit={() => board?.resetView()} level={board?.level?.()} />
+      {#if starting}
+        <Start circuit={plain} {result} {schematic} {add} close={endSteps} example={() => ((paletteFirst = `${tr('Circuits')} `), (paletteOpen = true))} importBoard={() => boardPicker.click()} fromSchematic={!schematic && doc.sch.parts.length ? () => (syncOpen = true) : undefined} />
       {/if}
     </div>
     <PartsPanel bind:open={settings.panel} bind:closed={settings.closedGroups} {add} library={(q) => openLibrary('parts', q)} remove={files.removeType} />
@@ -664,9 +701,10 @@
 <StackDialog bind:open={stackOpen} bind:tab={stackTab} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} chosen={tool.viaType} onuse={(id) => ((tool.viaType = id), tool.tool !== 'route' && tool.pick('via'), (stackOpen = false))} onohms={() => (ohmsOpen = true)} />
 <SyncDialog bind:open={syncOpen} doc={() => $state.snapshot(doc) as Doc}
   show={(part, where) => (where === 'sch' ? (settings.view = 'sch') : (settings.view = settings.layer), tick().then(() => (selected = part)))}
-  put={(c, route, text) => onBoard(() => (snapshot(), (doc.pcb = c), route ? tool.autorun() : files.tell(text)))} />
+  put={(c, route, text) => onBoard(() => (snapshot(), (doc.pcb = c), tick().then(() => board?.resetView()), route ? tool.autorun() : files.tell(text)))} />
 <SaveDialog bind:open={saveOpen} name={files.name} bind:format={settings.saveFormat} view={schematic ? tr('schematic') : viewName === '3d' ? tr('3D view') : tr('board')} noSvg={settings.view === '3d'} save={(name, format) => ((settings.saveFormat = format), files.save(name, format))} />
 <ImportDialog bind:open={files.reportOpen} report={files.report} />
+<Palette bind:open={paletteOpen} {commands} first={paletteFirst} />
 <OfflineDialog bind:open={offlineOpen} />
 <HelpDialog bind:open={helpOpen} importFile={(file) => files.importParts([file])} />
 

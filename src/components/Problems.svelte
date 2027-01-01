@@ -1,10 +1,11 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import type { Msg } from '../lib/messages';
+  import { mendText, type Mend } from '../lib/mend';
 
   /** The problems button of the menu bar: the number of current diagnostics, and a list of them. Picking one
    *  selects the part or wire it is about (`onpick`). */
-  let { messages, onpick, onswap }: { messages: Msg[]; onpick: (m: Msg) => void; onswap: (id: string) => void } = $props();
+  let { messages, onpick, onswap, onmend }: { messages: Msg[]; onpick: (m: Msg) => void; onswap: (id: string) => void; /** Does what `m.mend` says. */ onmend: (m: Mend) => void } = $props();
   let open = $state(false);
   let root: HTMLElement;
 
@@ -49,7 +50,8 @@
             <span class="text">{m.text}</span>
             {#if m.fix}<span class="fix"><b>{tr('Fix:')}</b> {m.fix}</span>{/if}
           </button>
-          {#if m.swap}<button class="do" data-swap={m.swap} onclick={() => ((open = false), onswap(m.swap!))}>{tr('Swap its legs')}</button>{/if}
+          {#if m.swap}<button class="do" data-swap={m.swap} onclick={() => ((open = false), onswap(m.swap!))}>{tr('Swap its legs')}</button>
+          {:else if m.mend}<button class="do" data-mend={m.mend.kind} onclick={() => ((open = false), onmend(m.mend!))}>{tr('Fix it')}{#if mendText(m.mend) !== tr('Fix it')}: {mendText(m.mend)}{/if}</button>{/if}
         </li>
       {/each}
     </ul>

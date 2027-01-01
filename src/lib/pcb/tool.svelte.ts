@@ -163,6 +163,16 @@ export class BoardTool {
     return mm(this.width ?? classOf(this.pcb, net).track);
   }
 
+  /** One track drawn without taking the tool: a click on a pad of a selected part began it, and Select comes back after it. */
+  once = $state(false);
+  startAt(p: Pt) {
+    const at = snapAt(this.bare, p, this.mask, this.grid);
+    if (at.item?.kind !== 'pad') return;
+    this.pick('route');
+    this.once = true;
+    this.mouse = at;
+    this.startRoute();
+  }
   pick(tool: ToolName) {
     this.cancel();
     this.tool = tool;
@@ -361,6 +371,7 @@ export class BoardTool {
   private endRoute() {
     const r = this.routing;
     this.routing = this.plan = null;
+    if (this.once) (this.once = false), (this.tool = 'select');
     if (!r?.added.size) return;
     const pcb = structuredClone(this.pcb), last = r.from.p;
     for (const p of [r.start, last]) splitAt(pcb, p, ALL);
