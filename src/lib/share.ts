@@ -69,13 +69,15 @@ function cleanPads(raw: unknown, count: number): Record<number, PadEdit> | undef
 const end = (e: End): End => ({ ...pt(e), on: typeof e?.on === 'string' ? e.on.slice(0, 50) : '', ...(e?.pad === true && { pad: true as const }) });
 const cleanWire = (w: Wire): Wire => ({ id: name(w.id), a: end(w.a), b: end(w.b), color: WIRE_COLORS.includes(w.color) ? w.color : 'green' });
 
-export function decode(hash: string): Doc {
+/** The document of a link; null when the link is damaged (cut short by a messenger, for example). */
+export function fromLink(hash: string): Doc | null {
   try {
     return clean(JSON.parse(unpack(hash.replace(/^#/, '')) ?? ''));
   } catch {
-    return emptyDoc();
+    return null;
   }
 }
+export const decode = (hash: string): Doc => fromLink(hash) ?? emptyDoc();
 
 /** Checks a document from outside: unknown parts, bad values and dangling wires are dropped. Throws when it is not a
  *  document at all. */

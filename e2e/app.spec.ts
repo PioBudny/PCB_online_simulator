@@ -28,6 +28,25 @@ test('pasting another link into the same tab loads it', async ({ page }) => {
   await expect(page.locator('[data-part="Q1"]')).toBeVisible();
 });
 
+test('a link cut short says so and keeps the open or the last project', async ({ page, context }) => {
+  await page.goto('/');
+  await menu(page, 'Circuits', 'Transistor switch');
+  await page.waitForTimeout(700); // the link and the autosave follow with a delay
+  const url = page.url(), told = (p: typeof page) => expect(p.getByText('This link is damaged or incomplete')).toBeVisible();
+  await page.goto(url.slice(0, -40));
+  await told(page);
+  await expect(page.locator('[data-part="Q1"]')).toBeVisible();
+  expect(page.url()).toBe(url);
+  const other = await context.newPage();
+  await other.goto(url.slice(0, -40));
+  await told(other);
+  await expect(other.locator('[data-part="Q1"]')).toBeVisible();
+  await other.waitForTimeout(700);
+  await other.goto('about:blank');
+  await other.goto('/');
+  await expect(other.locator('[data-part="Q1"]')).toBeVisible();
+});
+
 test('holding the button lights the LED in the transistor example', async ({ page }) => {
   await page.goto('/');
   await menu(page, 'Circuits', 'Transistor switch');

@@ -1316,6 +1316,7 @@ export const texts: Record<string, string> = {
   'Note': 'Nota',
   'cannot be read': 'no se puede leer',
   'The compiler stopped without a message.': 'El compilador se detuvo sin ningún mensaje.',
+  'This link is damaged or incomplete, so it was not opened. Ask for it again or for the project file.': 'Este enlace está dañado o incompleto, así que no se ha abierto. Pídelo de nuevo o pide el archivo del proyecto.',
   'The file is too large to be a circuit.': 'El archivo es demasiado grande para ser un circuito.',
   'This is not a circuit file (it is not valid JSON).': 'Esto no es un archivo de circuito (no es JSON válido).',
   'This is not a circuit file.': 'Esto no es un archivo de circuito.',

@@ -159,7 +159,7 @@ export const RULE_FIELDS: [keyof Rules, string, number, number][] = [
 
 /** The classes a net can be of: signals and power as the design rules say, high voltage, and the board's own ones. A class
  *  in `b.classes` with the id of a ready one takes its place. */
-export function classesOf(b: Pcb): NetClass[] {
+export function classesOf(b: Pick<Pcb, 'rules' | 'classes'>): NetClass[] {
   const { track, power, clear, via, drill } = b.rules, own = b.classes ?? [];
   const ready: NetClass[] = [
     { id: '', name: 'signal', track, clear, via, drill }, { id: 'power', name: 'power', track: power, clear, via, drill },
@@ -168,6 +168,35 @@ export function classesOf(b: Pcb): NetClass[] {
   return [...ready.map((c) => ({ ...c, ...own.find((o) => o.id === c.id), ...(c.id === 'power' ? { track: power } : c.id ? {} : ready[0]) })), ...own.filter((o) => !ready.some((c) => c.id === o.id))];
 }
 export const classOf = (b: Pcb, net?: Net): NetClass => { const l = classesOf(b); return (net?.cls && l.find((c) => c.id === net.cls)) || l[0]; };
+
+/** Brings classes (`ids`) of another board, with the distances between them, to the nets that go over to this one (changed in
+ *  place). Every board counts its classes k1, k2…, so the same id may be another class here: that one comes under a new id.
+ *  The function gives the class a net has here. */
+export function addClasses(b: Pcb, from: Pick<Pcb, 'rules' | 'classes' | 'between'>, ids: Iterable<string>) {
+  const used = new Set(ids), to = new Map<string, string>(), ready = ['', 'power', 'hv'];
+  const own = (x: Pick<Pcb, 'classes'>, id: string) => x.classes?.some((c) => c.id === id);
+  const values = ({ id: _, name: __, ...k }: NetClass) => JSON.stringify(Object.entries(k).sort());
+  for (const id of used) {
+    const k = classesOf(from).find((c) => c.id === id), here = classesOf(b), there = here.find((c) => c.id === id);
+    if (!k) { to.set(id, ''); continue; }
+    if (!own(from, id) && (!own(b, id) || (id !== 'hv' && k.clear <= there!.clear))) continue;
+    const same = here.find((c) => (c.name === k.name || c.name.startsWith(`${k.name}_`)) && values(c) === values(k));
+    if (same) { to.set(id, same.id); continue; }
+    let name = k.name, n = 2;
+    while (here.some((c) => c.name === name)) name = `${k.name.slice(0, 20)}_${n++}`;
+    const as = there ? nextId(b.classes ?? [], 'k') : id;
+    (b.classes ??= []).push({ ...k, id: as, name });
+    to.set(id, as);
+  }
+  const at = (id: string) => to.get(id) ?? id;
+  for (const q of from.between ?? []) {
+    if (![q.a, q.b].every((id) => used.has(id) || ready.includes(id))) continue;
+    const [x, y] = [at(q.a), at(q.b)], old = b.between?.find((o) => (o.a === x && o.b === y) || (o.a === y && o.b === x));
+    if (old) old.clear = Math.max(old.clear, q.clear);
+    else (b.between ??= []).push({ a: x, b: y, clear: q.clear });
+  }
+  return (cls?: string) => to.get(cls ?? '') ?? cls;
+}
 
 /** What a class asks for on a layer (mm). */
 export const trackOn = (k: NetClass, l: Layer) => k.on?.[l]?.track ?? k.track;

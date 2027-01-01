@@ -2,13 +2,13 @@
 // vias, areas, texts), and put in again under free names. A copy stays in the page, so it can go into another project too.
 import { designator, type Circuit, type PartInst, type Pt } from './circuit';
 import type { Pcb, Net } from './pcb/types';
-import { nextId, snap } from './pcb/types';
+import { addClasses, classOf, nextId, snap } from './pcb/types';
 import type { Place, Power, Schematic } from './schematic/types';
 import { PART } from './parts';
 
 export type Clip =
   | { kind: 'sch'; parts: PartInst[]; sch: Schematic }
-  | { kind: 'pcb'; parts: PartInst[]; pcb: Pick<Pcb, 'tracks' | 'vias' | 'zones' | 'nets'> & { texts: NonNullable<Pcb['texts']>; cuts: NonNullable<Pcb['cuts']> } };
+  | { kind: 'pcb'; parts: PartInst[]; pcb: Pick<Pcb, 'tracks' | 'vias' | 'zones' | 'nets' | 'rules' | 'classes' | 'between'> & { texts: NonNullable<Pcb['texts']>; cuts: NonNullable<Pcb['cuts']> } };
 
 const idOf = (ref: string) => ref.slice(0, ref.lastIndexOf('.'));
 
@@ -75,11 +75,11 @@ export function takePcb(c: Circuit, ids: readonly string[]): Clip | null {
   const pcb = {
     tracks: b.tracks.filter((t) => set.has(`t:${t.id}`)), vias: b.vias.filter((v) => set.has(`t:${v.id}`)), zones: b.zones.filter((z) => set.has(`z:${z.id}`)),
     texts: (b.texts ?? []).filter((t) => set.has(`s:${t.id}`)), cuts: (b.cuts ?? []).filter((k) => set.has(`c:${k.id}`)),
-    nets: [] as Net[],
+    nets: [] as Net[], rules: b.rules, classes: b.classes ?? [], between: b.between ?? [],
   };
   const used = new Set([...pcb.zones.map((z) => z.net), ...pcb.vias.map((v) => v.net)]);
   pcb.nets = b.nets.map((n) => ({ ...n, pins: n.pins.filter((r) => has.has(idOf(r))) })).filter((n) => n.pins.length || used.has(n.id));
-  if (!parts.length && !Object.values(pcb).some((l) => l !== pcb.nets && l.length)) return null;
+  if (!parts.length && ![pcb.tracks, pcb.vias, pcb.zones, pcb.texts, pcb.cuts].some((l) => l.length)) return null;
   return structuredClone({ kind: 'pcb', parts, pcb });
 }
 /** Ground and supplies are the same net wherever a copy stands; other nets of a copy are nets of their own. */
@@ -95,14 +95,20 @@ export function putPcb(c: Circuit, clip: Clip, at: Pt, grid = 0.5): string[] {
   const dx = g(at.x - (Math.min(...xs) + Math.max(...xs)) / 2), dy = g(at.y - (Math.min(...ys) + Math.max(...ys)) / 2), mv = <T extends Pt>(p: T): T => ({ ...p, x: snap(p.x + dx), y: snap(p.y + dy) });
   for (const p of known) { const id = map.get(p.id)!; c.parts.push({ ...mv(p), id }); ids.push(id); }
   const nets = new Map<string, string>(), ref = (r: string) => `${map.get(idOf(r))}${r.slice(r.lastIndexOf('.'))}`;
+  const cls = addClasses(b, pcb, pcb.nets.map((n) => n.cls ?? ''));
   for (const n of pcb.nets) {
     const pins = n.pins.filter((r) => map.has(idOf(r))).map(ref), same = common(n) ? b.nets.find((q) => q.name === n.name) : undefined;
-    if (same) { same.pins.push(...pins); nets.set(n.id, same.id); continue; }
+    if (same) {
+      same.pins.push(...pins), nets.set(n.id, same.id);
+      // The shared net keeps the larger distance of the two.
+      if (classOf(b, { ...n, cls: cls(n.cls) }).clear > classOf(b, same).clear) same.cls = cls(n.cls);
+      continue;
+    }
     if (pins.length < 2 && !common(n)) continue;
     let name = n.name, k = 2;
     while (b.nets.some((q) => q.name === name)) name = `${n.name}_${k++}`;
     const id = nextId(b.nets, 'n');
-    b.nets.push({ ...n, id, name, pins, ...(n.cls && !['', 'power', 'hv'].includes(n.cls) && !b.classes?.some((q) => q.id === n.cls) && { cls: undefined }) });
+    b.nets.push({ ...n, id, name, pins, cls: cls(n.cls) });
     nets.set(n.id, id);
   }
   for (const t of pcb.tracks) { const id = nextId(b.tracks, 't'); b.tracks.push({ ...t, id, a: mv(t.a), b: mv(t.b) }); ids.push(`t:${id}`); }
