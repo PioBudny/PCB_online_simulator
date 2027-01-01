@@ -23,6 +23,9 @@ const METRIC: Record<string, string> = { '0402': '1005', '0603': '1608', '0805':
 export function libraryName(inst: PartInst): string {
   const f = footprintOf(inst), type = inst.type, chip = METRIC[f.id];
   if (inst.pads) return `PCB_simulator:${type}`; // pads of its own
+  if (f.kicad) return f.kicad;
+  const pinRow = /^header(\d+)$/.exec(type);
+  if (pinRow) return `Connector_PinHeader_2.54mm:PinHeader_1x${pinRow[1].padStart(2, '0')}_P2.54mm_Vertical`;
   if (chip) {
     const [lib, p] = type === 'led' || type === 'irled' ? ['LED_SMD', 'LED'] : type === 'capacitor' ? ['Capacitor_SMD', 'C'] : type === 'inductor' ? ['Inductor_SMD', 'L'] : type === 'fuse' || type === 'ptc' ? ['Fuse', 'Fuse'] : ['Resistor_SMD', 'R'];
     return `${lib}:${p}_${f.id}_${chip}Metric`;
@@ -87,7 +90,7 @@ export function kicadPcb(c: Circuit, title: string): string {
     const lib = libraryName(p), [where, name] = lib.split(':');
     return ['footprint', lib, ['layer', `${S}.Cu`], uuid(), ['at', toMm(p.x), toMm(p.y), turn], ['descr', `${PART[p.type].name}${f.name ? `, ${f.name}` : ''}`],
       text('Reference', p.id, [toMm(over.x), toMm(over.y)], `${S}.SilkS`), text('Value', s.value || s.item || s.kind || PART[p.type].name, [toMm(under.x), toMm(under.y)], `${S}.Fab`),
-      ['attr', word(f.smd ? 'smd' : 'through_hole')],
+      ['attr', word(f.pads.every((q) => !q.drill) ? 'smd' : 'through_hole')],
       frame(`${S}.SilkS`, 0.12, 0.1),
       ...marksOf(p).flatMap((l) => l.slice(1).map((q, k): List => ['fp_line', xy('start', into(l[k])), xy('end', into(q)), stroke(0.12), ['layer', `${S}.SilkS`], uuid()])),
       frame(`${S}.Fab`, 0.1), frame(`${S}.CrtYd`, 0.05, 0.25),
@@ -95,7 +98,7 @@ export function kicadPcb(c: Circuit, title: string): string {
         const at = local(q.x, q.y), far = !!q.far !== back ? 'B' : 'F', ref = `${p.id}.${q.pin}`, name = nets.of(ref);
         const angle = (((-(back ? -(q.turn ?? 0) : q.turn ?? 0) - p.rot * 90) % 360) + 360) % 360, plain = q.shape === 'round';
         return ['pad', num[k] ?? q.pin, word(q.drill ? 'thru_hole' : 'smd'), word(plain ? 'circle' : q.shape === 'oval' ? 'oval' : 'roundrect'), ['at', toMm(at.x), toMm(at.y), ...(angle && !plain ? [angle] : [])], ['size', toMm(q.w), toMm(q.h)],
-          ...(q.drill ? [['drill', toMm(q.drill)] as List] : []), ['layers', ...(q.drill ? ['*.Cu', '*.Mask'] : [`${far}.Cu`, `${far}.Paste`, `${far}.Mask`])], ...(q.shape === 'rect' ? [['roundrect_rratio', 0.12] as List] : []),
+          ...(q.drill ? [['drill', ...(q.slot ? [word('oval'), ...(q.tall || q.h > q.w ? [toMm(q.drill), toMm(q.drill + q.slot)] : [toMm(q.drill + q.slot), toMm(q.drill)])] : [toMm(q.drill)])] as List] : []), ['layers', ...(q.drill ? ['*.Cu', '*.Mask'] : [`${far}.Cu`, `${far}.Paste`, `${far}.Mask`])], ...(q.shape === 'rect' ? [['roundrect_rratio', 0.12] as List] : []),
           ...(name ? [['net', nets.number(name), name] as List] : []), ['pinfunction', q.pin], ['pintype', 'passive'], ...(q.join ? [['zone_connect', q.join === 'solid' ? 2 : 0] as List] : []), uuid()];
       }),
       ...(where === 'PCB_simulator' ? [] : [['model', `\${KICAD8_3DMODEL_DIR}/${where}.3dshapes/${name}.wrl`, ['offset', ['xyz', 0, 0, 0]], ['scale', ['xyz', 1, 1, 1]], ['rotate', ['xyz', 0, 0, 0]]] as List])];

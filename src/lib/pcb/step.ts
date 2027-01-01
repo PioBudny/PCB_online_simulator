@@ -189,10 +189,10 @@ export function boardStep(c: Circuit, o: StepOptions = {}): string {
   const put = (made: Made, name: string, at = origin) => places.push({ made, name, at });
 
   // The board: round holes stay round, those that meet another opening or the edge are cut out as they are.
-  const holes = items.filter((i) => i.hole).map((i) => ({ c: i.c, r: i.hole! / 2 })).filter((h, k, l) => l.findIndex((q) => Math.hypot(q.c.x - h.c.x, q.c.y - h.c.y) < 1e-4) === k);
+  const holes = items.filter((i) => i.hole).map((i) => ({ c: i.c, r: i.hole! / 2, pts: i.slot })).filter((h, k, l) => l.findIndex((q) => Math.hypot(q.c.x - h.c.x, q.c.y - h.c.y) < 1e-4) === k);
   const free = (h: { c: Pt; r: number }) => edge.has(h.c) && [edge.ring, ...edge.cuts].every((l) => l.every((p, k) => { const q = l[(k + 1) % l.length], dx = q.x - p.x, dy = q.y - p.y, t = Math.max(0, Math.min(1, ((h.c.x - p.x) * dx + (h.c.y - p.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p.x + t * dx - h.c.x, p.y + t * dy - h.c.y) > h.r + 0.02; })) && !holes.some((q) => q !== h && Math.hypot(q.c.x - h.c.x, q.c.y - h.c.y) < q.r + h.r + 0.02);
-  const round = holes.filter(free), rough = holes.filter((h) => !round.includes(h));
-  const slabs = less([edge.ring], [...edge.cuts, ...rough.map((h) => outline({ pts: [h.c], r: h.r }, 0, 32))]);
+  const round = holes.filter((h) => !h.pts && free(h)), rough = holes.filter((h) => !round.includes(h));
+  const slabs = less([edge.ring], [...edge.cuts, ...rough.map((h) => outline({ pts: h.pts ?? [h.c], r: h.r }, 0, 32))]);
   const within = (p: Pt, l: Pt[]) => l.reduce((n, a, k) => { const q = l[(k + 1) % l.length]; return a.y > p.y !== q.y > p.y && p.x < ((q.x - a.x) * (p.y - a.y)) / (q.y - a.y) + a.x ? !n : n; }, false);
   put(single('PCB', slabs.map(([ring, ...inner]) => ({ id: new Brep(s, UP).raise([flat(ring), ...inner.map(flat), ...round.filter((h) => within(h.c, ring)).map((h) => ({ c: [h.c.x * MM, -h.c.y * MM] as [number, number], r: h.r * MM }))], -thick, 0), color: maskOfStack(b).pour })).filter((q) => q.id)), 'PCB');
 
@@ -201,7 +201,7 @@ export function boardStep(c: Circuit, o: StepOptions = {}): string {
     const h = 0.035, z = side === 'F' ? 0 : -thick - h, shapes: number[] = [];
     // Pads, tracks and areas put together; the holes cut out.
     const cu = copperOf(c), on = cu.items.filter((i) => i.mask & BIT[side]), fills = cu.areas.filter((a) => a.layer === BIT[side]);
-    const cut = [...holes.map((q) => outline({ pts: [q.c], r: q.r }, 0, 24)), ...edge.cuts];
+    const cut = [...holes.map((q) => outline({ pts: q.pts ?? [q.c], r: q.r }, 0, 24)), ...edge.cuts];
     for (const [ring, ...inner] of less(on.map((i) => outline(i, 0, 16)), cut)) shapes.push(new Brep(s, UP).raise([flat(ring), ...inner.map(flat)], z, z + h));
     // Areas are set back a little where they meet the rest, so that no two solids share a corner.
     for (const a of fills) for (const [ring, ...inner] of less([a.fill.outer], [...a.fill.holes, ...on.filter((i) => a.fill.outer.length && i.x1 > Math.min(...a.fill.outer.map((p) => p.x)) && i.x0 < Math.max(...a.fill.outer.map((p) => p.x))).map((i) => outline(i, 0, 16)), ...cut])) shapes.push(new Brep(s, UP).raise([flat(ring), ...inner.map(flat)], z, z + h));

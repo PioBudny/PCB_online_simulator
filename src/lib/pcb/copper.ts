@@ -23,6 +23,8 @@ export type Item = Shape & Box & {
   k: number;
   /** Middle, and the hole through the board. */
   c: Pt; hole?: number;
+  /** A long hole: the ends of its middle line. */
+  slot?: [Pt, Pt];
   /** Pads: number in the footprint, and how areas meet it. */
   pad?: number; join?: 'solid' | 'none';
 };
@@ -73,6 +75,12 @@ export function padShape(inst: PartInst, p: Pad): Shape {
   return { pts: w > 0 || h > 0 ? [q(-w, -h), q(w, h)] : [q(0, 0)], r };
 }
 
+/** The ends of the middle line of a pad's long hole, on the board. */
+function slotOf(inst: PartInst, p: Pad): [Pt, Pt] {
+  const a = ((p.turn ?? 0) * Math.PI) / 180 + (p.tall || p.h > p.w ? Math.PI / 2 : 0), x = (Math.cos(a) * p.slot!) / 2, y = (Math.sin(a) * p.slot!) / 2;
+  return [toBoard(inst, p.x - x, p.y - y), toBoard(inst, p.x + x, p.y + y)];
+}
+
 class Union {
   up: number[];
   constructor(n: number) { this.up = Array.from({ length: n }, (_, i) => i); }
@@ -89,12 +97,12 @@ class Union {
 /** The copper shapes of a circuit's board. */
 export function itemsOf(c: Circuit): Item[] {
   const b = c.pcb!, all = maskOf(b), out: Item[] = [];
-  const add = (x: Shape & Pick<Item, 'kind' | 'ref' | 'mask' | 'c' | 'hole' | 'pad' | 'join'>) => out.push({ ...x, ...boxOf(x), k: out.length });
+  const add = (x: Shape & Pick<Item, 'kind' | 'ref' | 'mask' | 'c' | 'hole' | 'slot' | 'pad' | 'join'>) => out.push({ ...x, ...boxOf(x), k: out.length });
   for (const inst of c.parts) {
     if (offBoard(inst.type)) continue;
     // A surface-mount pad is on the part's side; on a one-sided board everything is at the bottom.
     const own = b.layers === 1 ? BIT.B : inst.side ? BIT.B : BIT.F;
-    footprintOf(inst).pads.forEach((p, k) => add({ kind: 'pad', ref: `${inst.id}.${p.pin}`, mask: p.drill ? ALL : p.far && b.layers > 1 ? BIT.F + BIT.B - own : own, ...padShape(inst, p), c: toBoard(inst, p.x, p.y), hole: p.drill, pad: k, join: p.join }));
+    footprintOf(inst).pads.forEach((p, k) => add({ kind: 'pad', ref: `${inst.id}.${p.pin}`, mask: p.drill ? ALL : p.far && b.layers > 1 ? BIT.F + BIT.B - own : own, ...padShape(inst, p), c: toBoard(inst, p.x, p.y), hole: p.drill, ...(p.slot && p.drill && { slot: slotOf(inst, p) }), pad: k, join: p.join }));
   }
   for (const t of b.tracks) if (BIT[t.layer] & all) add({ kind: 'track', ref: t.id, mask: BIT[t.layer], pts: [t.a, t.b], r: t.w / 2, c: at(t.a, t.b, 0.5) });
   for (const v of b.vias) add({ kind: 'via', ref: v.id, mask: b.layers === 1 ? ALL : spanMask(v), pts: [{ x: v.x, y: v.y }], r: v.d / 2, c: { x: v.x, y: v.y }, hole: v.h });

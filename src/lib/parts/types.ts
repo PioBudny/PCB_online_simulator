@@ -94,6 +94,13 @@ export const METAL = '#c9ccd1';
 /** [x0, y0, x1, y1] in local units. */
 export type Box = [number, number, number, number];
 
+/** A pad of a foot: its pin, its middle and size (mm), and if it has a hole: its width, and for a slot how much longer it is than
+ *  wide (along the longer side of the pad; `tall`: along y). */
+export type FootPad = [pin: string, x: number, y: number, w: number, h: number, more?: { drill?: number; slot?: number; tall?: boolean; shape?: 'round' | 'rect' | 'oval'; far?: true }];
+/** One way a part stands on a board, made to a real drawing. `kicad`: its footprint in KiCad's library; `numbers`: what that
+ *  calls the pads, if they are not numbered by pin. */
+export type Foot = { id: string; name: string; pads: FootPad[]; solids: Art3d; kicad?: string; numbers?: string[] };
+
 export type PartDef = {
   type: string;
   name: string;
@@ -152,6 +159,8 @@ export type PartDef = {
   models?: Model[];
   /** Packages the generic model can be drawn in (`pkg` parameter); a real part has its own. */
   packages?: string[];
+  /** Footprints of its own (connectors); the one with an empty id is its usual one. */
+  feet?: Foot[];
   /** Words it is found by in the components search, besides its name (Polish and English). */
   words?: string[];
   /** Settings kept as text (a microcontroller's program), each with its longest length; not in the part window. */

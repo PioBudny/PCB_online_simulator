@@ -140,12 +140,12 @@ export function match(raw: RawPart, o: Pt): Matched | null {
   if (n === 3 && /^(RV|VR|POT|P)$/.test(letters) && valueOf(raw.value, 'R')) { const got = put('potentiometer', { rTotal: valueOf(raw.value, 'R')! }); if (got) return got; }
   if (n === 1 && letters === 'TP') return put('testpoint');
   // Pin headers in one row on the 2.54 mm grid.
-  if (/^(J|P|CN|CON|H|X|JP)$/.test(letters) && [2, 3, 4, 6, 8].includes(n) && raw.pads.every((q) => q.drill && q.drill < 1.25)) {
+  if (/^(J|P|CN|CON|H|X|JP)$/.test(letters) && !!PART[`header${n}`] && raw.pads.every((q) => q.drill && q.drill < 1.25)) {
     const at = [...raw.pads].sort((a, b) => +a.num - +b.num);
     if (at.slice(1).every((q, k) => Math.abs(Math.hypot(q.x - at[k].x, q.y - at[k].y) - 2.54) < 0.05)) { const got = put(`header${n}`); if (got) return got; }
   }
   // Terminal blocks.
-  if (/^(J|P|CN|CON|X|TB|K)$/.test(letters) && (n === 2 || n === 3) && raw.pads.every((q) => q.drill)) {
+  if (/^(J|P|CN|CON|X|TB|K)$/.test(letters) && (n === 2 || n === 3 || n === 4) && raw.pads.every((q) => q.drill)) {
     const [a, b, c] = [...raw.pads].sort((p, q) => +p.num - +q.num), step = Math.hypot(a.x - b.x, a.y - b.y);
     if (step > 3.4 && step < 5.2 && (!c || Math.abs(Math.hypot(c.x - b.x, c.y - b.y) - step) < 0.05)) { const got = put(`screw${n}`); if (got) return got; }
   }

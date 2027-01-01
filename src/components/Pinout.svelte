@@ -5,7 +5,7 @@
   import { PART } from '../lib/parts';
   import { choicesFor, familyOf, type Choice } from '../lib/parts/families';
   import type { Params } from '../lib/parts/types';
-  import { footprintsOf, offBoard, smdOf } from '../lib/pcb/footprints';
+  import { caseName, footprintsOf, offBoard, smdOf } from '../lib/pcb/footprints';
   import { symbolOf } from '../lib/schematic/symbols';
 
   /** Pinout of a part type (right click in the components panel): the part as it sits on the board and its
@@ -82,7 +82,7 @@
         </label>
       {/if}
       {#if feet.length}
-        <label>{tr('Case')}<select bind:value={fp} data-variant-foot>{#each feet as f}<option value={f.id}>{f.smd ? f.name : tr('Through hole')}</option>{/each}</select></label>
+        <label>{tr('Case')}<select bind:value={fp} data-variant-foot>{#each feet as f}<option value={f.id}>{tr(caseName(f))}</option>{/each}</select></label>
       {/if}
       <button class="put" data-variant-add onclick={place}>{tr('Place this one')}</button>
     </div>

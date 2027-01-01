@@ -110,14 +110,15 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
   add('Edge_Cuts.gm1', 'Outline and cut-outs', outline.text());
 
   /** `span`: the layers a drill file goes through, counted from the top, and what they are called. */
-  const drill = (holes: { p: Pt; d: number }[], plated: boolean, span = `1,${layers.length},${plated ? 'PTH' : 'NPTH'}`) => {
+  const xy = (p: Pt) => `X${toMm(p.x).toFixed(3)}Y${toMm(h - p.y).toFixed(3)}`;
+  const drill = (holes: { p: Pt; d: number; to?: Pt }[], plated: boolean, span = `1,${layers.length},${plated ? 'PTH' : 'NPTH'}`) => {
     const sizes = [...new Set(holes.map((q) => q.d.toFixed(3)))].sort((p, q) => +p - +q);
     return ['M48', '; #@! TF.GenerationSoftware,PCB online simulator', `; #@! TF.FileFunction,${plated ? 'Plated' : 'NonPlated'},${span}`, 'FMAT,2', 'METRIC',
       ...sizes.map((d, k) => `T${k + 1}C${d}`), '%', 'G90', 'G05',
-      ...sizes.flatMap((d, k) => [`T${k + 1}`, ...holes.filter((q) => q.d.toFixed(3) === d).map((q) => `X${toMm(q.p.x).toFixed(3)}Y${toMm(h - q.p.y).toFixed(3)}`)]), 'M30', ''].join('\n');
+      ...sizes.flatMap((d, k) => [`T${k + 1}`, ...holes.filter((q) => q.d.toFixed(3) === d).map((q) => `${xy(q.p)}${q.to ? `G85${xy(q.to)}` : ''}`)]), 'M30', ''].join('\n');
   };
   const blind = new Map(b.vias.filter((v) => kindOf(b, v) !== 'through').map((v) => [v.id, v]));
-  add('PTH.drl', 'Plated holes', drill(cu.items.flatMap((x) => (x.hole && !blind.has(x.ref) ? [{ p: x.c, d: toMm(x.hole) }] : [])), true));
+  add('PTH.drl', 'Plated holes', drill(cu.items.flatMap((x) => (x.hole && !blind.has(x.ref) ? [{ p: x.slot?.[0] ?? x.c, d: toMm(x.hole), to: x.slot?.[1] }] : [])), true));
   add('NPTH.drl', 'Holes without copper', drill(cuts.flatMap((k) => (k.pts.length === 1 ? [{ p: k.pts[0], d: toMm(2 * k.r) }] : [])), false));
 
   // Blind and buried vias are drilled one pair of layers at a time: a file for each.

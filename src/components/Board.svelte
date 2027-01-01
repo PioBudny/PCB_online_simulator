@@ -639,7 +639,7 @@
       <g class={x.kind} class:lit={lit(node)} class:want={wanted.has(x.ref)} class:gone={x.kind === 'via' && tool.plan?.remove.includes(x.ref)} data-pad={x.kind === 'pad' ? x.ref : undefined} data-via={x.kind === 'via' ? x.ref : undefined} data-logic={lv(node)}>
         <path class="ring" d={outlineOf(x)} stroke-width={2 * x.r} style:stroke={vc(node, nv(node))} style:fill={x.pts.length > 2 ? vc(node, nv(node)) : undefined} />
         {#if x.mask !== ALL && !real}{@const q = half(x)}{#each q.d as d, k}<path class="half" {d} stroke={q.colors[k]} stroke-width={q.w} data-span={tool.layers.filter((l) => x.mask & BIT[l]).join('')} />{/each}{/if}
-        <circle class="hole" cx={x.c.x} cy={x.c.y} r={x.hole! / 2} />
+        {#if x.slot}<line class="slot" x1={x.slot[0].x} y1={x.slot[0].y} x2={x.slot[1].x} y2={x.slot[1].y} stroke-width={x.hole} />{:else}<circle class="hole" cx={x.c.x} cy={x.c.y} r={x.hole! / 2} />{/if}
       </g>
     {/each}
 
@@ -1054,6 +1054,7 @@
   .pad .ring:not([d$='h0']) { fill: #c9a13b; }
   .via .ring { fill: none; stroke: #b9c0c7; stroke-linecap: round; }
   .hole { fill: #0c1212; }
+  .slot { stroke: #0c1212; stroke-linecap: round; }
   .pad.lit .ring, .via.lit .ring { stroke: #7be07b; }
   .pad.lit .ring:not([d$='h0']) { fill: #7be07b; }
   .want .ring, .smd.want { stroke: #ffe14d; }

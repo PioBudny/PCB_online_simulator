@@ -407,6 +407,7 @@ test('instrument front panels: Square on the generator, RUN/STOP on the oscillos
 });
 
 test('each part\'s box covers the body of its 2D drawing, and no more', async ({ page }) => {
+  test.setTimeout(90_000); // every part there is
   // One of every part (and the variants whose drawing changes size), far apart.
   const list = [...Object.values(PART).filter((d) => d.type !== 'hole').map((d) => ({ type: d.type, p: d.defaults })), { type: 'electrolytic', p: { capacitance: 1e-7 } }, { type: 'electrolytic', p: { capacitance: 1e-2 } }, { type: 'reed', p: { magnet: 1 } }, { type: 'label', p: { name: 'GND' } }];
   const parts = list.map((q, k) => ({ id: `p${k}`, type: q.type, x: k * 30, y: 60, rot: 0, p: q.p }));

@@ -62,6 +62,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Microcontrollers (Nano, Pico, Pico 2, STM32 Nucleo) | `lib/mcu.ts`, `lib/stm32.ts` (STM32 emulator), `lib/thumb.ts` and `tools/pico2/plain.go` (fast path of the plain instructions), `lib/rp2350.ts` + `tools/pico2` (RP2350 emulator, wasm), `lib/parts/mcu.ts`, `lib/parts/nucleo.ts` (boards drawn by `lib/parts/pcb.ts` from `scripts/pcb`), `components/ProgramPane.svelte` | `mcu`, `thumb`, `examples-mcu` |
 | Tracks on boards: autorouter, copper of small modules | `lib/parts/route.ts`, `lib/parts/copper.ts`, `scripts/pcb` | `copper` |
 | Servo, sensors; SPI, UART, 1-Wire on the pins | `lib/parts/sensor.ts`, `lib/sensors.ts`, `lib/pinlines.ts`, `lib/serialpins.ts`, `lib/nano.ts` | `buses` |
+| Connectors (headers, SMA, BNC, USB…) with footprints of their own (`PartDef.feet`) | `lib/parts/connectors.ts`, `connectors-more.ts` | `parts/connectors` |
 | Converters, half-bridge drivers, charger, CD4046 | `lib/parts/converters.ts`, `lib/parts/modules.ts`, `lib/engine/switcher.ts` | `converters` |
 | Quartz crystal (a ready clock, no vibrations) | `lib/parts/crystal.ts`, `lib/crystal.ts` (used by `simulate.ts`, `messages.ts`, `hints.ts`) | `crystal` |
 | I²C, SPI, RS-485, CAN chips, microSD | `lib/parts/bus-chips.ts`, `lib/busparts.ts`, `lib/sdimage.ts` | `bus-chips` (helpers: `lib/testbench.ts`) |

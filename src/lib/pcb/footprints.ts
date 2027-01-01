@@ -14,9 +14,10 @@ import { footprintFile, padsFor, plainBody } from './ownfp';
 
 /** A pad: `shape` with the size `w` × `h` (unturned); `drill` = hole of a through-hole pad (on every layer); without
  *  one the pad is on the part's own side only. `slot`: a thermal tab. */
-export type Pad = { pin: string; x: number; y: number; w: number; h: number; shape: 'round' | 'rect' | 'oval'; drill?: number; join?: PadEdit['join']; turn?: number;
+export type Pad = { pin: string; x: number; y: number; w: number; h: number; shape: 'round' | 'rect' | 'oval'; drill?: number; /** a hole longer than wide: by how much, along the longer side of the pad (`tall`: along its height) */ slot?: number; tall?: boolean; join?: PadEdit['join']; turn?: number;
   /** on the other side of the board than the part (edge connectors) */ far?: true };
-export type Footprint = { id: string; name: string; smd: boolean; pads: Pad[]; box: Box; solids?: (p: Params, v: View) => Solid[] };
+/** `named`: it is called by its name and drawn from above though its legs go through holes. */
+export type Footprint = { id: string; name: string; smd: boolean; named?: true; kicad?: string; numbers?: string[]; pads: Pad[]; box: Box; solids?: (p: Params, v: View) => Solid[] };
 
 const IDLE: View = { i: [], v: {}, failed: false };
 const kin = (type: string) => LIKE[type] ?? type;
@@ -290,6 +291,7 @@ function surface(def: PartDef): Footprint[] {
 /** The surface-mount case a new part gets (none: it comes only with legs). Sizes that can be soldered by hand and stand
  *  the usual power and voltage. */
 export function smdOf(type: string, p: Params): string | undefined {
+  if (PART[type].feet) return undefined; // as it usually comes
   const list = footprintsOf(type).filter((f) => f.smd), has = (id: string) => list.find((f) => f.id === id)?.id;
   const t = kin(type), farad = +p.capacitance;
   if (t === 'resistor') return has(+p.resistance < 680 ? '1206' : '0805'); // small ones get warm at 9 V
@@ -314,9 +316,20 @@ function own(def: PartDef): Footprint[] | null {
   }];
 }
 
+/** The footprints a part brings itself (connectors). */
+const stood = (def: PartDef): Footprint[] => (def.feet ?? []).map((f) => {
+  const pads = f.pads.map(([pin, x, y, w, h, m = {}]): Pad => ({ ...smd(pin, x, y, w, h), shape: m.shape ?? 'rect', ...(m.drill && { drill: r4(m.drill * MM) }), ...(m.slot && { slot: r4(m.slot * MM) }), ...(m.tall && { tall: true }), ...(m.far && { far: true as const }) }));
+  const list = [...f.solids(def.defaults, IDLE).flatMap((s) => { const q = solidBounds(s); return q ? [q] : []; }), ...pads.map((p): Box => [p.x - p.w / 2, p.y - p.h / 2, p.x + p.w / 2, p.y + p.h / 2])];
+  const box: Box = [Math.min(...list.map((q) => q[0])), Math.min(...list.map((q) => q[1])), Math.max(...list.map((q) => q[2])), Math.max(...list.map((q) => q[3]))];
+  return { id: f.id, name: f.name, smd: pads.every((p) => !p.drill), named: true, pads, box, solids: f.solids, kicad: f.kicad, numbers: f.numbers };
+});
+/** What a footprint is called in lists. */
+export const caseName = (f: Footprint) => (f.smd || f.named ? f.name : 'Through hole');
+
 /** The number each pad of a case here has on a data sheet (and in other programs' libraries). */
 export function numbered(def: PartDef, f: Footprint): string[] {
   if (def.imported && (def.imported.file as PartFile).pads) return f.pads.map((p) => p.pin);
+  if (f.numbers) return f.numbers;
   const pins = [...new Set(f.pads.map((p) => p.pin))];
   if (def.pins.every((p, k) => p.id === String(k + 1))) return f.pads.map((p) => p.pin);
   if (f.id === 'DPAK') return ['1', '3', '2'];
@@ -332,7 +345,9 @@ export function standardTurn(inst: PartInst): number {
   const f = footprintOf(inst), def = PART[inst.type];
   let more = 0;
   if (!def.imported && footprintsOf(inst.type).some((q) => q.id === f.id)) {
-    if (/^(SOT|DPAK|SOIC|TSSOP|SMDIP|DFS)/.test(f.id)) more = 90;
+    // Rows of pins run down in KiCad's library and across here.
+    if (/^(header|dual|jumper)/.test(inst.type)) more = 90;
+    else if (/^(SOT|DPAK|SOIC|TSSOP|SMDIP|DFS)/.test(f.id)) more = 90;
     else if (f.smd && f.pads.length === 2 && f.pads[numbered(def, f).indexOf('1')]?.x > 0) more = 180;
   }
   return ((((inst.side === 'b' ? 180 - more : more) - inst.rot * 90) % 360) + 360) % 360;
@@ -361,7 +376,7 @@ const known = new Map<PartDef, Footprint[]>();
 export function footprintsOf(type: string): Footprint[] {
   const def = PART[type];
   let list = known.get(def);
-  if (!list) known.set(def, (list = own(def) ?? [through(def), ...surface(def)]));
+  if (!list) known.set(def, (list = own(def) ?? (def.feet?.some((f) => !f.id) ? stood(def) : [through(def), ...surface(def), ...stood(def)])));
   return list;
 }
 export const footprintOf = (inst: Pick<PartInst, 'type' | 'fp' | 'pads'>): Footprint => {
@@ -406,7 +421,8 @@ export function bodyBox(inst: PartInst): Box {
  *  the board they are drawn from above, from their 3D model. */
 const upright = new Map<string, boolean>();
 export function drawnFromAbove(inst: PartInst) {
-  if (footprintOf(inst).smd) return true;
+  const f = footprintOf(inst);
+  if (f.smd || f.named) return true;
   if (offBoard(inst.type) || inst.type === 'hole') return false;
   let on = upright.get(inst.type);
   if (on === undefined) {

@@ -55,9 +55,10 @@ export function paintBoard(g: CanvasRenderingContext2D, c: Circuit, side: 'F' | 
     }
     if (x.hole) {
       g.beginPath();
-      g.arc(x.c.x, x.c.y, x.hole / 2, 0, 2 * Math.PI);
+      for (const q of x.slot ?? [x.c]) g.moveTo(q.x + x.hole / 2, q.y), g.arc(q.x, q.y, x.hole / 2, 0, 2 * Math.PI);
       g.fillStyle = HOLE;
       g.fill();
+      if (x.slot) { g.beginPath(); g.moveTo(x.slot[0].x, x.slot[0].y); g.lineTo(x.slot[1].x, x.slot[1].y); g.lineWidth = x.hole; g.strokeStyle = HOLE; g.stroke(); }
     }
   }
   // The print: where each part goes, which way round, and its name.

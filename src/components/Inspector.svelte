@@ -2,7 +2,7 @@
   import { tr } from '../lib/i18n';
   import { nameOf, pinText } from '../lib/parts/names';
   import type { Circuit, PartInst } from '../lib/circuit';
-  import { fits, footprintOf, footprintsOf, offBoard } from '../lib/pcb/footprints';
+  import { caseName, fits, footprintOf, footprintsOf, offBoard } from '../lib/pcb/footprints';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
   import BoardProps from './BoardProps.svelte';
   import { schNets } from '../lib/schematic/netlist';
@@ -343,7 +343,7 @@
       <div class="params" style:grid-template-columns="1.45fr 1fr">
         <label class="field">{tr('Case')}
           <select value={footprintOf(inst).id} data-footprint onchange={(e) => { const v = e.currentTarget.value; if (v === '…') { e.currentTarget.value = footprintOf(inst!).id; onfoot?.(inst!.id); } else mount(v || undefined); }}>
-            {#each feet as f}<option value={f.id}>{f.smd ? f.name : tr('Through hole')}</option>{/each}
+            {#each feet as f}<option value={f.id}>{tr(caseName(f))}</option>{/each}
             {#if inst.fp?.startsWith('own-')}<option value={inst.fp}>{footprintOf(inst).name}</option>{/if}
             {#if onfoot}<option value="…">{tr('Another footprint…')}</option>{/if}
           </select>

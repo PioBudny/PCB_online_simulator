@@ -1,5 +1,7 @@
-// Parts that only make sense on a printed board: pin headers, screw terminals, a jumper, a test point, a mounting hole.
+// Parts that only make sense on a printed board: pin headers, screw terminals, a jumper, a test point, a mounting hole
+// (connectors-more.ts has the others).
 import type { Sym } from '../schematic/symbols';
+import { MORE_CONNECTORS, rowFeet } from './connectors-more';
 import { METAL, type PartDef, type Solid } from './types';
 
 const BLACK = '#1b1c1f', GOLD = '#d9b44a', GREEN = '#1f8a4c';
@@ -15,12 +17,13 @@ const single = (svg: string) => (): Sym => ({ pins: { p: [0, 0, -1, 0] }, body: 
 
 /** A row of square pins, 2.54 mm apart. */
 const header = (n: number) => ({
-  type: `header${n}`, ref: 'J', name: `Pin header, ${n} pins`, group: 'Connectors', symbol: comb(n), schematic: strip(n),
+  type: `header${n}`, ref: 'J', name: n === 1 ? 'Pin header, 1 pin' : `Pin header, ${n} pins`, group: 'Connectors', symbol: comb(n), schematic: strip(n),
   box: [-0.5, -0.5, n - 0.5, 0.5],
   pins: row(n).map((x) => ({ id: `${x + 1}`, x, y: 0, name: `pin ${x + 1}`, does: 'a cable or another board plugs in here', tag: `${x + 1}` })),
   params: {}, defaults: {},
   sim: () => [],
   label: () => `1 × ${n}`,
+  feet: rowFeet(n),
   words: ['goldpin', 'listwa', 'connector', 'header'],
   art: {
     '2d': () => `<rect x="-0.48" y="-0.48" width="${n - 0.04}" height="0.96" rx="0.06" fill="${BLACK}"/>${row(n).map((x) => `<rect x="${x - 0.45}" y="-0.45" width="0.9" height="0.9" rx="0.14" fill="#26282c"/><rect x="${x - 0.13}" y="-0.13" width="0.26" height="0.26" fill="${GOLD}"/>`).join('')}`,
@@ -97,4 +100,4 @@ export const hole = {
   art: { '2d': () => '', '3d': () => [] },
 } satisfies PartDef;
 
-export const CONNECTORS: PartDef[] = [header(2), header(3), header(4), header(6), header(8), screw(2), screw(3), jumper, testpoint, hole];
+export const CONNECTORS: PartDef[] = [...[2, 1, 3, 4, 5, 6, 7, 8, 10, 12, 16, 20].map(header), ...[2, 3, 4].map(screw), jumper, testpoint, hole, ...MORE_CONNECTORS];

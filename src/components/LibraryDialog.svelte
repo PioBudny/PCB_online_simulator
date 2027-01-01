@@ -12,7 +12,7 @@
   import { libraryPart, plainFootprint, type LibPart } from '../lib/library-part';
   import { PART } from '../lib/parts';
   import { nameOf } from '../lib/parts/names';
-  import { footprintsOf, footprintOf, pinNumbers } from '../lib/pcb/footprints';
+  import { caseName, footprintsOf, footprintOf, pinNumbers } from '../lib/pcb/footprints';
   import { dropFootprint, footprintFile, libraryFootprints, onFootprintsChange, FP_FORMAT, type FpFile } from '../lib/pcb/ownfp';
   import { numbered } from '../lib/pcb/footprints';
   import { MM } from '../lib/pcb/types';
@@ -111,9 +111,9 @@
   /** One of the usual cases as a file, to be drawn or changed. */
   function asFile(f: ReturnType<typeof footprintsOf>[number]): FpFile {
     const num = numbered(def!, f), r = (x: number) => +(x / MM).toFixed(4);
-    return { format: FP_FORMAT, version: 1, name: `${f.smd ? f.name : 'Through-hole'} ${def!.name}`.slice(0, 80), pads: f.pads.map((p, k) => ({ num: num[k], x: r(p.x), y: r(p.y), w: r(p.w), h: r(p.h), shape: p.shape, ...(p.drill && { drill: r(p.drill) }), ...(p.turn && { turn: p.turn }), ...(p.far && { far: true as const }) })), body: f.box.map(r) as FpFile['body'], height: 1.5, pins: Object.fromEntries(f.pads.map((p, k) => [num[k], p.pin])) };
+    return { format: FP_FORMAT, version: 1, name: `${f.smd || f.named ? f.name : 'Through-hole'} ${def!.name}`.slice(0, 80), pads: f.pads.map((p, k) => ({ num: num[k], x: r(p.x), y: r(p.y), w: r(p.w), h: r(p.h), shape: p.shape, ...(p.drill && { drill: r(p.drill) }), ...(p.turn && { turn: p.turn }), ...(p.far && { far: true as const }) })), body: f.box.map(r) as FpFile['body'], height: 1.5, pins: Object.fromEntries(f.pads.map((p, k) => [num[k], p.pin])) };
   }
-  const usual = $derived(inst ? footprintsOf(inst.type).map((f): Choice => ({ key: `u:${f.id}`, name: f.smd ? tr(f.name) : tr('Through hole'), id: f.id, file: asFile(f) })) : []);
+  const usual = $derived(inst ? footprintsOf(inst.type).map((f): Choice => ({ key: `u:${f.id}`, name: tr(caseName(f)), id: f.id, file: asFile(f) })) : []);
   const mine = $derived((void version, libraryFootprints().map((f): Choice => ({ key: `m:${f.id}`, name: f.file.name, file: f.file, mine: true }))));
   const now = $derived(inst ? footprintOf(inst).id : '');
   $effect(() => { if (open && mode === 'feet' && inst) { const own = footprintFile(inst.fp); pick(own ? { key: `m:${inst.fp}`, name: own.name, file: own, mine: mine.some((m) => m.key === `m:${inst!.fp}`) } : usual.find((u) => u.id === now) ?? usual[0]); } });

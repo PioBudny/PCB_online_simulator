@@ -62,7 +62,7 @@ const LETTERS: Record<string, string> = Object.fromEntries(Object.entries({
 const SYMBOL_LETTERS: Record<string, string> = { resistor: 'R', capacitor: 'C', inductor: 'L', diode: 'D', zener: 'D', schottky: 'D', led: 'D', npn: 'Q', pnp: 'Q', nmos: 'Q', pmos: 'Q' };
 export const designator = (type: string) => {
   const f = PART[type]?.imported?.file as { symbol?: { preset?: string }; prefix?: string; model?: { like?: string } } | undefined;
-  return f?.prefix ?? LETTERS[type] ?? SYMBOL_LETTERS[f?.symbol?.preset ?? ''] ?? LETTERS[f?.model?.like ?? ''] ?? 'U';
+  return f?.prefix ?? LETTERS[type] ?? SYMBOL_LETTERS[f?.symbol?.preset ?? ''] ?? LETTERS[f?.model?.like ?? ''] ?? (f ? 'U' : (PART[type]?.ref ?? 'U'));
 };
 
 export function newPart(c: Circuit, type: string, x: number, y: number, params: Params = {}): PartInst {

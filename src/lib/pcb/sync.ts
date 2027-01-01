@@ -26,7 +26,7 @@ export type Difference =
   | { kind: 'open' | 'joined'; net: string; pins: string[][] };
 
 /** A connector, test point or hole: on a board of its own right. */
-const boardOnly = (type: string) => /^(screw|header|testpoint|hole)/.test(type);
+const boardOnly = (type: string) => PART[type]?.group === 'Connectors' && type !== 'jumper';
 const inSch = (p: PartInst) => !!PART[p.type] && p.type !== 'label' && PART[p.type].only !== 'pcb';
 
 /** Settings that make another part of it; what one does while it runs (a pressed button, a knob) is left out. */
@@ -175,7 +175,7 @@ export function transfer(sch: Circuit, pcb: Circuit, o: { remove?: boolean; smd?
     }
     const left = wrong.filter((r) => lines.has(r));
     const probes = ['multimeter', 'scope', 'generator', 'logicprobe', 'probe'].includes(p.type) || left.length === 1 || left.length > 8;
-    const j = !probes && left.length ? connector(left.length === 2 ? 'screw2' : left.length === 3 ? 'screw3' : left.length <= 4 ? 'header4' : left.length <= 6 ? 'header6' : 'header8') : '';
+    const j = !probes && left.length ? connector(left.length === 2 ? 'screw2' : left.length === 3 ? 'screw3' : left.length === 4 ? 'screw4' : left.length <= 4 ? 'header4' : left.length <= 6 ? 'header6' : 'header8') : '';
     left.forEach((r, i) => {
       const group = groups.get(nets.get(r)!)!, to = probes ? (group.find((x) => typeOf(x) === 'testpoint') ?? `${connector('testpoint')}.p`) : `${j}.${i + 1}`;
       if (!group.includes(to)) group.push(to);
