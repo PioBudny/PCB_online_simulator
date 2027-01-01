@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { emptyDoc, newPart, type Circuit, type Doc } from './circuit';
 import { putPcb, putSch, takePcb, takeSch } from './clipboard';
 import { numbered, renameBoth, renamed } from './rename';
-import { mm } from './pcb/types';
+import { classOf, mm } from './pcb/types';
 import { pinMap, route, symbols } from './schematic/route';
 import { syncSchematic } from './schematic/layout';
 import { compare, keyOf, transfer } from './pcb/sync';
@@ -95,4 +95,20 @@ test('only the ticked differences are carried over', () => {
   const joined = compare(sch, some.circuit).find((d) => d.kind === 'joined')!;
   const kept = transfer(sch, some.circuit, { skip: new Set([keyOf(joined)]) }).circuit;
   expect(compare(sch, kept).map((d) => d.kind)).toEqual(['joined']);
+});
+
+test('a copy keeps the rules of its class on a board where the same id is another class', () => {
+  const board = (name: string, clear: number) => {
+    const c = emptyDoc().pcb;
+    for (const x of [4, 10]) c.parts.push({ ...newPart(c, 'resistor', x, 5), fp: '0805' });
+    c.pcb!.nets = [{ id: 'n1', name: '230V', pins: ['R1.b', 'R2.a'], cls: 'k1' }, { id: 'n2', name: 'L', pins: ['R1.a', 'R2.b'], cls: 'k1' }];
+    c.pcb!.classes = [{ id: 'k1', name, track: 2, clear, via: 0.8, drill: 0.4 }];
+    return c;
+  };
+  const from = board('Mains', 6), to = board('Thin', 0.15), clear = (name: string) => classOf(to.pcb!, to.pcb!.nets.find((n) => n.name === name)).clear;
+  putPcb(to, takePcb(from, ['R1', 'R2'])!, { x: 7, y: 12 });
+  expect([clear('L'), clear('L_2'), clear('230V')]).toEqual([0.15, 6, 6]);
+  // Once more, and on its own board: no more classes.
+  putPcb(to, takePcb(from, ['R1', 'R2'])!, { x: 7, y: 18 }), putPcb(from, takePcb(from, ['R1', 'R2'])!, { x: 7, y: 12 });
+  expect([to.pcb!.classes!.length, from.pcb!.classes!.length]).toEqual([2, 1]);
 });

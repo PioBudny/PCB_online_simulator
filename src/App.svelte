@@ -63,7 +63,7 @@
   import PartsTable from './components/PartsTable.svelte';
   import { wiringHints } from './lib/hints';
   import { diagnose, type Msg } from './lib/messages';
-  import { decode, WIRE_COLORS } from './lib/share';
+  import { fromLink, WIRE_COLORS } from './lib/share';
   import { emptyDoc, type Circuit, type PartInst, type Doc, type Pt } from './lib/circuit';
   import { placeNew, nearestFree } from './lib/place';
   import { swapLegs } from './lib/swap';
@@ -82,8 +82,9 @@
   /** What the first visit starts with (fetched in main.ts before the page shows). */
   let { first }: { first: Doc } = $props();
   // A project in the link wins (unless the page was left before the link followed the last change); without one the last
-  // autosaved project comes back; the first visit gets a working example.
-  let doc = $state<Doc>(location.hash.length > 1 && !linkIsOld() ? decode(location.hash) : (restoreAutosave() ?? untrack(() => first)));
+  // autosaved project comes back (also when the link is damaged); the first visit gets a working example.
+  const byLink = location.hash.length > 1 && !linkIsOld(), linked = byLink ? fromLink(location.hash) : null;
+  let doc = $state<Doc>(linked ?? (restoreAutosave() ?? untrack(() => first)));
   let settings = $state(loadSettings());
   /** The board and the schematic are two circuits of their own: the one that is shown is what the page works on. */
   const schematic = $derived(settings.view === 'sch');
@@ -485,6 +486,7 @@
       settings.closedGroups = settings.closedGroups.filter((g) => g !== 'Imported');
     },
   });
+  if (byLink && !linked) files.badLink();
   /** The drawing tools of the board. */
   const tool = new BoardTool({
     circuit: () => doc.pcb,

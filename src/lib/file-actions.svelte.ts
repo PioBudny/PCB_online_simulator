@@ -11,7 +11,7 @@ import { PART } from './parts';
 import { importFiles, isPartFileName, looksLikePartFile, removePart, type ImportReport } from './partfile';
 import { deskRects } from './place';
 import type { SaveFormat } from './settings';
-import { decode, encode, packed } from './share';
+import { fromLink, encode, packed } from './share';
 import { spice } from './spice';
 import { Recorder } from './versions';
 
@@ -84,7 +84,12 @@ export class FileActions {
     });
     // Another link pasted into the same tab.
     $effect(() => {
-      const onHash = () => this.load(decode(location.hash), 'board');
+      const onHash = (e: HashChangeEvent) => {
+        const d = fromLink(location.hash);
+        if (d) return this.load(d, 'board');
+        history.replaceState(null, '', e.oldURL);
+        this.badLink();
+      };
       addEventListener('hashchange', onHash);
       return () => removeEventListener('hashchange', onHash);
     });
@@ -136,6 +141,8 @@ export class FileActions {
     clearTimeout(this.noticeTimer);
     this.noticeTimer = setTimeout(() => (this.notice = null), error ? 6000 : 2500);
   };
+
+  badLink() { this.tell(tr('This link is damaged or incomplete, so it was not opened. Ask for it again or for the project file.'), true); }
 
   /** Opens another circuit named `name`, or (without a name) a changed version of the open one. Undo brings back what was there. */
   load(c: Doc, name?: string) {

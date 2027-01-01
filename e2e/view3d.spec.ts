@@ -153,7 +153,8 @@ test('1, 2 and 3 show the schematic, the board and the board in 3D; Shift with a
   await page.keyboard.press('1');
   await expect(page.getByRole('tab', { name: 'Schematic' })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('3');
-  await expect(page.locator('canvas').first()).toBeVisible();
+  // The scene takes long to start with software WebGL.
+  await expect(page.getByLabel('Board in 3D')).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press('2');
   await expect(page.locator('[data-board]')).toBeVisible();
   const on = page.locator('.bar').getByRole('button', { name: /Overlays/ });

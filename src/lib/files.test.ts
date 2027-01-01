@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { FORMAT, FileError, MAX_SIDE, MergeError, VERSION, autosave, baseName, mergeBoard, mergeDocs, mergeSchematic, parse, restoreAutosave, serialize } from './files';
+import { FORMAT, FileError, MAX_SIDE, MergeError, VERSION, autosave, baseName, mergeBoard, mergeDocs, mergeSchematic, parse, readFile, restoreAutosave, serialize } from './files';
 import { encode, decode } from './share';
 import { EXAMPLES } from './examples';
 import { empty, emptyDoc, emptySch, type Doc } from './circuit';
 import { groups, schNets } from './schematic/netlist';
+import { classOf } from './pcb/types';
 import { boardOf, schematicOf } from './testboard';
 
 const LED = 'LED with resistor', SCOPE = 'Signal generator and oscilloscope (RC filter)';
@@ -20,6 +21,15 @@ describe('project files', () => {
       expect(parse(text)).toEqual(decode('#' + encode(d)));
       expect(parse(text), ex.name).toEqual(d);
     }
+  });
+
+  it('a board as large as the import takes opens again from its file', async () => {
+    const d = emptyDoc(), b = d.pcb.pcb!;
+    (b.w = 200), (b.h = 200);
+    for (let n = 0; n < 20_000; n++) { const x = 1 + (n % 190) + 0.1234, y = 1 + Math.floor(n / 190) + 0.5678; b.tracks.push({ id: `t${n + 1}`, layer: 'F', w: 0.0984, a: { x, y }, b: { x: x + 0.5, y } }); }
+    for (let n = 0; n < 5000; n++) b.vias.push({ id: `v${n + 1}`, x: 1.1234 + (n % 190), y: 120.5678 + Math.floor(n / 190), d: 0.315, h: 0.1575 });
+    const back = (await readFile(new Blob([serialize(d)]))).pcb.pcb!;
+    expect([back.tracks.length, back.vias.length]).toEqual([20_000, 5000]);
   });
 
   it('reads a bare project object too', () => {
@@ -88,6 +98,21 @@ describe('inserting a project into the open one', () => {
     expect(m.pcb!.nets.at(-1)!.pins).toEqual(['D2.a', 'R2.b']);
     // The originals are untouched.
     expect(base).toEqual(boardOf(LED));
+  });
+
+  it('classes of the same id stay apart, with the distances between them', () => {
+    const base = boardOf(LED), extra = boardOf(LED), k = { track: 2, via: 0.8, drill: 0.4 };
+    base.pcb!.classes = [{ ...k, id: 'k1', name: 'Thin', clear: 0.15 }];
+    extra.pcb!.classes = [{ ...k, id: 'k1', name: 'Mains', clear: 6 }, { ...k, id: 'hv', name: 'high voltage', clear: 1 }];
+    extra.pcb!.between = [{ a: 'k1', b: '', clear: 8 }];
+    base.pcb!.nets[0].cls = extra.pcb!.nets[0].cls = 'k1';
+    const m = mergeBoard(base, extra).pcb!, n = base.pcb!.nets.length;
+    expect([classOf(m, m.nets[0]).clear, classOf(m, m.nets[n]).clear]).toEqual([0.15, 6]);
+    expect(m.between).toEqual([{ a: m.nets[n].cls, b: '', clear: 8 }]);
+    // The open board's high voltage is not loosened by the other one's.
+    expect(classOf(m, { id: '', name: '', pins: [], cls: 'hv' }).clear).toBe(2.5);
+    // The same project once more brings no new classes.
+    expect(mergeBoard({ ...base, pcb: m }, extra).pcb!.classes).toHaveLength(m.classes!.length);
   });
 
   it('follows renamed instruments with the cables on their terminals', () => {
