@@ -4,16 +4,20 @@
 import type { Circuit, Pt } from '../circuit';
 import { bom, csvField, itemOf, specOn } from '../bom';
 import { PART } from '../parts';
+import { assemblyPdf } from './assembly';
 import { copperOf, type Item } from './copper';
 import { cutRing, edgeOf } from './edge';
 import { footprintOf, offBoard, standardTurn } from './footprints';
-import { inside } from './geom';
+import { inside, outline } from './geom';
+import { ipc2581 } from './ipc2581';
+import { ipc356 } from './ipc356';
 import { PRINT, printOf } from './silk';
 import { textLines } from './strokes';
 import { kindOf } from './stack';
 import { BIT, LAYER_NAMES, layersOf, mm, toMm, type Layer } from './types';
 
-export type FabFile = { name: string; what: string; data: string };
+/** `extra`: not in the ZIP for the maker's upload page, to be taken one by one. */
+export type FabFile = { name: string; what: string; data: string; extra?: true };
 /** The mask is open this much wider than the pads (mm). */
 const MASK = 0.05;
 
@@ -46,6 +50,8 @@ class Gerber {
   flash(x: Pick<Item, 'pts' | 'r' | 'c'>, by = 0) {
     const r = toMm(x.r) + by, xs = x.pts.map((p) => toMm(p.x)), ys = x.pts.map((p) => toMm(p.y)), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
     if (r <= 0) return;
+    // A pad turned by another angle than a right one is drawn as its outline.
+    if (x.pts.some((p, k) => { const q = x.pts[(k + 1) % x.pts.length]; return Math.abs(p.x - q.x) > 1e-4 && Math.abs(p.y - q.y) > 1e-4; })) return this.region(outline(x, mm(by)));
     if (x.pts.length > 2) this.use(`RR,${[r, w / 2, h / 2].map((v) => v.toFixed(4)).join('X')}X${(w + 2 * r).toFixed(4)}X${(h + 2 * r).toFixed(4)}`);
     else this.use(w + h < 1e-4 ? `C,${(2 * r).toFixed(4)}` : `O,${(w + 2 * r).toFixed(4)}X${(h + 2 * r).toFixed(4)}`);
     const c = { x: mm((Math.max(...xs) + Math.min(...xs)) / 2), y: mm((Math.max(...ys) + Math.min(...ys)) / 2) };
@@ -103,11 +109,11 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
     add(`${side}_Silkscreen.${top ? 'gto' : 'gbo'}`, top ? 'Top print' : 'Bottom print', print.text());
   }
 
-  const outline = new Gerber(attributes('Profile,NP'), h), closed = (l: Pt[]) => outline.line([...l, l[0]], mm(0.1));
+  const profile = new Gerber(attributes('Profile,NP'), h), closed = (l: Pt[]) => profile.line([...l, l[0]], mm(0.1));
   closed(rim.ring);
   const cuts = (b.cuts ?? []).filter((k) => k.pts.some((p) => inside(p, rim.ring)));
   for (const k of cuts) if (k.pts.length > 1) closed(cutRing(k));
-  add('Edge_Cuts.gm1', 'Outline and cut-outs', outline.text());
+  add('Edge_Cuts.gm1', 'Outline and cut-outs', profile.text());
 
   /** `span`: the layers a drill file goes through, counted from the top, and what they are called. */
   const xy = (p: Pt) => `X${toMm(p.x).toFixed(3)}Y${toMm(h - p.y).toFixed(3)}`;
@@ -136,5 +142,10 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
   const csv = (l: string[][]) => l.map((r) => r.map(csvField).join(',')).join('\r\n') + '\r\n';
   add('pos.csv', 'Places of the parts (pos, CPL)', csv([['Designator', 'Val', 'Package', 'Mid X', 'Mid Y', 'Rotation', 'Layer'], ...rows]));
   add('bom.csv', 'Parts list for assembly', csv([['Comment', 'Designator', 'Footprint', 'Quantity'], ...bom({ ...c, parts: c.parts.filter((p) => !offBoard(p.type)) }).lines.filter((l) => l.section === 'parts').map((l) => [l.value || l.item, l.refs.join(','), l.pkg, String(l.qty)])]));
+  // For the electrical test, for makers that take one file instead of many, and for putting the parts on by hand.
+  const extra = (file: string, what: string, data: string) => out.push({ name: `${name}-${file}`, what, data, extra: true });
+  extra('netlist.ipc', 'Netlist for the electrical test (IPC-D-356A)', ipc356(c, name));
+  extra('ipc2581.xml', 'The whole board in one file (IPC-2581)', ipc2581(c, name));
+  extra('assembly.pdf', 'Assembly drawing (PDF)', assemblyPdf(c, name));
   return out;
 }

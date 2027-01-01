@@ -27,6 +27,7 @@
   import { art2d, bodyBox, offBoard } from '../lib/pcb/footprints';
   import { boardPath, cutRing, edgeOf } from '../lib/pcb/edge';
   import { strokePath, textLines } from '../lib/pcb/strokes';
+  import { len, shown as shownIn } from '../lib/units.svelte';
   import { fillPath } from '../lib/pcb/zones';
   import { layerName } from '../lib/pcb/layers';
   import { copperThick } from '../lib/pcb/stack';
@@ -130,7 +131,7 @@
   /** The corners of what is chosen that can be dragged: an area, a cut-out, the board. */
   /** Node → name of its declared net. */
   const netNames = $derived(new Map([...copper.nets].flatMap(([node, ids]) => { const n = pcb.nets.find((x) => ids.has(x.id)); return n ? [[node, n.name] as const] : []; })));
-  const handles = $derived(tool.tool === 'select' && selected && (selected === 'board' || /^[zc]:/.test(selected)) && !(real && selected[0] === 'z') ? { id: selected, pts: cornersAt(pcb, selected) ?? [] } : null);
+  const handles = $derived(tool.tool === 'select' && selected && (selected === 'board' || /^[zcr]:/.test(selected)) && !(real && selected[0] === 'z') ? { id: selected, pts: cornersAt(pcb, selected) ?? [] } : null);
   const ringPath = (l: readonly Pt[]) => `M${l.map((p) => `${p.x} ${p.y}`).join('L')}Z`;
   /** SVG outline of a pad. */
   const outlineOf = (x: Item) => (x.pts.length === 1 ? `M${x.pts[0].x} ${x.pts[0].y}h0` : `M${x.pts.map((p) => `${p.x} ${p.y}`).join('L')}${x.pts.length > 2 ? 'Z' : ''}`);
@@ -427,12 +428,12 @@
     const r = tool.routing, plan = tool.plan;
     if (r && plan) {
       const length = plan.add.reduce((n, l) => n + pathLength([l.a, l.b]), 0);
-      const text = [`${toMm(length).toFixed(2)} mm`, tr`${+toMm(r.from.w).toFixed(2)} mm wide`, layerName(pcb, active), r.net && pcb.nets.find((n) => n.id === r.net)?.name].filter(Boolean).join(' · ');
+      const g = tool.gauge, text = [len(toMm(length)), tr`${len(toMm(r.from.w))} wide`, g?.goal && tr`net ${len(g.now)} of ${len(g.goal)}`, layerName(pcb, active), r.net && pcb.nets.find((n) => n.id === r.net)?.name].filter(Boolean).join(' · ');
       return tip(e, text);
     }
     if (tool.tool === 'measure' && tool.from) {
       const [a, b] = [tool.from.p, tool.mouse.p];
-      return tip(e, `${toMm(Math.hypot(a.x - b.x, a.y - b.y)).toFixed(2)} mm (x ${toMm(Math.abs(a.x - b.x)).toFixed(2)}, y ${toMm(Math.abs(a.y - b.y)).toFixed(2)})`);
+      return tip(e, `${len(toMm(Math.hypot(a.x - b.x, a.y - b.y)))} (x ${shownIn(toMm(Math.abs(a.x - b.x)), 2)}, y ${shownIn(toMm(Math.abs(a.y - b.y)), 2)})`);
     }
     copperTip(e);
   }
@@ -447,7 +448,7 @@
     const area = id?.startsWith('z:') ? cu.areas.find((a) => a.id === ref) : undefined, zone = id?.startsWith('z:') ? pcb.zones.find((z) => z.id === ref) : undefined;
     const node = area?.node ?? cu.node.get(ref), v = node ? result.v[node] : undefined;
     const track = plain.pcb!.tracks.find((t) => t.id === ref), i = track && result.trackI[ref];
-    const name = best ? `${ref}${pinName(ref)}` : track ? tr`Track ${+toMm(track.w).toFixed(2)} mm` : zone ? tr('Copper area') : tr('Via');
+    const name = best ? `${ref}${pinName(ref)}` : track ? tr`Track ${len(toMm(track.w))}` : zone ? tr('Copper area') : tr('Via');
     hoverKey = node ?? null;
     tip(e, [name, node && (tool.net(best?.ref)?.name ?? nodeName(plain, cu, node)), v !== undefined && readout(result, `v:${node}`, v, 'V'), i !== undefined && si(Math.abs(i), 'A')].filter(Boolean).join(' · '), { track: track ? ref : undefined });
   }
@@ -694,6 +695,16 @@
       <path class="zone" class:chosen={selected === `z:${z.id}` || tool.group.includes(`z:${z.id}`)} style:stroke={LAYER_COLORS[z.layer]} d="M{z.pts.map((p) => `${p.x} ${p.y}`).join('L')}Z" data-zone={z.id} />
     {/each}
 
+    <!-- Places with rules of their own, and the origin of the coordinates. -->
+    {#if !real}
+      {#each (pcb.rooms ?? []).filter((r) => !r.layer || tool.shown(r.layer)) as r (r.id)}
+        <path class="zone room" class:chosen={selected === `r:${r.id}`} d={ringPath(r.pts)} data-room-of={r.id} />
+        {@const p = r.pts.reduce((m, q) => (q.y < m.y - 1e-6 || (Math.abs(q.y - m.y) < 1e-6 && (q.x < m.x) !== tool.flipped) ? q : m))}
+        <text class="room-name" transform="translate({p.x} {p.y - 0.2}) scale({tool.flipped ? -1 : 1} 1)">{r.name}</text>
+      {/each}
+      {#if pcb.origin}<path class="origin" d="M{pcb.origin.x - 0.5} {pcb.origin.y}h1m-0.5 -0.5v1" data-origin-mark /><circle class="origin" cx={pcb.origin.x} cy={pcb.origin.y} r="0.28" />{/if}
+    {/if}
+
     <!-- What is selected: outlined over the copper. -->
     {#each pcb.tracks.filter((t) => selected === `t:${t.id}` || tool.group.includes(`t:${t.id}`)) as t (t.id)}
       <line class="chosen-track" x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} stroke-width={t.w + 0.14} />
@@ -863,7 +874,7 @@
         {#if tool.shape === 'rect'}<rect class="outline new-cut" x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(a.x - b.x)} height={Math.abs(a.y - b.y)} />
         {:else}<line class="new-slot" x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke-width={tool.holeSize / 2.54} />{/if}
       {:else if (tool.tool === 'zone' || tool.tool === 'shape') && tool.corners.length}
-        <path class="outline" style:stroke={tool.tool === 'zone' ? LAYER_COLORS[active] : '#d6c878'} d="M{[...tool.corners, tool.mouse.p].map((p) => `${p.x} ${p.y}`).join('L')}" />
+        <path class="outline" style:stroke={tool.tool === 'zone' && tool.zoneMode === 'copper' ? LAYER_COLORS[active] : '#d6c878'} d="M{[...tool.corners, tool.mouse.p].map((p) => `${p.x} ${p.y}`).join('L')}" />
         <circle class="first" cx={tool.corners[0].x} cy={tool.corners[0].y} r="0.25" />
       {:else if tool.tool === 'shape' && tool.shape === 'hole'}<circle class="outline new-cut" cx={tool.mouse.p.x} cy={tool.mouse.p.y} r={tool.holeSize / 5.08} />
       {:else if tool.tool === 'text'}<path class="text print" d={strokePath(textLines({ ...tool.mouse.p, text: tr('Text'), size: tool.textSize, rot: 0, layer: tool.textLayer }))} stroke-width={(tool.textSize * 0.14) / 2.54} />{/if}
@@ -872,7 +883,7 @@
         {@const [a, b] = tool.measured ?? [tool.from!.p, tool.mouse.p]}
         <line class="ruler" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
         <circle class="ruler-end" cx={a.x} cy={a.y} r="0.12" /><circle class="ruler-end" cx={b.x} cy={b.y} r="0.12" />
-        {#if tool.measured}<text class="tag" x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 0.4}>{toMm(Math.hypot(a.x - b.x, a.y - b.y)).toFixed(2)} mm</text>{/if}
+        {#if tool.measured}<text class="tag" x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 0.4}>{len(toMm(Math.hypot(a.x - b.x, a.y - b.y)))}</text>{/if}
       {/if}
       {#if wireStart}<line class="rubber" x1={wireStart.x} y1={wireStart.y} x2={cursor.x} y2={cursor.y} />{/if}
       {#if box}<rect class="lasso" x={Math.min(box.a.x, box.b.x)} y={Math.min(box.a.y, box.b.y)} width={Math.abs(box.a.x - box.b.x)} height={Math.abs(box.a.y - box.b.y)} />{/if}
@@ -1098,6 +1109,9 @@
   .want .ring, .smd.want { stroke: #ffe14d; }
   .pad, .via { pointer-events: none; }
   .zone { fill: none; stroke-width: 0.07; stroke-dasharray: 0.35 0.2; pointer-events: none; }
+  .room { stroke: #e0b84a; }
+  .room-name { font-size: 0.55px; fill: #e0b84a; pointer-events: none; }
+  .origin { fill: none; stroke: #e0b84a; stroke-width: 0.07; pointer-events: none; }
   .zone.chosen { stroke-width: 0.16; stroke-dasharray: none; }
   .text { fill: none; stroke: var(--c); stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   .text.print { stroke: #eef3f0; }

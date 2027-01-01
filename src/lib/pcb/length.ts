@@ -8,7 +8,7 @@ import { pairsOf } from './pair';
 import type { Line, Plan } from './router';
 import { Space } from './search';
 import { depths } from './stack';
-import { BIT, classOf, layersOf, mm, snap, toMm, type Net, type Pcb } from './types';
+import { BIT, classOf, layersOf, mm, snap, toMm, type Match, type Net, type Pcb } from './types';
 
 /** `run`: for a net of a pair, the way between the two pads the pair leads from and to, without the branches off it (to a
  *  resistor across the pair): the length that has to be the same in both. */
@@ -51,13 +51,18 @@ export function lengthsOf(c: Circuit): NetLength[] {
   return out;
 }
 
-/** How long a net should be: `'auto'` as long as its pair's other net, or the longest of its class; a number: so many mm. */
+/** The group of nets of equal length a net is in. */
+export const groupOf = (b: Pcb, net: string): Match | undefined => b.match?.find((g) => g.nets.includes(net));
+/** How long a net should be: `'auto'` as long as its pair's other net, or the longest of its group or class; a number: so many mm. */
 export type Goal = 'auto' | number;
 /** `now`: how long it is, measured as the goal is (a pair without its branches). */
 export function goalOf(c: Circuit, net: string, goal: Goal): { mm: number; from: string; now?: number } | null {
   if (goal !== 'auto') return { mm: goal, from: '' };
   const b = c.pcb!, all = lengthsOf(c), of = (id: string) => all.find((n) => n.id === id), pair = pairsOf(b).find((q) => q.p.id === net || q.n.id === net);
   if (pair) { const mate = of(pair.p.id === net ? pair.n.id : pair.p.id)!, me = of(net); return me?.run && mate.run ? { mm: mate.run.mm, from: mate.name, now: me.run.mm } : { mm: mate.mm, from: mate.name }; }
+  const group = groupOf(b, net), rest = group && all.filter((n) => n.id !== net && group.nets.includes(n.id) && n.tracks).sort((p, q) => q.mm - p.mm)[0];
+  if (group?.goal !== undefined) return { mm: group.goal, from: group.name };
+  if (group) return rest ? { mm: rest.mm, from: rest.name } : null;
   const cls = classOf(b, b.nets.find((n) => n.id === net)).id, best = all.filter((n) => n.id !== net && classOf(b, b.nets.find((q) => q.id === n.id)).id === cls).sort((p, q) => q.mm - p.mm)[0];
   return best ? { mm: best.mm, from: best.name } : null;
 }
@@ -75,7 +80,7 @@ export function tune(c: Circuit, id: string, p: Pt, extra: number, o: { amp: num
   const L = dist(t.a, t.b), u = { x: (t.b.x - t.a.x) / L, y: (t.b.y - t.a.y) / L }, cu = copperOf(c);
   const s = Math.max(o.step ?? 0, t.w + mm(Math.max(b.rules.clear, classOf(b, b.nets.find((n) => cu.nets.get(cu.node.get(id)!)?.has(n.id))).clear)) + 2e-3, 2 * t.w);
   const space = new Space(c, new Set());
-  space.clear = Math.max(cu.clear.get(cu.node.get(id)!) ?? cu.usual, cu.usual);
+  space.kin = [cu.node.get(id)!];
   space.remove([id]);
   const at = (k: number, h: number): Pt => ({ x: snap(t.a.x + u.x * k - u.y * h), y: snap(t.a.y + u.y * k + u.x * h) });
   /** The corners of a bump that starts at `k` and goes `h` to the side. */

@@ -14,10 +14,18 @@
   const found = $derived(open ? drc(circuit()) : []);
   const errors = $derived(found.filter((v) => v.severity === 'error').length);
   const missing = $derived(found.filter((v) => v.rule === 'missing').length);
-  const all = () => download(`${name}-gerber.zip`, new Blob([zip(files)], { type: 'application/zip' }));
+  const all = () => download(`${name}-gerber.zip`, new Blob([zip(files.filter((f) => !f.extra))], { type: 'application/zip' }));
   /** What a file holds; the layers of blind holes are named in it. */
   const what = (text: string) => { const m = /^Plated holes, layers (\d+) to (\d+)$/.exec(text); return m ? tr`Plated holes, layers ${m[1]} to ${m[2]}` : tr(text); };
 </script>
+
+{#snippet list(some: FabFile[])}
+  <ul>
+    {#each some as f (f.name)}
+      <li><span>{what(f.what)}</span> <button title={tr('Download this file')} data-fab={f.name} onclick={() => download(f.name, f.data, f.name.endsWith('.pdf') ? 'application/pdf' : 'text/plain')}>{f.name}</button></li>
+    {/each}
+  </ul>
+{/snippet}
 
 <Dialog title={tr('Files for production')} bind:open>
   <p>{tr('Gerber, drill and position files, as makers such as JLCPCB or PCBWay take them. Upload the ZIP there as it is.')}</p>
@@ -28,21 +36,21 @@
       <button onclick={() => ((open = false), problems())}>{tr('Show them')}</button>
     </p>
   {:else}<p class="fine">{tr('The design rule check finds no errors.')}</p>{/if}
-  <ul>
-    {#each files as f (f.name)}
-      <li><span>{what(f.what)}</span> <button title={tr('Download this file')} data-fab={f.name} onclick={() => download(f.name, f.data, 'text/plain')}>{f.name}</button></li>
-    {/each}
-  </ul>
+  {@render list(files.filter((f) => !f.extra))}
   <div class="buttons"><button data-fab-view onclick={view}>{tr('Look at them…')}</button> <button class="primary" data-fab-all onclick={all}>{tr('Download all (ZIP)')}</button></div>
+  <h3>{tr('Besides')}</h3>
+  <p class="fine">{tr('Not in the ZIP: take them when the maker asks for them, or for putting the parts on by hand.')}</p>
+  {@render list(files.filter((f) => f.extra))}
 </Dialog>
 
 <style>
   p { font-size: 0.9rem; }
   .warn { color: var(--error); }
+  h3 { font-size: 0.9rem; margin: 0 0 0.2rem; }
   .fine { color: var(--muted); }
   ul { list-style: none; margin: 0 0 0.8rem; padding: 0; display: grid; gap: 0.1rem; font-size: 0.86rem; }
   li { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.1rem 0; border-bottom: 1px solid var(--line); }
   li button { border: none; background: none; color: var(--accent); font-size: 0.8rem; padding: 0; text-align: right; overflow-wrap: anywhere; }
-  .buttons { display: flex; gap: 0.5rem; justify-content: flex-end; }
+  .buttons { display: flex; gap: 0.5rem; justify-content: flex-end; margin-bottom: 0.8rem; }
   .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 </style>

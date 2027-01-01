@@ -4,9 +4,10 @@
   import { tr } from '../lib/i18n';
   import type { Settings } from '../lib/settings';
   import { layerName } from '../lib/pcb/layers';
-  import { LAYER_COLORS, TEXT_LAYERS, toMm } from '../lib/pcb/types';
+  import { LAYER_COLORS, TEXT_LAYERS, mm, snap, toMm } from '../lib/pcb/types';
   import { ALIGN, GRIDS, ROUTE_MODES, SHAPES, STEPS, TOOLS, VIAS, WIDTHS, type BoardTool, type ToolName } from '../lib/pcb/tool.svelte';
   import Drop, { type DropItem } from './Drop.svelte';
+  import { len, shown, typedPlace, unitName } from '../lib/units.svelte';
   import { inBar } from './TopBar.svelte';
   import { offBoard } from '../lib/pcb/footprints';
   import { airwires } from '../lib/pcb/ratsnest';
@@ -15,6 +16,16 @@
   let { tool, settings = $bindable(), circuit, onedit, flat = true, selected = null }: { selected?: string | null; /** The 2D view. */ flat?: boolean; tool: BoardTool; settings: Settings; circuit: Circuit; onedit: (id: string, x: number, y: number) => void } = $props();
   const pcb = $derived(circuit.pcb!);
   const picked = $derived(!!selected && !tool.group.length && circuit.parts.some((p) => p.id === selected && !offBoard(p.type)));
+  let typing = $state(false);
+  $effect(() => { if (tool.typePlace) (typing = true), (tool.typePlace = false); });
+  function goTyped(el: HTMLInputElement) {
+    const t = typedPlace(el.value);
+    if (!t) return tool.tellPlace();
+    const from = t.from ? tool.last : tool.origin;
+    tool.goTo({ x: snap(from.x + mm(t.x)), y: snap(from.y + mm(t.y)) });
+    el.value = '';
+    if (tool.tool === 'select') typing = false;
+  }
   const left = $derived(airwires(circuit).length);
   const width = $derived(+toMm(tool.routing?.from.w ?? tool.widthFor()).toFixed(3));
   const widths = $derived([...new Set([...WIDTHS, pcb.rules.track, pcb.rules.power, width])].sort((a, b) => a - b));
@@ -58,7 +69,9 @@
       ...(pcb.viaTypes ?? []).map((t) => ({ label: t.name, on: tool.viaType === t.id, action: () => (tool.viaType = t.id) })),
       { label: tr('Kinds of vias…'), action: () => tool.openWindow('vias') },
     ],
-    zone: [{ label: tr('Draw its corners'), action: () => tool.pick('zone') }, { label: tr('Fill the whole board'), id: 'whole', action: () => tool.addZone() }],
+    zone: [{ label: tr('Draw its corners'), on: tool.tool === 'zone' && tool.zoneMode === 'copper', action: () => (tool.pick('zone'), (tool.zoneMode = 'copper')) }, { label: tr('Fill the whole board'), id: 'whole', action: () => tool.addZone() },
+      { label: tr('Area with its own rules') }, { label: tr('Draw its corners'), id: 'room', on: tool.tool === 'zone' && tool.zoneMode === 'room', action: () => (tool.pick('zone'), (tool.zoneMode = 'room')) },
+      { label: tr('Round the selected parts'), id: 'room-round', disabled: !tool.group.length && !picked, action: () => tool.roomRound(tool.group.length ? tool.group : [selected!]) }],
     text: TEXT_LAYERS(pcb).map((l) => ({ label: layerName(pcb, l), on: tool.tool === 'text' && tool.textLayer === l, action: () => (tool.pick('text'), (tool.textLayer = l)) })),
     shape: SHAPES.map(([v, name]) => ({ label: tr(name), id: v, on: tool.tool === 'shape' && tool.shape === v, action: () => (tool.pick('shape'), (tool.shape = v), (tool.corners = [])) })),
   });
@@ -99,7 +112,7 @@
   {:else if tool.tool === 'route'}
     <label title={tr('Width of the track (W wider, Shift+W thinner)')}>{tr('Width')}
       <select value={width} onchange={(e) => { tool.width = +e.currentTarget.value; if (tool.routing) tool.routing = { ...tool.routing, from: { ...tool.routing.from, w: +e.currentTarget.value / 2.54 } }; }}>
-        {#each widths as w}<option value={w}>{w} mm</option>{/each}
+        {#each widths as w}<option value={w}>{len(w, 3)}</option>{/each}
       </select>
     </label>
     <label title={tr('What to do about other tracks in the way (Shift+R)')}>{tr('Obstacles')}
@@ -108,15 +121,15 @@
     {#if pcb.viaTypes?.length}{@render viaKinds()}{/if}
     <span class="hint">{tool.routing ? tr('Click: bend · V: via · /: turn the bend · Backspace: back · Ctrl+click: finish · Esc: stop') : tr('Click a pad or a track to start')}</span>
   {:else if tool.tool === 'pair'}
-    <label>{tr('Width')} <select value={tool.pairSize.w} data-pair-width onchange={(e) => tool.setPair({ w: +e.currentTarget.value })}>{#each list(WIDTHS.filter((w) => w >= pcb.rules.min - 1e-6), tool.pairSize.w) as w}<option value={w}>{w} mm</option>{/each}</select></label>
-    <label title={tr('Between the two tracks')}>{tr('Gap')} <select value={tool.pairSize.gap} data-pair-gap onchange={(e) => tool.setPair({ gap: +e.currentTarget.value })}>{#each list([0.1, 0.13, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5].filter((w) => w >= pcb.rules.clear - 1e-6), tool.pairSize.gap) as w}<option value={w}>{w} mm</option>{/each}</select></label>
+    <label>{tr('Width')} <select value={tool.pairSize.w} data-pair-width onchange={(e) => tool.setPair({ w: +e.currentTarget.value })}>{#each list(WIDTHS.filter((w) => w >= pcb.rules.min - 1e-6), tool.pairSize.w) as w}<option value={w}>{len(w, 3)}</option>{/each}</select></label>
+    <label title={tr('Between the two tracks')}>{tr('Gap')} <select value={tool.pairSize.gap} data-pair-gap onchange={(e) => tool.setPair({ gap: +e.currentTarget.value })}>{#each list([0.1, 0.13, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5].filter((w) => w >= pcb.rules.clear - 1e-6), tool.pairSize.gap) as w}<option value={w}>{len(w, 3)}</option>{/each}</select></label>
     <span class="hint">{tool.pairing ? tr('Click: bend · V: via · Backspace: back · click a pad of the pair: finish · Esc: stop') : tr('Click a pad of a pair (nets named like D+ and D−)')}</span>
   {:else if tool.tool === 'tune'}
     <label title={tr('How long the net should be')}>{tr('Length')}
       <select value={tool.goal === 'auto' ? 'auto' : 'mm'} data-goal onchange={(e) => (tool.goal = e.currentTarget.value === 'auto' ? 'auto' : Math.ceil(tool.measuredNet?.now ?? 50))}><option value="auto">{tr('like its pair or class')}</option><option value="mm">{tr('enter it')}</option></select>
     </label>
     {#if tool.goal !== 'auto'}<label><input type="number" min="1" max="2000" step="0.1" value={tool.goal} data-goal-mm onchange={(e) => (tool.goal = Math.max(0.1, +e.currentTarget.value || 1))} /> mm</label>{/if}
-    <label title={tr('How far the meanders go to the side')}>{tr('Height')} <select bind:value={tool.amp}>{#each [0.5, 1, 1.5, 2, 3, 4, 6, 8] as a}<option value={a}>{a} mm</option>{/each}</select></label>
+    <label title={tr('How far the meanders go to the side')}>{tr('Height')} <select bind:value={tool.amp}>{#each [0.5, 1, 1.5, 2, 3, 4, 6, 8] as a}<option value={a}>{len(a, 3)}</option>{/each}</select></label>
     {#if tool.measuredNet}
       {@const n = tool.measuredNet}
       <span role="status" data-length>{n.goal ? (n.goal.from ? tr`${n.name}: ${n.now.toFixed(2)} mm of ${n.goal.mm.toFixed(2)} mm (${n.goal.from})` : tr`${n.name}: ${n.now.toFixed(2)} mm of ${n.goal.mm.toFixed(2)} mm`) : `${n.name}: ${n.now.toFixed(2)} mm`}</span>
@@ -142,13 +155,13 @@
     {:else}<span class="hint">{tr`Via ${tool.viaKind?.d ?? pcb.rules.via} mm, hole ${tool.viaKind?.h ?? pcb.rules.drill} mm`}</span>{/if}
   {:else if tool.tool === 'zone'}
     <span class="hint">{tr('Click the corners, then the first one again')}</span>
-    <button onclick={() => tool.addZone()}>{tr('Fill the whole board')}</button>
+    {#if tool.zoneMode === 'copper'}<button onclick={() => tool.addZone()}>{tr('Fill the whole board')}</button>{:else}<span>{tr('Area with its own rules')}</span>{/if}
   {:else if tool.tool === 'text'}
     <label>{tr('Layer')}
       <select bind:value={tool.textLayer} data-text-layer>{#each TEXT_LAYERS(pcb) as l}<option value={l}>{layerName(pcb, l)}</option>{/each}</select>
     </label>
     <label>{tr('Height')}
-      <select bind:value={tool.textSize}>{#each [0.8, 1, 1.5, 2, 3, 5, 8] as s}<option value={s}>{s} mm</option>{/each}</select>
+      <select bind:value={tool.textSize}>{#each [0.8, 1, 1.5, 2, 3, 5, 8] as s}<option value={s}>{len(s, 3)}</option>{/each}</select>
     </label>
     <span class="hint">{tr('Click where the text goes')}</span>
   {:else if tool.tool === 'shape'}
@@ -157,11 +170,11 @@
     </label>
     {#if tool.shape === 'hole' || tool.shape === 'slot'}
       <label>{tool.shape === 'hole' ? tr('Diameter') : tr('Width')}
-        <select bind:value={tool.holeSize}>{#each [...new Set([1, 1.5, 2, 2.2, 2.7, 3.2, 4.3, 5.3, 6, 8, 10, 15, 20, tool.holeSize])].sort((a, b) => a - b) as d}<option value={d}>{d} mm</option>{/each}</select>
+        <select bind:value={tool.holeSize}>{#each [...new Set([1, 1.5, 2, 2.2, 2.7, 3.2, 4.3, 5.3, 6, 8, 10, 15, 20, tool.holeSize])].sort((a, b) => a - b) as d}<option value={d}>{len(d, 3)}</option>{/each}</select>
       </label>
     {:else if tool.shape !== 'outline'}
       <label>{tr('Rounded corners')}
-        <select bind:value={tool.cutRadius}>{#each [0, 0.5, 1, 2, 3, 5] as d}<option value={d}>{d} mm</option>{/each}</select>
+        <select bind:value={tool.cutRadius}>{#each [0, 0.5, 1, 2, 3, 5] as d}<option value={d}>{len(d, 3)}</option>{/each}</select>
       </label>
     {/if}
     <span class="hint">{tool.shape === 'hole' ? tr('Click where the hole goes') : tool.shape === 'slot' ? tr('Click both ends of the slot') : tool.shape === 'rect' ? tr('Click two opposite corners') : tr('Click the corners, then the first one again')}</span>
@@ -177,8 +190,22 @@
     <span>{tr`${tool.group.length} selected`}</span>
     {#if tool.carrying}<span class="hint">{tr('Click: put it down · Esc: not at all')}</span>{:else}<button data-group onclick={(e) => onedit('group', e.clientX, e.clientY - 360)}>{tr('Change them…')}</button>{/if}
   {/if}
+  {#if tool.gauge}
+    {@const g = tool.gauge} {@const low = g.goal !== undefined && g.now < g.goal - g.tol} {@const high = (g.goal !== undefined && g.now > g.goal + g.tol) || (g.most !== undefined && g.now > g.most)}
+    <span class="gauge" class:low class:high role="status" data-gauge title={tr('Length of the net with the track being drawn')}>
+      {g.name} <meter min="0" max={(g.goal ?? g.most ?? 1) * 1.25} value={g.now}></meter> {len(g.now)} / {len(g.goal ?? g.most!)}{g.from ? ` (${g.from})` : ''}</span>
+  {/if}
+  <span class="xy">
+    {#if typing}
+      <!-- svelte-ignore a11y_autofocus -->
+      <input autofocus data-typed-place placeholder={tr('x y, or @ x y')} title={tr('A place counted from the origin, or with @ from the last click. Enter: the tool in hand clicks there, or the selected part goes there.')} spellcheck="false" autocomplete="off"
+        onkeydown={(e) => { if (e.key === 'Escape') (e.stopPropagation(), (typing = false)); if (e.key === 'Enter') goTyped(e.currentTarget); }} onblur={() => (typing = false)} /> {unitName()}
+    {:else}<button data-xy title={tr('Where the mouse is. Click (or press =) to type a place in')} onclick={() => (typing = true)}>X {shown(toMm(tool.mouseAt.x - tool.origin.x), 2)} Y {shown(toMm(tool.mouseAt.y - tool.origin.y), 2)}</button>{/if}
+    <button data-unit title={tr('Millimetres or mils')} onclick={() => (settings.units = settings.units === 'mm' ? 'mil' : 'mm')}>{unitName()}</button>
+    <button data-zero title={tr('Count coordinates from the last place clicked')} onclick={() => tool.setOrigin(tool.origin.x === tool.last.x && tool.origin.y === tool.last.y ? undefined : tool.last)}>⌖</button>
+  </span>
   <label title={tr('Grid of parts, tracks and vias (G)')}>{tr('Grid')}
-    <select bind:value={settings.grid}>{#each GRIDS as g}<option value={g}>{g} mm</option>{/each}</select>
+    <select bind:value={settings.grid}>{#each GRIDS as g}<option value={g}>{len(g, 3)}</option>{/each}</select>
   </label>
   {#if pcb.nets.length}<span class="left" title={tr('Connections still without copper')}>{left ? tr`${left} to lay` : tr('all laid')}</span>{/if}
 </div>
@@ -232,6 +259,13 @@
   .hint { color: var(--muted); }
   .left { font-variant-numeric: tabular-nums; }
   progress { width: 7rem; }
+  .gauge meter { width: 5rem; vertical-align: middle; }
+  .gauge.low { color: var(--warn); }
+  .gauge.high { color: var(--error); }
+  .xy { display: inline-flex; align-items: center; gap: 0.2rem; font-variant-numeric: tabular-nums; }
+  .xy button { padding: 0.05rem 0.3rem; font-size: 0.75rem; }
+  .xy [data-xy] { min-width: 8.2rem; text-align: left; }
+  .xy input { width: 8rem; padding: 0.05rem 0.3rem; font-size: 0.78rem; }
   .layers { position: absolute; z-index: 2; right: 0.6rem; bottom: 0.5rem; width: 13.5rem; display: grid; gap: 0.15rem; padding: 0.4rem 0.5rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; margin-bottom: 0.15rem; }
   .fold { border: none; background: none; padding: 0; font-size: 0.8rem; font-weight: 700; }

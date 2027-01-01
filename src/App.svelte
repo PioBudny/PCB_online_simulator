@@ -43,6 +43,7 @@
   import StackDialog from './components/StackDialog.svelte';
   import HistoryDialog from './components/HistoryDialog.svelte';
   import { open as openVersion } from './lib/versions';
+  import { units } from './lib/units.svelte';
   import { MAX_PANES, MAX_TRACES, defaultSpan, exists, newPane } from './lib/scopes';
   import Start from './components/Start.svelte';
   import Palette, { type Command } from './components/Palette.svelte';
@@ -93,7 +94,8 @@
   let pinned = $state<{ id: string; x: number; y: number; key: number; sch: boolean }[]>([]);
   let pins = 0;
   /** Something a property window can show: a part, a wire, a net, or a piece of the board. */
-  const editable = (id: string) => (id === 'group' && group.length > 1) || !!PART[circuit.parts.find((p) => p.id === id)?.type ?? ''] || circuit.wires.some((w) => w.id === id) || (/^[nt]:/.test(id) && exists(circuit, id)) || (!!circuit.pcb && (id === 'board' || id === 'classes' || id === 'lengths' || id === 'emc' || id === 'tear' || id === 'rules' || (id.startsWith('p:') && circuit.parts.some((p) => p.id === id.slice(2, id.lastIndexOf('.')))) || [...circuit.pcb.zones.map((z) => `z:${z.id}`), ...(circuit.pcb.texts ?? []).map((t) => `s:${t.id}`), ...(circuit.pcb.cuts ?? []).map((k) => `c:${k.id}`)].includes(id)));
+  const editable = (id: string) => (id === 'group' && group.length > 1) || !!PART[circuit.parts.find((p) => p.id === id)?.type ?? ''] || circuit.wires.some((w) => w.id === id) || (/^[nt]:/.test(id) && exists(circuit, id)) || (!!circuit.pcb && (id === 'board' || id === 'classes' || id === 'lengths' || id === 'emc' || id === 'tear' || id === 'rules' || (id.startsWith('p:') && circuit.parts.some((p) => p.id === id.slice(2, id.lastIndexOf('.')))) || [...circuit.pcb.zones.map((z) => `z:${z.id}`), ...(circuit.pcb.rooms ?? []).map((r) => `r:${r.id}`), ...(circuit.pcb.texts ?? []).map((t) => `s:${t.id}`), ...(circuit.pcb.cuts ?? []).map((k) => `c:${k.id}`)].includes(id)));
+  $effect.pre(() => void (units.mil = settings.units === 'mil'));
   let optionsOpen = $state(false);
   let helpOpen = $state(false);
   let offlineOpen = $state(false);

@@ -46,6 +46,9 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Schematic against board, carried over | `lib/pcb/sync.ts`, `components/SyncDialog.svelte` | `pcb/sync`, e2e `design` |
 | Differential pairs, lengths, impedance, EMC | `lib/pcb/pair.ts`, `length.ts`, `impedance.ts`, `emc.ts`, `components/ImpedanceDialog.svelte` | same names, e2e `design` |
 | Maps of temperature and voltage drop, field lines | `lib/pcb/thermal.ts`, `drop.ts`, `field.ts`, `raster.ts`, `maps.svelte.ts`, `components/BoardMaps.svelte` | `pcb/maps`, `pcb/field`, e2e `design` |
+| Rules of a class on each layer, rooms (areas with own rules), groups of equal length, settings of copper areas | data in `lib/pcb/types.ts` (`NetClass.on`, `Room`, `Match`, `Zone`), used by `copper.ts` (`spacing`), `search.ts`, `drc.ts`, `length.ts` | `pcb/rules`, e2e `design` |
+| Units (mm, mil), typed places | `lib/units.svelte.ts` (`shown`, `len`, `typed`) | `units` |
+| Netlist IPC-D-356A, IPC-2581 (valid against the official schema), assembly drawing as PDF | `lib/pcb/ipc356.ts`, `ipc2581.ts`, `assembly.ts`, names `netnames.ts` | `pcb/fab` |
 | Gerber, drill, pos, parts list | `lib/pcb/fab.ts`, `lib/zip.ts`, `components/FabDialog.svelte` | `pcb/fab`, e2e `design` |
 | Gerber and drill files read back, the viewer | `lib/pcb/gerber.ts`, `lib/zip.ts`, `components/GerberDialog.svelte` | `pcb/gerber`, e2e `design` |
 | Import of KiCad and Altium boards | `lib/boards/` (`kicad.ts`, `altium.ts` + `cfb.ts` → `raw.ts`, `match.ts`), `components/ImportDialog.svelte` | `boards/boards`, e2e `import` |

@@ -174,6 +174,10 @@ test('the board: dragged larger by its corner, design rules from a preset, a too
   const board = page.locator('[data-board]');
   await drag(page, await at(page, 20, 16), await at(page, 22, 17));
   await expect(board).toHaveAttribute('width', '22');
+  // The marks of the design rules are on from the start; Shift+9 puts them off and on.
+  await expect(page.locator('[data-rule="width"]')).toHaveCount(1);
+  await page.keyboard.press('Shift+Digit9');
+  await expect(page.locator('[data-rule="width"]')).toHaveCount(0);
   await page.keyboard.press('Shift+Digit9');
   await expect(page.locator('[data-rule="width"]')).toHaveCount(1);
   await page.getByRole('button', { name: /problem/i }).click();

@@ -214,6 +214,9 @@ export function mergeBoard(base: Circuit, extra: Circuit): Circuit {
   for (const k of e.cuts ?? []) (pcb.cuts ??= []).push({ ...k, id: nextId(pcb.cuts, 'c'), pts: k.pts.map(move) });
   for (const t of e.texts ?? []) (pcb.texts ??= []).push({ ...t, id: nextId(pcb.texts, 's'), x: t.x + dx });
   for (const k of e.classes ?? []) if (!pcb.classes?.some((q) => q.id === k.id)) (pcb.classes ??= []).push({ ...k });
+  for (const k of e.between ?? []) if (!pcb.between?.some((q) => (q.a === k.a && q.b === k.b) || (q.a === k.b && q.b === k.a))) (pcb.between ??= []).push({ ...k });
+  for (const r of e.rooms ?? []) (pcb.rooms ??= []).push({ ...r, id: nextId(pcb.rooms, 'r'), pts: r.pts.map(move) });
+  for (const m of e.match ?? []) (pcb.match ??= []).push({ ...m, id: nextId(pcb.match, 'm'), nets: m.nets.flatMap((n) => nets.get(n) ?? []) });
   for (const z of e.zones) pcb.zones.push({ ...z, id: nextId(pcb.zones, 'z'), pts: z.pts.map(move), net: nets.get(z.net) ?? '' });
   const ids = new Set(base.wires.map((w) => w.id));
   const end = (x: Wire['a']) => ({ ...x, ...move(x), ...(x.on && { on: n.ref(x.on) }) });

@@ -18,6 +18,8 @@
   import { pinoutNote } from '../lib/pcb/variants';
   import { viewOf, type Result } from '../lib/simulate';
   import { partCurrent, readout } from '../lib/editor';
+  import { mm, snap as grid, toMm } from '../lib/pcb/types';
+  import { shown, typed, unitName } from '../lib/units.svelte';
   import { formatSI, parseSI, snap, type Series } from '../lib/units';
   import { WIRE_COLORS } from '../lib/share';
   import { floating } from '../lib/windows';
@@ -61,7 +63,7 @@
 
   const inst = $derived(circuit.parts.find((p) => p.id === id));
   /** The window of the board, a track, a via or a copper area (BoardProps). */
-  const own = $derived(!!tool && !!circuit.pcb && (id === 'board' || id === 'classes' || id === 'rules' || id === 'lengths' || id === 'emc' || id === 'tear' || /^[tzscp]:/.test(id)));
+  const own = $derived(!!tool && !!circuit.pcb && (id === 'board' || id === 'classes' || id === 'rules' || id === 'lengths' || id === 'emc' || id === 'tear' || /^[tzrscp]:/.test(id)));
   const wire = $derived(circuit.wires.find((w) => w.id === id));
   const def = $derived(inst && PART[inst.type]);
   /** The real part (or the generic one) this part is, and the settings it has: a generic part's own settings are
@@ -179,6 +181,8 @@
     const now = (result.pinV[`${inst!.id}.${a}`] ?? 0) - (result.pinV[`${inst!.id}.${b}`] ?? 0);
     return readout(result, k, Math.abs(now), 'V');
   };
+  /** Puts the part where typed, if there is room. */
+  const place = (to: Partial<PartInst>) => { tool!.place(inst!.id, to); };
 </script>
 
 {#snippet param(k: string, spec: Param)}
@@ -242,7 +246,7 @@
   </header>
 {/snippet}
 
-<section class="inspector" class:wide={def?.panel || (own && (id === 'rules' || id === 'classes'))} class:pinned aria-label={tr('Properties')} bind:this={win} use:floating={move}
+<section class="inspector" class:wide={def?.panel || (own && ['rules', 'classes', 'lengths'].includes(id))} class:pinned aria-label={tr('Properties')} bind:this={win} use:floating={move}
 >
   {#if inst && def}
     {@render title(nameOf(def), inst.id)}
@@ -364,6 +368,22 @@
           </select>
         </label>
       </div>
+      <div class="params" style:grid-template-columns="1fr 1fr 1fr">
+        {#each ['x', 'y'] as const as a}
+          <label class="field" title={tr('Counted from the origin: the top left corner of the board, or where you put it')}>{a.toUpperCase()} ({unitName()})
+            <input type="text" inputmode="decimal" data-part-at={a} value={shown(toMm(inst[a] - tool.origin[a]))} spellcheck="false" autocomplete="off" onchange={(e) => {
+              const v = typed(e.currentTarget.value);
+              if (Math.abs(v) < 2000) place({ [a]: grid(mm(v) + tool!.origin[a]) });
+              e.currentTarget.value = String(shown(toMm(inst![a] - tool!.origin[a])));
+            }} />
+          </label>
+        {/each}
+        <label class="field">{tr('Turned')}
+          <select value={inst.rot} data-part-turn onchange={(e) => { place({ rot: +e.currentTarget.value as 0 }); e.currentTarget.value = String(inst!.rot); }}>
+            {#each [0, 1, 2, 3] as r}<option value={r}>{r * 90}°</option>{/each}
+          </select>
+        </label>
+      </div>
       <button class="more" data-edit-pads onclick={() => tool!.openWindow(`p:${inst!.id}.0`, { x, y })}><span aria-hidden="true">›</span> {inst.pads ? tr('Pads (changed)…') : tr('Pads…')}</button>
     {/if}
     {#if !tool && feet.some((f) => f.id)}
@@ -419,6 +439,8 @@
 <style>
   .inspector { box-sizing: border-box; position: fixed; z-index: 15; width: 15rem; background: var(--surface); border: 1px solid var(--control-line); border-radius: 8px; box-shadow: 0 6px 20px var(--shadow); padding: 0.5rem 0.7rem; font-size: 0.9rem; }
   .wide { width: 22rem; }
+  /* The table of classes and layers. */
+  .inspector:has(:global([data-layer-rules])) { width: min(50rem, 94vw); }
   .panel { display: block; width: 100%; margin-bottom: 0.5rem; border-radius: 4px; }
   header { display: flex; align-items: center; gap: 0.25rem; margin: -0.5rem -0.7rem 0.5rem; padding: 0.35rem 0.4rem 0.3rem 0.7rem; border-bottom: 1px solid var(--line); }
   h2 { flex: 1; font-size: 0.95rem; margin: 0; }

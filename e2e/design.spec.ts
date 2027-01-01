@@ -42,7 +42,7 @@ test('a pad gets another size and is put back', async ({ page }) => {
 test('files for production are listed and downloaded as one ZIP', async ({ page }) => {
   await board(page, { nets: [] });
   await menu(page, 'File', 'Files for production');
-  await expect(page.locator('[data-fab]')).toHaveCount(13);
+  await expect(page.locator('[data-fab]')).toHaveCount(16);
   const [d] = await Promise.all([page.waitForEvent('download'), page.locator('[data-fab-all]').click()]);
   expect(d.suggestedFilename()).toMatch(/-gerber\.zip$/);
 });
@@ -304,4 +304,42 @@ test('the Gerber viewer: the layers of the board, one alone, files from the disk
   await expect(win.getByRole('alert')).toBeVisible();
   await win.locator('[data-gerber-own]').click();
   await expect(layers).toHaveCount(11);
+});
+
+test('rules by layer, an area with its own rules, a typed place, mils and a group of equal length', async ({ page }) => {
+  await board(page, { nets: [{ id: 'n1', name: 'A', pins: ['R1.b', 'R2.a'] }, { id: 'n2', name: 'B', pins: ['R1.a', 'R2.b'] }], tracks: [{ id: 't1', layer: 'F', w: 0.1, a: { x: 3.5758, y: 4 }, b: { x: 9.4242, y: 4 } }, { id: 't2', layer: 'F', w: 0.1, a: { x: 2.4242, y: 4 }, b: { x: 2.4242, y: 7 } }] });
+  await menu(page, 'Board', 'Track lengths');
+  await page.getByLabel('Choose A').check();
+  await page.getByLabel('Choose B').check();
+  await page.locator('[data-group-nets]').click();
+  await expect(page.locator('[data-match]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await menu(page, 'Board', 'Constraints and DRC');
+  await page.locator('[data-rules-tab="layers"]').click();
+  const signal = page.locator('[data-layer-rules=""]');
+  await signal.locator('[data-on="track"]').first().fill('0.3');
+  await signal.locator('[data-on="track"]').first().press('Enter');
+  await signal.locator('[data-may="B"]').uncheck();
+  await expect(signal.locator('[data-on="track"]').nth(1)).toBeDisabled();
+  // An area drawn by three clicks and its first corner again.
+  await page.locator('[data-new-room]').click();
+  await inspector(page).getByRole('button', { name: 'Close' }).click();
+  for (const [x, y] of [[12, 9], [18, 9], [18, 14], [12, 9]]) await clickAt(page, x, y);
+  await expect(page.locator('[data-room-of]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  // A part is put at a typed place, in mils too.
+  await part(page, 'R1').click();
+  await page.keyboard.press('=');
+  await page.locator('[data-typed-place]').fill('10.16 25.4');
+  await page.locator('[data-typed-place]').press('Enter');
+  await part(page, 'R1').click({ button: 'right' });
+  await expect(page.locator('[data-part-at="y"]')).toHaveValue('25.4');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-unit]').click();
+  await expect(page.locator('[data-unit]')).toHaveText('mil');
+  await part(page, 'R1').click({ button: 'right' });
+  await expect(page.locator('[data-part-at="y"]')).toHaveValue('1000');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-unit]').click();
 });

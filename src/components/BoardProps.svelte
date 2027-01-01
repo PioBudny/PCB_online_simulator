@@ -9,18 +9,19 @@
   import { trackLimit } from '../lib/overlays';
   import { MAX_SIDE } from '../lib/files';
   import { copperOf } from '../lib/pcb/copper';
-  import { PRESETS, TEXT_LAYERS, classesOf, isInner, layersOf, mm, snap, toMm, type Layer, type NetClass, type PadEdit, type Pcb, type TextLayer } from '../lib/pcb/types';
+  import { PRESETS, TEXT_LAYERS, classOf, classesOf, isInner, layersOf, mm, nextId, snap, toMm, type Layer, type NetClass, type PadEdit, type Pcb, type Room, type TextLayer, type Zone } from '../lib/pcb/types';
   import { footprintOf } from '../lib/pcb/footprints';
   import { padShape } from '../lib/pcb/copper';
   import { outline } from '../lib/pcb/geom';
   import { resized } from '../lib/pcb/tool.svelte';
-  import { goalOf, lengthsOf } from '../lib/pcb/length';
+  import { goalOf, groupOf, lengthsOf } from '../lib/pcb/length';
   import { pairsOf } from '../lib/pcb/pair';
   import { emc, emcText, groundOf } from '../lib/pcb/emc';
   import { cleanSpan, copperThick, KIND_NAMES, kindOf } from '../lib/pcb/stack';
   import { collidingLayers, layerName as nameOf, setLayers } from '../lib/pcb/layers';
   import { TEAR, TEAR_FIELDS } from '../lib/pcb/teardrop';
   import { gridOptions, zoneVias } from '../lib/pcb/viagrid';
+  import { len, shown, typed, unitName } from '../lib/units.svelte';
   import RulesPane from './RulesPane.svelte';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
 
@@ -32,6 +33,10 @@
   const track = $derived(id.startsWith('t:') ? pcb.tracks.find((t) => t.id === what) : undefined);
   const via = $derived(id.startsWith('t:') ? pcb.vias.find((v) => v.id === what) : undefined);
   const zone = $derived(id.startsWith('z:') ? pcb.zones.find((z) => z.id === what) : undefined);
+  const room = $derived(id.startsWith('r:') ? pcb.rooms?.find((r) => r.id === what) : undefined);
+  /** Sets values of a thing; those left out go back to the usual. */
+  function put<T extends object>(x: T, change: Partial<T>) { for (const [k, v] of Object.entries(change)) if (v === undefined) delete x[k as keyof T]; else x[k as keyof T] = v as T[keyof T]; }
+  const zoneSet = (change: Partial<Zone>) => put(zone!, change), roomSet = (change: Partial<Room>) => put(room!, change);
   const text = $derived(id.startsWith('s:') ? pcb.texts?.find((t) => t.id === what) : undefined);
   const cut = $derived(id.startsWith('c:') ? pcb.cuts?.find((k) => k.id === what) : undefined);
   // The pads of a part (`p:<part>.<number>`), the chosen one first.
@@ -65,7 +70,7 @@
   const ready = (c: NetClass) => /^(|power|hv)$/.test(c.id);
   const className = (c: NetClass) => (ready(c) ? tr(c.name) : c.name);
   const layers = $derived(layersOf(pcb));
-  const len = $derived(track ? toMm(Math.hypot(track.a.x - track.b.x, track.a.y - track.b.y)) : 0);
+  const long = $derived(track ? toMm(Math.hypot(track.a.x - track.b.x, track.a.y - track.b.y)) : 0);
   const amps = $derived(Math.abs(result.trackI[what] ?? 0));
   const limit = $derived(track ? trackLimit(toMm(track.w), isInner(track.layer), copperThick(pcb, track.layer)) : 1);
   /** The declared net of the thing the window is about. */
@@ -80,9 +85,9 @@
 
   const preset = $derived(PRESETS.find((p) => JSON.stringify(p.rules) === JSON.stringify($state.snapshot(pcb.rules)))?.id ?? '');
   /** A number field in mm: takes what is typed when it is within the range. `plainly`: it changes no circuit. */
-  function take(e: Event & { currentTarget: HTMLInputElement }, now: number, lo: number, hi: number, set: (mm: number) => void, plainly = false) {
-    const v = parseFloat(e.currentTarget.value.replace(',', '.'));
-    if (!(v >= lo && v <= hi)) return void (e.currentTarget.value = String(now));
+  function take(e: Event & { currentTarget: HTMLInputElement }, now: number, lo: number, hi: number, set: (mm: number) => void, plainly = false, unit = 'mm') {
+    const v = unit === 'mm' ? typed(e.currentTarget.value) : parseFloat(e.currentTarget.value.replace(',', '.'));
+    if (!(v >= lo - 1e-9 && v <= hi + 1e-9)) return void (e.currentTarget.value = String(unit === 'mm' ? shown(now) : now));
     if (Math.abs(v - now) > 1e-6) plainly || snapshot(), set(v);
   }
   const r2 = (x: number) => +x.toFixed(3);
@@ -105,20 +110,44 @@
   const lengths = $derived.by(() => {
     if (id !== 'lengths') return [];
     const c = $state.snapshot(circuit) as Circuit, pairs = new Set(pairsOf(c.pcb!).flatMap((q) => [q.p.id, q.n.id]));
-    return lengthsOf(c).filter((n) => n.tracks).map((n) => { const g = goalOf(c, n.id, 'auto'); return { ...n, off: g ? (g.now ?? n.mm) - g.mm : undefined, pair: pairs.has(n.id) }; })
-      .sort((p, q) => +q.pair - +p.pair || (p.name < q.name ? -1 : 1));
+    return lengthsOf(c).filter((n) => n.tracks).map((n) => { const g = goalOf(c, n.id, 'auto'); return { ...n, off: g && (pairs.has(n.id) || groupOf(c.pcb!, n.id)) ? (g.now ?? n.mm) - g.mm : undefined, pair: pairs.has(n.id), group: groupOf(c.pcb!, n.id) }; })
+      .sort((p, q) => +q.pair - +p.pair || (p.group?.id ?? '~').localeCompare(q.group?.id ?? '~') || (p.name < q.name ? -1 : 1));
   });
+  let ticked = $state<string[]>([]);
+  /** The chosen nets in one group; they leave the groups they were in. */
+  function addGroup() {
+    snapshot();
+    const rest = (pcb.match ?? []).map((g) => ({ ...g, nets: g.nets.filter((n) => !ticked.includes(n)) })).filter((g) => g.nets.length > 1), id = nextId(rest, 'm');
+    pcb.match = [...rest, { id, name: tr`Group ${id.slice(1)}`, nets: ticked, tol: 1 }];
+    ticked = [];
+  }
   const lost = $derived(([1, 2, 4, 6, 8] as const).map((n) => collidingLayers(pcb, n)));
 </script>
 
 {#snippet num(label: string, now: number, lo: number, hi: number, set: (mm: number) => void, plainly = false, unit = 'mm')}
   <label class="field">{label}
-    <span><input type="text" inputmode="decimal" value={r2(now)} spellcheck="false" autocomplete="off" onchange={(e) => take(e, r2(now), lo, hi, set, plainly)} /> {unit}</span>
+    <span><input type="text" inputmode="decimal" value={unit === 'mm' ? shown(now) : r2(now)} spellcheck="false" autocomplete="off" onchange={(e) => take(e, now, lo, hi, set, plainly, unit)} /> {unit === 'mm' ? unitName() : unit}</span>
   </label>
 {/snippet}
 {#snippet padNum(label: string, now: number, lo: number, hi: number, set: (pitches: number) => void)}
   <label class="field">{label}
-    <span><input type="text" inputmode="decimal" value={r2(toMm(now))} spellcheck="false" autocomplete="off" onchange={(e) => { const v = parseFloat(e.currentTarget.value.replace(',', '.')); if (v >= lo && v <= hi) set(snap(mm(v))); else e.currentTarget.value = String(r2(toMm(now))); }} /> mm</span>
+    <span><input type="text" inputmode="decimal" value={shown(toMm(now))} spellcheck="false" autocomplete="off" onchange={(e) => { const v = typed(e.currentTarget.value); if (v >= lo && v <= hi) set(snap(mm(v))); else e.currentTarget.value = String(shown(toMm(now))); }} /> {unitName()}</span>
+  </label>
+{/snippet}
+{#snippet place(p: { x: number; y: number }, set: (p: { x: number; y: number }) => void, name = '')}
+  {#each ['x', 'y'] as const as a}
+    <label class="field" title={tr('Counted from the origin: the top left corner of the board, or where you put it')}>{name ? `${name} ` : ''}{a.toUpperCase()}
+      <span><input type="text" inputmode="decimal" data-place={a} value={shown(toMm(p[a] - tool.origin[a]))} spellcheck="false" autocomplete="off" onchange={(e) => { const v = typed(e.currentTarget.value); if (Math.abs(v) < 2000) snapshot(), set({ x: p.x, y: p.y, [a]: snap(mm(v) + tool.origin[a]) }); else e.currentTarget.value = String(shown(toMm(p[a] - tool.origin[a]))); }} /> {unitName()}</span>
+    </label>
+  {/each}
+{/snippet}
+{#snippet own(label: string, now: number | undefined, usual: number, lo: number, hi: number, set: (mm: number | undefined) => void, hint = '')}
+  <label class="field" title={hint}>{label}
+    <span><input type="text" inputmode="decimal" placeholder={String(shown(usual))} value={now === undefined ? '' : shown(now)} spellcheck="false" autocomplete="off" onchange={(e) => {
+      const t = e.currentTarget.value.trim(), v = typed(t);
+      if (!t) return snapshot(), set(undefined);
+      if (v >= lo && v <= hi) snapshot(), set(+v.toFixed(4)); else e.currentTarget.value = now === undefined ? '' : String(shown(now));
+    }} /> {unitName()}</span>
   </label>
 {/snippet}
 {#snippet classField(n: Pcb['nets'][0])}
@@ -141,7 +170,7 @@
 {/snippet}
 
 {#if id === 'board'}
-  {@render title(tr('Board'), `${r2(toMm(pcb.w))} × ${r2(toMm(pcb.h))} mm`)}
+  {@render title(tr('Board'), `${shown(toMm(pcb.w))} × ${len(toMm(pcb.h), 3)}`)}
   <div class="grid">
     {@render num(tr('Width'), toMm(pcb.w), 10, toMm(MAX_SIDE), (v) => (circuit.pcb = resized($state.snapshot(pcb) as Pcb, snap(mm(v)), pcb.h)))}
     {@render num(tr('Height'), toMm(pcb.h), 10, toMm(MAX_SIDE), (v) => (circuit.pcb = resized($state.snapshot(pcb) as Pcb, pcb.w, snap(mm(v)))))}
@@ -158,6 +187,8 @@
       </select>
     </label>
   </div>
+  <div class="grid"><span class="field">{tr('Origin of coordinates')}<b data-origin>{shown(toMm(tool.origin.x))}, {len(toMm(tool.origin.y), 3)}</b></span>
+    <div class="acts">{#if pcb.origin}<button onclick={() => tool.setOrigin()}>{tr('Top left corner again')}</button>{/if}</div></div>
   <div class="acts">
     <button onclick={() => tool.addCornerHoles()} title={tr('Holes of 3.2 mm for M3 screws, 4 mm from the edges')}>{tr('Holes in the corners')}</button>
     {#if pcb.shape}<button onclick={() => (snapshot(), delete pcb.shape)}>{tr('Plain rectangle again')}</button>{/if}
@@ -203,14 +234,26 @@
   {@render title(tr('Track lengths'))}
   {#if lengths.length}
     <table class="lengths">
-      <thead><tr><th>{tr('Net')}</th><th>{tr('Length')}</th><th>{tr('Vias')}</th><th>{tr('Difference')}</th></tr></thead>
+      <thead><tr><th></th><th>{tr('Net')}</th><th>{tr('Length')}</th><th>{tr('Vias')}</th><th>{tr('Difference')}</th></tr></thead>
       <tbody>
         {#each lengths as n (n.id)}
-          <tr data-length-of={n.name}><td>{n.name}</td><td>{(n.run?.mm ?? n.mm).toFixed(2)} mm{#if n.run}<small>{n.run.from} – {n.run.to}</small>{/if}</td><td>{n.vias || ''}</td><td class:off={Math.abs(n.off ?? 0) > 1}>{n.off === undefined ? '' : `${n.off > 0 ? '+' : n.off < 0 ? '−' : ''}${Math.abs(n.off).toFixed(2)} mm`}</td></tr>
+          <tr data-length-of={n.name}><td><input type="checkbox" checked={ticked.includes(n.id)} aria-label={tr`Choose ${n.name}`} onchange={() => (ticked = ticked.includes(n.id) ? ticked.filter((t) => t !== n.id) : [...ticked, n.id])} /></td><td>{n.name}{#if n.group}<small>{n.group.name}</small>{/if}</td><td>{len(n.run?.mm ?? n.mm)}{#if n.run}<small>{n.run.from} – {n.run.to}</small>{/if}</td><td>{n.vias || ''}</td><td class:off={Math.abs(n.off ?? 0) > (n.group?.tol ?? 1)}>{n.off === undefined ? '' : `${n.off > 0 ? '+' : n.off < 0 ? '−' : ''}${len(Math.abs(n.off))}`}</td></tr>
         {/each}
       </tbody>
     </table>
-    <p class="pins">{tr('The difference is that to the other net of the pair, or to the longest net of the class.')}</p>
+    <div class="acts"><button data-group-nets disabled={ticked.length < 2} title={tr('Nets that have to arrive together, such as those of a bus')} onclick={addGroup}>{tr('Make the chosen nets a group of equal length')}</button></div>
+    {#each pcb.match ?? [] as g, i (g.id)}
+      <fieldset class="match" data-match={g.id}>
+        <legend><input type="text" value={g.name} maxlength="24" aria-label={tr('Name of the group')} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) snapshot(), (g.name = v); else e.currentTarget.value = g.name; }} />
+          <button title={tr('Delete')} aria-label={tr('Delete')} onclick={() => { snapshot(); pcb.match = pcb.match!.filter((_, j) => j !== i); if (!pcb.match.length) delete pcb.match; }}>×</button></legend>
+        <div class="grid">
+          {@render num(tr('May differ by'), g.tol, 0, 1000, (v) => (g.tol = v))}
+          {@render own(tr('Length'), g.goal, Math.max(0, ...lengths.filter((n) => g.nets.includes(n.id)).map((n) => n.mm)), 0.1, 10000, (v) => { if (v === undefined) delete g.goal; else g.goal = v; }, tr('Empty: as long as the longest of them'))}
+        </div>
+        <p class="pins">{g.nets.map((id) => pcb.nets.find((n) => n.id === id)?.name).filter(Boolean).join(', ')}</p>
+      </fieldset>
+    {/each}
+    <p class="pins">{tr('The difference is that to the other net of the pair, or to the longest net of the group. Make a track longer with the tool Track length (U).')}</p>
   {:else}<p class="pins">{tr('No net has tracks yet.')}</p>{/if}
 {:else if text}
   {@render title(tr('Text'), layerName(text.layer))}
@@ -220,6 +263,7 @@
   <div class="grid">
     {@render num(tr('Height of capitals'), text.size, 0.5, 50, (v) => (text!.size = v))}
     {@render num(tr('Line thickness'), text.w, 0.08, 10, (v) => (text!.w = v))}
+    {@render place(text, (p) => Object.assign(text!, p))}
     <label class="field">{tr('Turned')}
       <span><input type="number" min="0" max="359" step="15" value={text.rot} onchange={(e) => { snapshot(); text!.rot = ((Math.round(+e.currentTarget.value || 0) % 360) + 360) % 360; }} /> °</span>
     </label>
@@ -235,6 +279,7 @@
   <div class="grid">
     {#if cut.pts.length > 2}{@render num(tr('Rounded corners'), toMm(cut.r), 0, 100, (v) => (cut!.r = snap(mm(v))))}
     {:else}{@render num(cut.pts.length === 1 ? tr('Diameter') : tr('Width'), toMm(2 * cut.r), 0.3, 200, (v) => (cut!.r = snap(mm(v / 2))))}{/if}
+    {#if cut.pts.length === 1}{@render place(cut.pts[0], (p) => (cut!.pts = [p]))}{/if}
   </div>
   <p class="pins">{tr('No copper inside: a plated hole is a via or a pad.')}</p>
   <div class="acts"><button onclick={() => (tool.remove([id]), close())}>{tr('Delete')}</button></div>
@@ -290,8 +335,11 @@
       </select>
     </label>
   </div>
+  <details><summary>{tr('Exact ends')}</summary>
+    <div class="grid">{@render place(track.a, (p) => (track!.a = p), '1')}{@render place(track.b, (p) => (track!.b = p), '2')}</div>
+  </details>
   <p class="readout">
-    <span>{tr('Length')}</span><b>{len.toFixed(2)} mm</b>
+    <span>{tr('Length')}</span><b>{len(long)}</b>
     <span>{tr('Voltage')}</span><b>{si(volts ?? 0, 'V')}</b>
     <span>{tr('Current')}</span><b>{si(amps, 'A')}</b>
     <span title={tr('The current that warms this track by 10 °C (IPC-2221)')}>{tr('Can carry')}</span><b class:over={amps > limit}>{si(limit, 'A')}</b>
@@ -310,6 +358,7 @@
   <div class="grid">
     {@render num(tr('Diameter'), toMm(via.d), toMm(via.h) + 0.05, 10, (v) => (via!.d = snap(mm(v))))}
     {@render num(tr('Hole'), toMm(via.h), 0.1, toMm(via.d) - 0.05, (v) => (via!.h = snap(mm(v))))}
+    {@render place(via, (p) => Object.assign(via!, p))}
     {#if pcb.layers > 2}
       <label class="field">{tr('From')}
         <select value={via.from ?? 'F'} data-via-span="from" onchange={(e) => span(e.currentTarget.value as Layer, via!.to ?? 'B')}>{#each layers.slice(0, -1) as l}<option value={l}>{layerName(l)}</option>{/each}</select></label>
@@ -342,6 +391,23 @@
     <label class="field wide" title={tr('Where areas of two nets overlap, the one with the higher number gets the place')}>{tr('Priority')}
       <input type="number" min="0" max="99" value={zone.top ?? 0} onchange={(e) => { snapshot(); zone!.top = Math.max(0, Math.min(99, Math.round(+e.currentTarget.value) || 0)); }} />
     </label>
+    {@render own(tr('Clearance'), zone.clear, Math.max(classOf(pcb, net).clear, 0.2), 0.05, 20, (v) => zoneSet({ clear: v }), tr('Distance to copper of other nets; empty: as the classes say'))}
+    {@render own(tr('Thinnest copper'), zone.min, pcb.rules.min, pcb.rules.min, 10, (v) => zoneSet({ min: v }), tr('Necks thinner than this are left out'))}
+    <label class="field wide">{tr('Pads of its net')}
+      <select value={zone.join ?? ''} data-zone-join onchange={(e) => { snapshot(); zoneSet({ join: (e.currentTarget.value || undefined) as Zone['join'] }); }}>
+        <option value="">{tr('thin spokes')}</option><option value="solid">{tr('full copper')}</option><option value="none">{tr('not joined')}</option>
+      </select>
+    </label>
+    {#if !zone.join}
+      {@render own(tr('Gap round pads'), zone.gap, 0.4, 0.05, 10, (v) => zoneSet({ gap: v }), tr('Keeps the heat of the iron at the pad'))}
+      {@render own(tr('Width of spokes'), zone.spoke, 0.5, pcb.rules.min, 10, (v) => zoneSet({ spoke: v }))}
+    {/if}
+    <label class="field" title={tr('Pieces of the area that are cut off from the rest')}>{tr('Islands')}
+      <select value={typeof zone.keep === 'number' ? 'size' : zone.keep ?? ''} data-zone-islands onchange={(e) => { const v = e.currentTarget.value; snapshot(); zoneSet({ keep: v === 'all' ? 'all' : v ? 10 : undefined }); }}>
+        <option value="">{tr('those joined to the net')}</option><option value="all">{tr('all stay')}</option><option value="size">{tr('joined and large enough')}</option>
+      </select>
+    </label>
+    {#if typeof zone.keep === 'number'}{@render num(tr('Smallest island'), zone.keep, 0.1, 1e4, (v) => (zone!.keep = v), false, 'mm²')}{/if}
   </div>
   {#if pcb.layers > 1}
     <div class="grid">
@@ -358,6 +424,20 @@
     <button onclick={() => { tool.picking = zone!.id; close(); }}>{tr('Pick the net on the board')}</button>
     <button onclick={() => (tool.remove([id]), close())}>{tr('Delete')}</button>
   </div>
+{:else if room}
+  {@render title(tr('Area with its own rules'), room.layer ? layerName(room.layer) : tr('all layers'))}
+  <div class="grid">
+    <label class="field">{tr('Name')}<input type="text" value={room.name} maxlength="24" spellcheck="false" onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) snapshot(), (room!.name = v); else e.currentTarget.value = room!.name; }} /></label>
+    <label class="field">{tr('Layer')}
+      <select value={room.layer ?? ''} data-room-layer onchange={(e) => { snapshot(); const v = e.currentTarget.value as Layer | ''; if (v) room!.layer = v; else delete room!.layer; }}>
+        <option value="">{tr('all layers')}</option>{#each layers as l}<option value={l}>{layerName(l)}</option>{/each}
+      </select>
+    </label>
+    {@render own(tr('Clearance'), room.clear, pcb.rules.clear, 0.05, 20, (v) => roomSet({ clear: v }))}
+    {@render own(tr('Track'), room.track, pcb.rules.track, 0.05, 20, (v) => roomSet({ track: v }), tr('Width of new tracks here, and the thinnest allowed'))}
+  </div>
+  <p class="pins">{tr('Inside, these values hold instead of those of the board and the classes, for example under a chip with fine legs. Distances between two classes still hold. An empty field: as elsewhere.')}</p>
+  <div class="acts"><button onclick={() => (tool.remove([id]), close())}>{tr('Delete')}</button></div>
 {:else}
   {@render netFields()}
   <div class="acts">
@@ -383,6 +463,12 @@
   .lengths td, .lengths th { padding: 0.12rem 0.3rem; border-bottom: 1px solid var(--line); }
   .lengths small { display: block; color: var(--muted); }
   .lengths .off { color: var(--warn); }
+  .match { margin: 0 0 0.4rem; padding: 0.1rem 0.45rem 0; border: 1px solid var(--control-line); border-radius: 6px; }
+  .match legend { display: flex; gap: 0.3rem; }
+  .match legend input { width: 8rem; font-size: 0.8rem; }
+  .match legend button { padding: 0 0.35rem; }
+  details { font-size: 0.8rem; margin-bottom: 0.3rem; }
+  summary { cursor: pointer; color: var(--muted); }
   .hints { list-style: none; margin: 0 0 0.4rem; padding: 0; max-height: 13rem; overflow: auto; font-size: 0.8rem; }
   .hints button { border: none; border-bottom: 1px solid var(--line); background: none; width: 100%; text-align: left; padding: 0.2rem 0.1rem; font-size: 0.8rem; }
   .hints button:hover { background: var(--hover); }

@@ -3,11 +3,11 @@
 // are drawn to its left and right, spread out to the pads at both ends and to a via each where the layer changes.
 import type { Circuit, Pt } from '../circuit';
 import { copperOf, type Copper, type Item } from './copper';
-import { dist, same, straighten } from './geom';
+import { at, dist, same, straighten, toSeg } from './geom';
 import { family } from './ratsnest';
 import type { Line, Plan } from './router';
 import { Space, search } from './search';
-import { ALL, BIT, classOf, mm, snap, type Layer, type Net, type Pcb } from './types';
+import { ALL, BIT, classOf, mm, snap, toMm, type Layer, type Net, type Pcb } from './types';
 
 export type Pair = { p: Net; n: Net; name: string };
 const ENDS = [['+', '-'], ['+', '−'], ['P', 'N'], ['P', 'M'], ['H', 'L']];
@@ -25,7 +25,7 @@ export function pairsOf(b: Pick<Pcb, 'nets'>): Pair[] {
 }
 export const pairOf = (b: Pcb, net?: string) => (net ? pairsOf(b).find((q) => q.p.id === net || q.n.id === net) : undefined);
 /** Width of the two tracks and the gap between them (mm). */
-export const pairDims = (b: Pcb, pair?: Pair) => b.pair ?? { w: classOf(b, pair?.p).track, gap: Math.max(classOf(b, pair?.p).clear, 0.2) };
+export const pairDims = (b: Pcb, pair?: Pair) => (pair && classOf(b, pair.p).pair) ?? b.pair ?? { w: classOf(b, pair?.p).track, gap: Math.max(classOf(b, pair?.p).clear, 0.2) };
 
 /** Two pads (or vias) where a pair starts or ends: of the + net and of the − net; `size`: how far they reach. */
 export type PairEnd = { p: Pt; n: Pt; mask: number; size: number; refs: string[] };
@@ -121,7 +121,7 @@ function check(c: Circuit, cu: Copper, st: PairState, d: { p: Line[]; n: Line[];
     const own = new Set(refs.flatMap((r) => (r[k] && cu.node.get(r[k]) ? [...family(cu, cu.node.get(r[k])!)] : []))), s = new Space(c, own), [mine, other] = k ? [d.n, d.p] : [d.p, d.n];
     for (const l of other) s.add({ pts: [l.a, l.b], r: l.w / 2 }, BIT[l.layer], '+other');
     for (const v of d.vias) s.add({ pts: [v[1 - k]], r: z.via.d / 2 }, ALL, '+other', z.via.h);
-    s.clear = Math.min(s.clear, 2 * z.o - z.w + 1e-4);
+    s.mate = 2 * z.o - z.w - 1e-4;
     for (const l of mine) { const x = { pts: [l.a, l.b], r: l.w / 2 }; on &&= s.onBoard(x); s.hits(x, BIT[l.layer]).forEach((h) => hits.add(h)); }
     for (const v of d.vias) { const h = s.viaHits(v[k], z.via.d, z.via.h); if (!h) on = false; else h.forEach((x) => hits.add(x)); }
   }
@@ -139,7 +139,7 @@ const joined = (legs: PairLeg[], more: PairLeg[]): PairLeg[] => {
 export function pairPlan(c: Circuit, st: PairState, to: Pt, target: PairEnd | null, layers: Layer[]): PairPlan | null {
   const b = c.pcb!, z = sizes(b, st.pair), cu = copperOf(c), W = 2 * z.o + z.w;
   const space = new Space(c, new Set()), nodes = st.start.refs.flatMap((r) => (cu.node.has(r) ? [cu.node.get(r)!] : []));
-  space.clear = Math.max(cu.usual, ...nodes.map((n) => cu.clear.get(n) ?? 0));
+  space.kin = nodes;
   const last = st.legs.at(-1), tries: PairPlan[] = [];
   let worst: PairPlan | null = null;
   for (const side of st.side ? [st.side] : ([1, -1] as const)) {
@@ -162,4 +162,25 @@ export function pairPlan(c: Circuit, st: PairState, to: Pt, target: PairEnd | nu
   }
   const long = (p: PairPlan) => p.add.reduce((n, l) => n + dist(l.a, l.b), 0) + p.vias.length * 5;
   return tries.sort((p, q) => long(p) - long(q))[0] ?? worst;
+}
+
+/** How long the two tracks of a pair run apart from each other (mm, the longer of the two), and where that begins. */
+export function apartRun(c: Circuit, q: Pair): { mm: number; at: Pt } | null {
+  const b = c.pcb!, cu = copperOf(c), of = (id: string) => b.tracks.filter((t) => cu.nets.get(cu.node.get(t.id) ?? '')?.has(id)), two = [of(q.p.id), of(q.n.id)], { gap } = pairDims(b, q);
+  if (!two[0].length || !two[1].length) return null;
+  let worst: { mm: number; at: Pt } | null = null;
+  for (const k of [0, 1]) {
+    let sum = 0, first: Pt | undefined;
+    for (const t of two[k]) {
+      const L = dist(t.a, t.b), n = Math.max(1, Math.ceil(L / 0.05)), mates = two[1 - k].filter((o) => o.layer === t.layer);
+      for (let i = 0; i < n; i++) {
+        const p = at(t.a, t.b, (i + 0.5) / n);
+        if (mates.some((o) => toMm(toSeg(p, o.a, o.b).d - (o.w + t.w) / 2) < gap * 1.5 + 0.05)) continue;
+        sum += L / n;
+        first ??= p;
+      }
+    }
+    if (first && toMm(sum) > (worst?.mm ?? 0)) worst = { mm: toMm(sum), at: first };
+  }
+  return worst;
 }

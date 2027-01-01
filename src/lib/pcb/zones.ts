@@ -13,6 +13,10 @@ const area = (p: readonly Pt[]) => p.reduce((s, a, i) => s + a.x * p[(i + 1) % p
 
 /** One island of a filled area. */
 export type Fill = { outer: Pt[]; holes: Pt[][] };
+/** Its size in mm². */
+export const sizeOf = (f: Fill) => (Math.abs(area(f.outer)) - f.holes.reduce((s, h) => s + Math.abs(area(h)), 0)) * 2.54 * 2.54;
+/** Copper of other nets with the gap to keep; the gap holds only inside `on`, or only outside all of `off`. */
+export type Foreign = { shape: Shape; gap: number; on?: Pt[]; off?: Pt[][] };
 
 /** The paths from the top down: Clipper keeps a sorted list of their lowest corners, which it searches from the lowest one, so
  *  in this order thousands of them go in at once. */
@@ -51,7 +55,7 @@ const round = (r: number, gap: number) => (r + gap) / Math.cos(Math.PI / 20) - r
 export function fillZone(o: {
   zone: Pt[]; board: Edge; edge: number;
   /** Copper of other nets, with the gap to keep; pads of the zone's own net (they get spokes). */
-  foreign: Iterable<{ shape: Shape; gap: number }>; own: Iterable<Shape>;
+  foreign: Iterable<Foreign>; own: Iterable<Shape>;
   /** Already filled areas that go first, with the gap to keep. */
   before: { fill: Fill; gap: number }[];
   thermal: number; spoke: number; least: number;
@@ -64,7 +68,12 @@ export function fillZone(o: {
   let area = clip([wound(o.zone)], frame, ClipperLib.ClipType.ctIntersection);
   const far: Path[] = [], spokes: Path[] = [], here = boxOf({ pts: o.zone, r: 0 });
   const meets = (b: Box, gap: number) => b.x1 + gap > here.x0 && b.x0 - gap < here.x1 && b.y1 + gap > here.y0 && b.y0 - gap < here.y1;
-  for (const { shape, gap } of o.foreign) if (meets(boxOf(shape), gap)) far.push(wound(outline(shape, round(shape.r, gap), 20)));
+  for (const { shape, gap, on, off } of o.foreign) if (meets(boxOf(shape), gap)) {
+    const ring = wound(outline(shape, round(shape.r, gap), 20));
+    if (on) far.push(...clip([ring], [wound(on)], ClipperLib.ClipType.ctIntersection));
+    else if (off) far.push(...clip([ring], off.map(wound), D));
+    else far.push(ring);
+  }
   for (const b of o.before) if (meets(boxOf({ pts: b.fill.outer, r: 0 }), b.gap)) far.push(...grow([wound(b.fill.outer), ...b.fill.holes.map((h) => wound(h).reverse())], b.gap));
   far.splice(0, far.length, ...joined(far));
   const cut = [...far];

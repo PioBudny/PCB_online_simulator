@@ -15,13 +15,13 @@ import { offBoard } from './footprints';
 import { dist, inside, toSeg } from './geom';
 import { textLines } from './strokes';
 import { groundOf, guard, stitch, type Stitch } from './emc';
-import { goalOf, lengthsOf, tune, type Goal } from './length';
+import { goalOf, groupOf, lengthsOf, tune, type Goal } from './length';
 import { pairDims, pairEnd, pairOf, pairPlan, type PairPlan, type PairState } from './pair';
 import { airwires, declare, foreign, newNet, syncNets } from './ratsnest';
 import type { Violation } from './drc';
 import { gridOptions, viaGrid, zoneVias, type GridOptions, type GridPlace } from './viagrid';
 import { apply, dragTrack, dragVia, finish, follow, itemAt, joins, loops, merge, relay, route, snapAt, splitAt, tiesOf, viaPlan, type From, type Plan, type Tie, type ViaSize } from './router';
-import { ALL, BIT, classOf, layersOf, mm, nextId, snap, spanMask, toMm, type Cut, type Layer, type Net, type Pcb, type TextLayer } from './types';
+import { ALL, BIT, classOf, layersOf, mm, nextId, roomAt, snap, spanMask, toMm, trackOn, type Cut, type Layer, type Net, type Pcb, type TextLayer } from './types';
 
 export type ToolName = 'select' | 'route' | 'pair' | 'tune' | 'via' | 'zone' | 'text' | 'shape' | 'cable' | 'connect' | 'measure';
 export const TOOLS: { id: ToolName; name: string; key: string; hint: string }[] = [
@@ -76,6 +76,8 @@ type Routing = {
   added: Set<string>;
   /** The declared net it belongs to. */
   net?: string;
+  /** Its width is that of the class: it changes with the layer and in rooms. */
+  byClass?: boolean;
 };
 type Drag =
   | { kind: 'parts'; ids: Set<string>; base: Circuit; ties: Tie[]; at: Pt; lead: PartInst; blocked: boolean; last: Pt }
@@ -190,8 +192,8 @@ export class BoardTool {
     return id ? this.pcb.nets.find((n) => n.id === id) : undefined;
   }
   /** Width of a new track (pitches). */
-  widthFor(net?: Net) {
-    return mm(this.width ?? classOf(this.pcb, net).track);
+  widthFor(net?: Net, layer = this.active, p = this.mouse.p) {
+    return mm(this.width ?? roomAt({ rooms: this.pcb.rooms?.filter((r) => r.track !== undefined) }, p, layer)?.track ?? trackOn(classOf(this.pcb, net), layer));
   }
 
   /** One track drawn without taking the tool: a click on a pad of a selected part began it, and Select comes back after it. */
@@ -264,6 +266,14 @@ export class BoardTool {
 
   /** The mouse moved to `p`. */
   move(p: Pt, o: { join?: boolean } = {}) {
+    this.moveTo(p, o);
+    if (!this.exact || this.mouse.item) return;
+    // Typed in: not on the grid, but just there.
+    this.mouse = { p };
+    if (this.routing) this.replan(o.join);
+    else if (this.tool === 'via' && this.viaMode === 'one') this.plan = viaPlan(this.bare, p, undefined, this.via);
+  }
+  private moveTo(p: Pt, o: { join?: boolean }) {
     if (this.drag) return this.dragTo(p);
     if (this.tool === 'route') {
       this.mouse = snapAt(this.bare, p, this.routing ? BIT[this.active] : this.mask, this.grid);
@@ -286,6 +296,7 @@ export class BoardTool {
   /** A click with the drawing tools at the last place of the mouse. `finish`: Ctrl held (lay the rest by itself),
    *  `end`: a double click. */
   click(o: { finish?: boolean; end?: boolean; join?: boolean } = {}) {
+    this.last = this.mouse.p;
     if (this.picking) return this.pickNet();
     if (this.tool === 'route') {
       if (!this.routing) { if (!o.end) this.startRoute(); if (o.finish) this.finishRoute(); return; }
@@ -311,7 +322,7 @@ export class BoardTool {
     const { item } = at, cu = copperOf(this.bare);
     if (item && !(item.mask & BIT[this.active])) this.layer = this.layers.find((l) => item.mask & BIT[l] && this.shown(l)) ?? this.active;
     const node = item && cu.node.get(item.ref), net = this.netOfNode(node);
-    this.routing = { from: { p: at.p, layer: this.active, w: item?.kind === 'track' && this.width === null ? 2 * item.r : this.widthFor(net), node }, start: at.p, first: true, back: [], added: new Set(), net: net?.id };
+    this.routing = { from: { p: at.p, layer: this.active, w: item?.kind === 'track' && this.width === null ? 2 * item.r : this.widthFor(net), node }, start: at.p, first: true, back: [], added: new Set(), net: net?.id, byClass: item?.kind !== 'track' };
     this.plan = null;
     this.host.select(null);
   }
@@ -334,7 +345,7 @@ export class BoardTool {
   /** Where the track goes on after a click. */
   private go(r: Routing, ids: string[], p: Pt) {
     const cu = copperOf(this.bare), node = ids.length ? cu.node.get(ids.at(-1)!) : r.from.node;
-    this.routing = { ...r, first: r.first && !ids.length, added: new Set([...r.added, ...ids]), from: { ...r.from, p, layer: this.active, node } };
+    this.routing = { ...r, first: r.first && !ids.length, added: new Set([...r.added, ...ids]), from: { ...r.from, p, layer: this.active, node, ...(this.width === null && r.byClass && { w: this.widthFor(this.pcb.nets.find((n) => n.id === r.net), this.active, p) }) } };
   }
   private lay(end = false, join = false) {
     const r = this.routing!, plan = this.plan, target = this.mouse.item, mode = this.host.settings().routeMode;
@@ -461,7 +472,9 @@ export class BoardTool {
   get pairSize() { return pairDims(this.pcb, this.pairing?.now.pair); }
   setPair(d: { w?: number; gap?: number }) {
     this.keepUndo();
-    this.host.circuit().pcb!.pair = { ...this.pairSize, ...d };
+    const b = this.host.circuit().pcb!, own = this.pairing && classOf(this.pcb, this.pairing.now.pair.p), k = own?.pair && b.classes?.find((q) => q.id === own.id);
+    if (k) k.pair = { ...k.pair!, ...d };
+    else b.pair = { ...this.pairSize, ...d };
   }
 
   // ---- track lengths ----
@@ -473,6 +486,17 @@ export class BoardTool {
     if (!net) return null;
     const goal = goalOf(this.bare, net.id, this.goal), now = lengthsOf(this.bare).find((n) => n.id === net.id)!;
     return { name: net.name, now: goal?.now ?? now.mm, goal };
+  });
+  /** While a track or a pair is drawn: how long its net is with it, and how long it should be (mm) by its group or pair;
+   *  `most`: the longest its class allows. */
+  gauge = $derived.by(() => {
+    const id = this.routing?.net ?? this.pairing?.now.pair.p.id, net = this.pcb.nets.find((n) => n.id === id);
+    if (!net) return null;
+    const b = this.bare, k = classOf(this.pcb, net), group = groupOf(this.pcb, net.id), paired = !!pairOf(this.pcb, net.id);
+    if (!group && !paired && k.most === undefined) return null;
+    const laid = lengthsOf(b).find((n) => n.id === net.id)?.mm ?? 0, more = toMm((this.plan?.add ?? []).reduce((n, l) => n + dist(l.a, l.b), 0)) / (this.pairing ? 2 : 1);
+    const goal = group || (paired && !this.pairing) ? goalOf(b, net.id, 'auto') : null;
+    return { name: net.name, now: laid + more, goal: goal?.mm || undefined, from: goal?.from ?? '', tol: group?.tol ?? k.skew ?? 0, most: k.most };
   });
   private planTune(p: Pt) {
     this.mouse = { p, item: itemAt(copperOf(this.bare), p, this.mask, 0.1) };
@@ -596,9 +620,54 @@ export class BoardTool {
     if (this.corners.length < 3) return;
     const pts = this.corners;
     this.corners = [];
+    if (this.tool === 'zone' && this.zoneMode === 'room') return this.addRoom(pts);
     if (this.tool === 'shape') return this.shape === 'outline' ? this.setOutline(pts) : this.addCut(pts, mm(this.cutRadius));
     this.addZone(pts);
   }
+  /** The copper area tool draws an area of copper, or a room: a place with rules of its own. */
+  zoneMode = $state<'copper' | 'room'>('copper');
+  addRoom(pts: Pt[]) {
+    this.keepUndo();
+    const b = this.host.circuit().pcb!, id = nextId(b.rooms ?? [], 'r'), clear = +Math.max(0.1, this.pcb.rules.clear * 0.75).toFixed(3);
+    b.rooms = [...(b.rooms ?? []), { id, name: tr`Area ${id.slice(1)}`, pts, clear }];
+    this.tool = 'select';
+    this.host.select(`r:${id}`);
+    this.host.edit(`r:${id}`);
+  }
+  /** A room round the selected parts, half a millimetre wider than they are. */
+  roomRound(ids: string[]) {
+    const boxes = this.host.plain().parts.filter((p) => ids.includes(p.id) && !offBoard(p.type)).map(area), e = mm(0.5);
+    if (!boxes.length) return;
+    const [x0, y0, x1, y1] = [Math.min(...boxes.map((r) => r.x0)) - e, Math.min(...boxes.map((r) => r.y0)) - e, Math.max(...boxes.map((r) => r.x1)) + e, Math.max(...boxes.map((r) => r.y1)) + e].map(snap);
+    this.addRoom([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]);
+  }
+  /** Where coordinates are counted from, and the last place clicked or typed. */
+  get origin(): Pt { return this.pcb.origin ?? { x: 0, y: 0 }; }
+  setOrigin(p?: Pt) {
+    this.keepUndo();
+    if (p && (p.x || p.y)) this.host.circuit().pcb!.origin = { x: snap(p.x), y: snap(p.y) };
+    else delete this.host.circuit().pcb!.origin;
+  }
+  last = $state.raw<Pt>({ x: 0, y: 0 });
+  /** A place typed in (pitches from the corner of the board): the tool in hand clicks there; a selected thing goes there. */
+  goTo(p: Pt) {
+    this.last = p;
+    if (this.tool !== 'select') {
+      this.exact = p;
+      try { this.move(p); this.click(); } finally { this.exact = null; }
+      this.host.look(p);
+      return;
+    }
+    const id = this.group[0] ?? this.host.selected(), part = this.host.plain().parts.find((q) => q.id === id && !offBoard(q.type));
+    if (part && this.group.length < 2) this.place(part.id, { x: snap(p.x), y: snap(p.y) });
+    else this.host.look(p);
+  }
+  private exact: Pt | null = null;
+  /** Set by the key that opens the field for a typed place. */
+  typePlace = $state(false);
+  tellPlace() { this.host.tell(tr('Type two numbers, such as 12.7 20, or @ 5 0 from the last place.'), true); }
+  tellLast() { this.host.tell(tr('One layer has to stay.'), true); }
+  tellWidth() { this.host.tell(tr('No width gives that impedance on every layer of this board.'), true); }
   openWindow(id: string, at?: Pt) { this.host.edit(id, at); }
 
   // ---- texts, openings, the outline ----
@@ -685,8 +754,10 @@ export class BoardTool {
     if (x) return `t:${x.ref}`;
     for (const t of [...(this.pcb.texts ?? [])].reverse()) if (this.sees(t.layer) && textLines(t).some((l) => l.some((a, k) => toSeg(p, a, l[Math.min(l.length - 1, k + 1)]).d < Math.max(0.2, mm(t.w))))) return `s:${t.id}`;
     for (const k of [...(this.pcb.cuts ?? [])].reverse()) if (inside(p, cutRing(k))) return `c:${k.id}`;
+    const near = (pts: Pt[]) => pts.some((a, k) => toSeg(p, a, pts[(k + 1) % pts.length]).d < 0.25);
+    for (const r of [...(this.pcb.rooms ?? [])].reverse()) if (near(r.pts)) return `r:${r.id}`;
     // An area only near its outline or where it is filled.
-    for (const z of [...this.pcb.zones].reverse()) if (this.shown(z.layer) && z.pts.some((a, k) => toSeg(p, a, z.pts[(k + 1) % z.pts.length]).d < 0.25)) return `z:${z.id}`;
+    for (const z of [...this.pcb.zones].reverse()) if (this.shown(z.layer) && near(z.pts)) return `z:${z.id}`;
     const f = cu.areas.find((a) => a.layer & this.mask && inside(p, a.fill.outer) && !a.fill.holes.some((h) => inside(p, h)));
     return f && `z:${f.id}`;
   }
@@ -830,7 +901,7 @@ export class BoardTool {
     return true;
   }
   /** Last raw mouse position while dragging a group. */
-  mouseAt: Pt = { x: 0, y: 0 };
+  mouseAt = $state.raw<Pt>({ x: 0, y: 0 });
   private keep(pcb: Pcb) {
     const b = structuredClone(pcb);
     merge(b);
@@ -899,6 +970,8 @@ export class BoardTool {
     }
     return true;
   }
+  /** The same, told when there is no room. */
+  place(id: string, to: Partial<PartInst>) { if (!this.change(id, to)) this.host.tell(tr('There is no room there.'), true); }
   flip(id: string) {
     const p = this.host.plain().parts.find((q) => q.id === id);
     if (!p || offBoard(p.type)) return;
@@ -912,7 +985,7 @@ export class BoardTool {
   /** Moves what is selected by grid steps (the arrow keys). */
   nudge(dx: number, dy: number) {
     const id = this.group[0] ?? this.host.selected(), part = this.host.plain().parts.find((p) => p.id === id);
-    if (!id || this.drag || id.startsWith('z:') && !this.group.length) return;
+    if (!id || this.drag || /^[zr]:/.test(id) && !this.group.length) return;
     const g = part && offBoard(part.type) ? 1 : this.grid;
     // Tracks move from their middle, vias from where they are.
     const t = this.pcb.tracks.find((q) => `t:${q.id}` === id), v = this.pcb.vias.find((q) => `t:${q.id}` === id);
@@ -941,6 +1014,7 @@ export class BoardTool {
       this.plan = null;
     }
     else if (this.routing && k === 'enter') this.finishRoute(this.mouse.item);
+    else if (k === '=') this.typePlace = true;
     else if (k === 'w') this.nextWidth(e.shiftKey ? -1 : 1);
     else if (k === 'r' && e.shiftKey) { const s = this.host.settings(), all = ['push', 'around', 'mark'] as const; s.routeMode = all[(all.indexOf(s.routeMode) + 1) % 3]; this.replan(); }
     else if (k === 'f' && e.shiftKey) this.turnOver();
@@ -993,6 +1067,8 @@ export class BoardTool {
     b.tracks = b.tracks.filter((t) => !gone.has(`t:${t.id}`));
     b.vias = b.vias.filter((v) => !gone.has(`t:${v.id}`));
     b.zones = b.zones.filter((z) => !gone.has(`z:${z.id}`));
+    if (b.rooms) b.rooms = b.rooms.filter((r) => !gone.has(`r:${r.id}`));
+    if (!b.rooms?.length) delete b.rooms;
     if (b.texts) b.texts = b.texts.filter((t) => !gone.has(`s:${t.id}`));
     if (b.cuts) b.cuts = b.cuts.filter((k) => !gone.has(`c:${k.id}`));
     if (!b.texts?.length) delete b.texts;
@@ -1041,9 +1117,10 @@ export class BoardTool {
 }
 
 /** The corners of an area (`z:`), a cut-out (`c:`) or the board. */
-export const cornersAt = (b: Pcb, id: string): Pt[] | undefined => (id === 'board' ? cornersOf(b) : id[0] === 'z' ? b.zones.find((z) => z.id === id.slice(2))?.pts : b.cuts?.find((k) => k.id === id.slice(2))?.pts);
+export const cornersAt = (b: Pcb, id: string): Pt[] | undefined => (id === 'board' ? cornersOf(b) : id[0] === 'z' ? b.zones.find((z) => z.id === id.slice(2))?.pts : id[0] === 'r' ? b.rooms?.find((z) => z.id === id.slice(2))?.pts : b.cuts?.find((k) => k.id === id.slice(2))?.pts);
 function withCorners(b: Pcb, id: string, pts: Pt[]): Pcb {
   if (id === 'board') { const n = { ...b, shape: pts }; fitShape(n); return n; }
+  if (id[0] === 'r') return { ...b, rooms: b.rooms?.map((z) => (z.id === id.slice(2) ? { ...z, pts } : z)) };
   if (id[0] === 'z') return { ...b, zones: b.zones.map((z) => (z.id === id.slice(2) ? { ...z, pts } : z)) };
   return { ...b, cuts: b.cuts?.map((k) => (k.id === id.slice(2) ? { ...k, pts } : k)) };
 }
@@ -1068,6 +1145,8 @@ export function moveBoard(c: Circuit, dx: number, dy: number): Circuit {
   b.zones = b.zones.map((z) => ({ ...z, pts: z.pts.map(mv) }));
   if (b.texts) b.texts = b.texts.map(mv);
   if (b.cuts) b.cuts = b.cuts.map((k) => ({ ...k, pts: k.pts.map(mv) }));
+  if (b.rooms) b.rooms = b.rooms.map((r) => ({ ...r, pts: r.pts.map(mv) }));
+  if (b.origin) b.origin = mv(b.origin);
   if (b.shape) b.shape = b.shape.map(mv);
   syncEnds(c);
   return c;

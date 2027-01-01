@@ -48,6 +48,13 @@
         </select>
       </label>
       <label>
+        {tr('Lengths')}
+        <select bind:value={settings.units} data-units title={tr('The unit lengths on the board are shown and typed in; "10mil" or "0.25mm" can always be typed')}>
+          <option value="mm">{tr('Millimetres (mm)')}</option>
+          <option value="mil">{tr('Thousandths of an inch (mil)')}</option>
+        </select>
+      </label>
+      <label>
         {tr('Component values')}
         <select bind:value={settings.series} title={tr('Typed resistances and capacitances snap to the nearest value of this series')}>
           {#each SERIES_NAMES as s}<option value={s}>{s === 'any' ? tr('Any value') : tr`${s} series`}</option>{/each}

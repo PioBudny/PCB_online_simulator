@@ -480,7 +480,7 @@ test('overlays: voltage and logic levels of the NAND latch follow SET and RESET;
   await page.goto('/');
   await menu(page, 'Circuits', 'NAND latch');
   await page.keyboard.press('l'); // voltage and logic levels overlay
-  await expect(page.getByRole('button', { name: /^Overlays/ })).toContainText('3'); // current flow, missing connections and voltage
+  await expect(page.getByRole('button', { name: /^Overlays/ })).toContainText('4'); // current flow, missing connections, design rules and voltage
   // The supply is at 9 V (green), the ground gray.
   const pad = (on: string) => page.locator(`[data-pad="${on}"]`);
   await expect(pad('U1.14')).toHaveAttribute('data-logic', 'H');

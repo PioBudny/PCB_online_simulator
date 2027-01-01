@@ -3,7 +3,7 @@
 import type { Circuit, Pt } from '../circuit';
 import { copperOf, partsOn, type Copper, type Item } from './copper';
 import { edgeOf, type Edge } from './edge';
-import { Index, boxOf, dist, dogleg, gap, inside, pathLength, straighten, toSeg, type Box, type Shape } from './geom';
+import { Index, boxOf, dist, dogleg, gap, inside, midway, pathLength, straighten, toSeg, type Box, type Shape } from './geom';
 import { holesMeet } from './stack';
 import { ALL, BIT, mm, snap, type Layer, type Pcb, type Span } from './types';
 
@@ -35,13 +35,21 @@ export class Space {
     const l = [...own].map((n) => this.cu.clear.get(n) ?? this.cu.usual);
     return l.length ? Math.max(...l) : this.cu.usual;
   }
-  /** The distance to keep from a piece of copper. */
-  need(x: Item, clear = this.clear, own = this.own) {
-    if (this.cu.most > this.cu.usual && x.kind === 'pad' && this.beside.has(x.ref.slice(0, x.ref.lastIndexOf('.')))) return this.cu.usual;
-    const node = this.node.get(x.ref) ?? '';
-    let d = Math.max(clear, this.cu.clear.get(node) ?? this.cu.usual);
-    if (this.b.between?.length) for (const n of own) d = Math.max(d, this.cu.between(n, node));
-    return d;
+  /** Nodes whose classes say how far it keeps, where it is not its own ones (a pair: both nets). */
+  kin?: readonly string[];
+  /** What the other track of a pair being drawn keeps ("+other"). */
+  mate?: number;
+  /** The distance to keep from a piece of copper, on some layers, near a place. */
+  need(x: Item, mask = x.mask, p?: Pt, own = this.own) {
+    const node = this.node.get(x.ref) ?? '', cu = this.cu;
+    if (this.mate !== undefined && node === '+other') return this.mate;
+    let d: number;
+    if (cu.local || this.kin) { d = 0; for (const n of this.kin ?? (own.size ? own : [''])) d = Math.max(d, cu.spacing(n, node, mask & x.mask, p)); }
+    else {
+      d = Math.max(own === this.own ? this.clear : this.keep(own), cu.clear.get(node) ?? cu.usual);
+      if (this.b.between?.length) for (const n of own) d = Math.max(d, cu.between(n, node));
+    }
+    return d > cu.usual && x.kind === 'pad' && this.beside.has(x.ref.slice(0, x.ref.lastIndexOf('.'))) ? cu.usual : d;
   }
   /** Parts its own nodes have pads of: their other pads are as near as the part makes them. */
   private parts?: Set<string>;
@@ -68,8 +76,12 @@ export class Space {
   mine(x: Item) { return this.own.has(this.node.get(x.ref) ?? ''); }
   /** Foreign copper nearer than the clearance to a shape. */
   hits(s: Shape, mask: number, own = this.own): Item[] {
-    const out: Item[] = [], clear = own === this.own ? this.clear : this.keep(own);
-    for (const x of this.index.near(boxOf(s), Math.max(clear, this.cu.most))) if (x.mask & mask && this.has(x) && !own.has(this.node.get(x.ref) ?? '') && gap(s, x) < this.need(x, clear, own) - 1e-4) out.push(x);
+    const out: Item[] = [], { cu } = this;
+    for (const x of this.index.near(boxOf(s), cu.most)) {
+      if (!(x.mask & mask) || !this.has(x) || own.has(this.node.get(x.ref) ?? '')) continue;
+      const g = gap(s, x);
+      if (g < cu.most - 1e-4 && g < this.need(x, mask, cu.local ? midway(s, x) : undefined, own) - 1e-4) out.push(x);
+    }
     return out;
   }
   /** A shape keeps its distance from the board's edge. */
@@ -139,19 +151,28 @@ export function search(space: Space, from: Stop[], to: Stop[], o: SearchOptions)
     const c0 = Math.max(0, Math.ceil((x.y0 - r) / s) - j0), c1 = Math.min(ny - 1, Math.floor((x.y1 + r) / s) - j0);
     for (let j = c0; j <= c1; j++) for (let i = a0; i <= a1; i++) { const k = j * nx + i; if (away({ x: (i + i0) * s, y: (j + j0) * s }, x) < r - 1e-6) f(k); }
   };
+  const rooms = (b.rooms ?? []).filter((q) => q.clear !== undefined);
+  /** The places too near a piece of copper for something `half` wide to each side; in a room as the room says. */
+  const near = (x: Item, mask: number, half: number, f: (k: number) => void) => {
+    const d = space.need(x, mask), on = rooms.filter((q) => !q.layer || mask & x.mask & BIT[q.layer]);
+    if (!on.length) return each(x, d + half, f);
+    each(x, Math.max(d, ...on.map((q) => mm(q.clear!))) + half, (k) => {
+      const p = at(k), mid = midway({ pts: [p], r: 0 }, x), D = space.need(x, mask, mid) + half + x.r;
+      if (away(p, x) < Math.sqrt(D * D + (s * s) / 2) - x.r - 1e-6) f(k);
+    });
+  };
   const far = Math.max(space.clear, space.cu.most) + Math.max(o.w, ...kinds.map((v) => v.d)) / 2;
   const box = { x0: i0 * s, y0: j0 * s, x1: i1 * s, y1: j1 * s };
   for (const x of space.index.near(box, far)) {
     if (!space.has(x)) continue;
-    const need = space.need(x), R = need + o.w / 2;
     const mine = space.mine(x);
     for (const v of kinds) if (x.hole && holesMeet(x.mask, v.mask)) each({ ...x, pts: [x.c], r: x.hole / 2, x0: x.c.x - x.hole / 2, x1: x.c.x + x.hole / 2, y0: x.c.y - x.hole / 2, y1: x.c.y + x.hole / 2 }, mm(b.rules.holes) + v.h / 2, (k) => (v.hard[k] = 1));
     // No via in a pad of the own net: solder would run down its hole.
     if (mine && x.kind === 'pad') for (const v of kinds) if (x.mask & v.mask) each(x, v.d / 2, (k) => (v.hard[k] = 1));
     if (mine) continue;
     const price = soft && o.soft!(x);
-    for (let l = 0; l < L; l++) if (x.mask & BIT[o.layers[l]]) each(x, R, price ? (k) => (soft![l * n + k] += price) : (k) => (hard[l * n + k] = 1));
-    for (const v of kinds) if (x.mask & v.mask) each(x, need + v.d / 2, price ? (k) => (v.soft![k] += price * 2) : (k) => (v.hard[k] = 1));
+    for (let l = 0; l < L; l++) if (x.mask & BIT[o.layers[l]]) near(x, BIT[o.layers[l]], o.w / 2, price ? (k) => (soft![l * n + k] += price) : (k) => (hard[l * n + k] = 1));
+    for (const v of kinds) if (x.mask & v.mask) near(x, v.mask, v.d / 2, price ? (k) => (v.soft![k] += price * 2) : (k) => (v.hard[k] = 1));
   }
   const rim = (r: number, f: (k: number) => void) => {
     const e = space.edge + r - 1e-6;

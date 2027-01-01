@@ -8,27 +8,17 @@ import type { PartInst } from '../circuit';
 import { apart, copperOf, type Copper, type Item } from './copper';
 import { edgeOf } from './edge';
 import { offBoard } from './footprints';
-import { at, boxOf, dist, gap, inside, segSeg, toSeg } from './geom';
+import { at, boxOf, dist, gap, inside, midway, toSeg } from './geom';
 import { airwires } from './ratsnest';
 import { lengthsOf } from './length';
-import { pairsOf } from './pair';
+import { apartRun, pairDims, pairsOf } from './pair';
+import { cutOf, impedance, type Cut } from './impedance';
 import { textLines } from './strokes';
 import { depthOf, holesMeet, kindOf, thickness } from './stack';
-import { BIT, CHECKS, classOf, layersOf, mm, toMm, type Rule } from './types';
+import { BIT, CHECKS, classOf, layersOf, mm, roomAt, toMm, type Layer, type Pcb, type Rule } from './types';
 
 /** `refs`: the copper or parts it is about; `value`/`least`: measured and allowed (mm). */
 export type Violation = { rule: Rule; severity: 'error' | 'warning'; at: Pt; refs: string[]; value?: number; least?: number };
-
-/** Where two shapes are nearest. */
-function between(a: Item, b: Item): Pt {
-  let best = { d: Infinity, p: a.c };
-  const n = (x: Item) => (x.pts.length < 3 ? 1 : x.pts.length);
-  for (let i = 0; i < n(a); i++) for (let j = 0; j < n(b); j++) {
-    const [p, q] = [a.pts[i], a.pts[(i + 1) % a.pts.length]], [r, s] = [b.pts[j], b.pts[(j + 1) % b.pts.length]], g = segSeg(p, q, r, s);
-    if (g.d < best.d) best = { d: g.d, p: at(at(p, q, g.s), at(r, s, g.t), 0.5) };
-  }
-  return best.p;
-}
 
 const made = new WeakMap<Copper, { key: string; list: Violation[]; waived: Violation[] }>();
 /** By what a finding is known again once it is accepted (`Pcb.waived`). */
@@ -62,7 +52,7 @@ function shortsOf(cu: Copper, node: string): { p: string; q: string; spot: Pt }[
       if (!n || known.has(n)) { queue.push(y); continue; }
       let spot = y.c, best = 0.05, first = y;
       for (let a: Item = y, b = from.get(a); b; a = b, b = from.get(a)) {
-        const p = between(a, b), far = [a, b].map((t) => (t.kind === 'track' ? Math.min(...t.pts.map((e) => dist(e, p))) : 0)), inner = 10 * Math.min(...far) + Math.max(...far);
+        const p = midway(a, b), far = [a, b].map((t) => (t.kind === 'track' ? Math.min(...t.pts.map((e) => dist(e, p))) : 0)), inner = 10 * Math.min(...far) + Math.max(...far);
         if (inner > best) (best = inner), (spot = p);
         first = b;
       }
@@ -89,6 +79,12 @@ function check(c: Circuit, cu: Copper): Violation[] {
   if (b.classes?.some((k) => k.min)) for (const [node, ids] of cu.nets) for (const id of ids) thin.set(node, Math.max(thin.get(node) ?? 0, classOf(b, b.nets.find((n) => n.id === id)).min ?? 0));
   // Vias burnt by laser may be smaller than drilled ones: 0.1 mm with 0.075 mm of copper round them.
   const tiny = new Set(b.vias.filter((v) => kindOf(b, { ...v, hole: toMm(v.h) }) === 'micro').map((v) => v.id));
+  const roomy = b.rooms?.some((q) => q.track !== undefined) ? { rooms: b.rooms.filter((q) => q.track !== undefined) } : null, layerOf = (bit: number): Layer => layersOf(b).find((l) => BIT[l] & bit)!;
+  // Layers some nets have to stay off.
+  if (b.classes?.some((k) => k.only)) for (const t of b.tracks) {
+    const k = netsOf(t.id).map((n) => classOf(b, n)).find((q) => q.only && !q.only.includes(t.layer));
+    if (k) out.push({ rule: 'layer', severity: 'error', at: at(t.a, t.b, 0.5), refs: [t.id, k.name] });
+  }
   for (const x of cu.items) {
     // Too near: copper of different nodes on the same layer.
     for (const y of cu.index.near(x, cu.most)) {
@@ -97,14 +93,14 @@ function check(c: Circuit, cu: Copper): Violation[] {
         const g = toMm(gap(x, y)), least = toMm(apart(cu, x, y));
         // Strokes of a text: told about once.
         const key = x.kind === 'text' || y.kind === 'text' ? [x.ref, y.ref].sort().join() : '';
-        if (g < least - eps && !(key && told.has(key))) told.add(key), out.push({ rule: 'clearance', severity: 'error', at: between(x, y), refs: [x.ref, y.ref], value: Math.max(0, g), least });
+        if (g < least - eps && !(key && told.has(key))) told.add(key), out.push({ rule: 'clearance', severity: 'error', at: midway(x, y), refs: [x.ref, y.ref], value: Math.max(0, g), least });
       }
       if (x.hole && y.hole && (x.kind === 'via' || y.kind === 'via') && holesMeet(x.mask, y.mask)) {
         const g = toMm(dist(x.c, y.c) - x.hole / 2 - y.hole / 2);
         if (g < r.holes - eps) out.push({ rule: 'holes', severity: 'error', at: at(x.c, y.c, 0.5), refs: [x.ref, y.ref], value: Math.max(0, g), least: r.holes });
       }
     }
-    const slim = Math.max(r.min, thin.get(cu.node.get(x.ref) ?? '') ?? 0);
+    const here = x.kind === 'track' && roomy ? roomAt(roomy, x.c, layerOf(x.mask))?.track : undefined, slim = here ?? Math.max(r.min, thin.get(cu.node.get(x.ref) ?? '') ?? 0);
     if (x.kind === 'track' && toMm(2 * x.r) < slim - eps) out.push({ rule: 'width', severity: 'error', at: x.c, refs: [x.ref], value: toMm(2 * x.r), least: slim });
     const least = tiny.has(x.ref) ? { hole: Math.min(r.hole, 0.1), ring: Math.min(r.ring, 0.075) } : r;
     if (x.hole && toMm(x.hole) < least.hole - eps) out.push({ rule: 'drill', severity: 'error', at: x.c, refs: [x.ref], value: toMm(x.hole), least: least.hole });
@@ -179,6 +175,18 @@ function check(c: Circuit, cu: Copper): Violation[] {
       if (Math.abs(x - y) > skew + eps) out.push({ rule: 'skew', severity: 'error', at: spot(x < y ? p.id : n.id), refs: [p.id, n.id], value: Math.abs(x - y), least: skew });
     }
   }
+  // Groups of nets that arrive together.
+  for (const g of b.match ?? []) {
+    const all = lengthsOf(c).filter((n) => g.nets.includes(n.id) && n.tracks);
+    if (!all.length || (g.goal === undefined && all.length < 2)) continue;
+    const goal = g.goal ?? Math.max(...all.map((n) => n.mm));
+    for (const n of all) if (n.mm < goal - g.tol - eps || n.mm > goal + g.tol + eps) out.push({ rule: 'match', severity: 'error', at: cu.items.find((x) => x.kind === 'track' && netsOf(x.ref).some((q) => q.id === n.id))?.c ?? { x: b.w / 2, y: b.h / 2 }, refs: [n.id, g.name], value: n.mm, least: goal });
+  }
+  if (b.classes?.some((k) => k.loose !== undefined)) for (const q of pairsOf(b)) {
+    const most = classOf(b, q.p).loose, run = most === undefined ? null : apartRun(c, q);
+    if (run && run.mm > most! + eps) out.push({ rule: 'loose', severity: 'warning', at: run.at, refs: [q.p.id, q.n.id], value: run.mm, least: most });
+  }
+  if (want('ohms') && layersOf(b).length > 1 && b.classes?.some((k) => k.ohms)) for (const o of offOhms(b, netsOf)) out.push(o);
   const askew = (p: PartInst) => Object.values(p.pads ?? {}).some((e) => (e.turn ?? 0) % 90);
   const own = c.parts.filter((p) => PART[p.type] && !offBoard(p.type)), areas = own.map(area);
   own.forEach((p, i) => {
@@ -190,5 +198,32 @@ function check(c: Circuit, cu: Copper): Violation[] {
       out.push({ rule: 'overlap', severity: 'warning', at: { x: (Math.max(m.x0, n.x0) + Math.min(m.x1, n.x1)) / 2, y: (Math.max(m.y0, n.y0) + Math.min(m.y1, n.y1)) / 2 }, refs: [own[j].id, p.id], ...(r.parts && { value: away, least: r.parts }) });
     }
   });
+  return out;
+}
+
+const known = new Map<string, number>();
+/** Impedance of a cut, kept: it takes a few milliseconds. */
+function ohmsOf(cut: Cut): number {
+  const key = JSON.stringify(cut);
+  let z = known.get(key);
+  if (z === undefined) { const q = impedance(cut); known.set(key, (z = q.diff ?? q.z)); if (known.size > 300) known.delete(known.keys().next().value!); }
+  return z;
+}
+/** Tracks whose width gives another impedance than their class asks for (more than a tenth off): once for each net, layer and
+ *  width. Short pieces that lead to a pad do not count. */
+function offOhms(b: Pcb, netsOf: (ref: string) => Pcb['nets']): Violation[] {
+  const sums = new Map<string, { net: Pcb['nets'][0]; layer: Layer; w: number; long: number; best: Pcb['tracks'][0] }>(), pairs = new Map(pairsOf(b).flatMap((q) => [[q.p.id, q], [q.n.id, q]] as const)), out: Violation[] = [];
+  for (const t of b.tracks) {
+    const net = netsOf(t.id)[0];
+    if (!net || !classOf(b, net).ohms) continue;
+    const key = `${net.id}|${t.layer}|${t.w}`, long = toMm(dist(t.a, t.b)), s = sums.get(key);
+    if (!s) sums.set(key, { net, layer: t.layer, w: t.w, long, best: t });
+    else { s.long += long; if (long > toMm(dist(s.best.a, s.best.b))) s.best = t; }
+  }
+  for (const s of sums.values()) {
+    if (s.long < 3) continue;
+    const want = classOf(b, s.net).ohms!, pair = pairs.get(s.net.id), z = ohmsOf(cutOf(b, s.layer, { w: toMm(s.w), ...(pair && { gap: pairDims(b, pair).gap }) }));
+    if (Math.abs(z - want) > want * 0.1) out.push({ rule: 'ohms', severity: 'warning', at: at(s.best.a, s.best.b, 0.5), refs: [s.best.id, s.net.id], value: z, least: want });
+  }
   return out;
 }

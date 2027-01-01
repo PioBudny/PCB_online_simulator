@@ -5,10 +5,10 @@ import { toBoard } from '../circuit';
 import { specOf } from '../bom';
 import { PART } from '../parts';
 import { area } from '../place';
-import { copperOf } from '../pcb/copper';
 import { cutRing, edgeOf } from '../pcb/edge';
 import { bodyBox, footprintOf, offBoard, standardTurn } from '../pcb/footprints';
 import { inside } from '../pcb/geom';
+import { netNames } from '../pcb/netnames';
 import { marksOf } from '../pcb/silk';
 import { FINISHES, MASKS, MATERIALS, kindOf, stackOf, thickness } from '../pcb/stack';
 import { classesOf, classOf, layersOf, mm, toMm, type Layer, type TextLayer } from '../pcb/types';
@@ -38,20 +38,6 @@ export function libraryName(inst: PartInst): string {
   if (/^(SMA|SMB|SOD-123|SOD-323)$/.test(f.id)) return `Diode_SMD:D_${f.id}`;
   if (/^SO(IC)?/.test(f.id) && [8, 14, 16].includes(pins)) return `Package_SO:SOIC-${pins}_3.9x${pins === 8 ? '4.9' : pins === 14 ? '8.7' : '9.9'}mm_P1.27mm`;
   return `PCB_simulator:${type}${f.id ? `_${f.id}` : ''}`.replace(/[^\w:.+-]/g, '_');
-}
-
-/** The names of the nets by copper node and by pin: the declared ones, and names KiCad would give to the rest. */
-function netNames(c: Circuit) {
-  const cu = copperOf(c), b = c.pcb!, declared = new Map(b.nets.flatMap((n) => n.pins.map((p) => [p, n.name] as const)));
-  const byId = new Map(b.nets.map((n) => [n.id, n.name])), nodes = new Map<string, string>();
-  for (const [node, members] of cu.members) {
-    const pads = members.filter((x) => x.kind === 'pad').map((x) => x.ref), id = [...(cu.nets.get(node) ?? [])][0];
-    const name = (id && byId.get(id)) ?? (new Set(pads).size > 1 ? `Net-(${pads[0].replace('.', '-')})` : '');
-    if (name) nodes.set(node, name);
-  }
-  const of = (ref: string) => declared.get(ref) ?? nodes.get(cu.node.get(ref) ?? '') ?? '';
-  const names = [...new Set(['', ...b.nets.map((n) => n.name), ...nodes.values()])];
-  return { of, names, number: (name: string) => names.indexOf(name) };
 }
 
 export function kicadPcb(c: Circuit, title: string): string {
@@ -125,9 +111,9 @@ export function kicadPcb(c: Circuit, title: string): string {
     ...b.tracks.filter((t) => layers.includes(t.layer)).map((t): List => ['segment', xy('start', t.a), xy('end', t.b), ['width', toMm(t.w)], ['layer', layerId(t.layer)], net(t.id), uuid()]),
     ...b.vias.map((v): List => { const kind = layers.length > 1 ? kindOf(b, v) : 'through'; return ['via', ...(kind === 'through' ? [] : [word('blind')]), xy('at', v), ['size', toMm(v.d)], ['drill', toMm(v.h)], ['layers', layerId(kind === 'through' ? 'F' : v.from!), layerId(kind === 'through' ? 'B' : v.to!)], net(v.id), uuid()]; }),
     ...b.zones.filter((z) => layers.includes(z.layer)).map((z): List => {
-      const name = b.nets.find((q) => q.id === z.net)?.name ?? '';
-      return ['zone', ['net', nets.number(name)], ['net_name', name], ['layer', layerId(z.layer)], uuid(), ['hatch', word('edge'), 0.5], ...(z.top ? [['priority', Math.max(0, Math.min(1000, z.top))] as List] : []), ['connect_pads', ['clearance', b.rules.clear]], ['min_thickness', Math.max(0.1, b.rules.min)], ['filled_areas_thickness', word('no')],
-        ['fill', word('yes'), ['thermal_gap', 0.3], ['thermal_bridge_width', Math.max(0.3, b.rules.min)]], ['polygon', ['pts', ...z.pts.map((p) => xy('xy', p))]]];
+      const name = b.nets.find((q) => q.id === z.net)?.name ?? '', thin = Math.max(0.1, z.min ?? b.rules.min);
+      return ['zone', ['net', nets.number(name)], ['net_name', name], ['layer', layerId(z.layer)], uuid(), ['hatch', word('edge'), 0.5], ...(z.top ? [['priority', Math.max(0, Math.min(1000, z.top))] as List] : []), ['connect_pads', ...(z.join ? [word(z.join === 'solid' ? 'yes' : 'no')] : []), ['clearance', z.clear ?? b.rules.clear]], ['min_thickness', thin], ['filled_areas_thickness', word('no')],
+        ['fill', word('yes'), ['thermal_gap', z.gap ?? 0.3], ['thermal_bridge_width', Math.max(thin, z.spoke ?? 0.3)], ...(z.keep ? [['island_removal_mode', z.keep === 'all' ? 1 : 2] as List, ...(z.keep === 'all' ? [] : [['island_area_min', z.keep] as List])] : [])], ['polygon', ['pts', ...z.pts.map((p) => xy('xy', p))]]];
     })];
   return write(out) + '\n';
 }

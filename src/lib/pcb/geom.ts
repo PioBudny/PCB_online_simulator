@@ -54,6 +54,16 @@ export function gap(a: Shape, b: Shape): number {
   return best - a.r - b.r;
 }
 
+/** The middle of the shortest line between two shapes (between their middle lines). */
+export function midway(a: Shape, b: Shape): Pt {
+  let best = Infinity, mid = a.pts[0];
+  for (let i = 0; i < edges(a.pts.length); i++) for (let j = 0; j < edges(b.pts.length); j++) {
+    const [p, q, r, s] = [a.pts[i], a.pts[(i + 1) % a.pts.length], b.pts[j], b.pts[(j + 1) % b.pts.length]], g = segSeg(p, q, r, s);
+    if (g.d < best) (best = g.d), (mid = at(at(p, q, g.s), at(r, s, g.t), 0.5));
+  }
+  return mid;
+}
+
 export function boxOf(s: Shape): Box {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const p of s.pts) (x0 = Math.min(x0, p.x)), (x1 = Math.max(x1, p.x)), (y0 = Math.min(y0, p.y)), (y1 = Math.max(y1, p.y));

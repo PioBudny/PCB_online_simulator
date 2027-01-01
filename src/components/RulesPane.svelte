@@ -6,7 +6,10 @@
   import type { Circuit } from '../lib/circuit';
   import { findings, nameOfFinding, type Violation } from '../lib/pcb/drc';
   import { violationText } from '../lib/pcb/drc-text';
-  import { CHECKS, PRESETS, RULE_FIELDS, RULE_LIST, classesOf, type Between, type NetClass, type Pcb, type Rule, type Weight } from '../lib/pcb/types';
+  import { CHECKS, PRESETS, RULE_FIELDS, RULE_LIST, classesOf, layersOf, type Between, type Layer, type NetClass, type Pcb, type Rule, type Weight } from '../lib/pcb/types';
+  import { layerName } from '../lib/pcb/layers';
+  import { cutOf, widthFor } from '../lib/pcb/impedance';
+  import { shown, typed, unitName } from '../lib/units.svelte';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
 
   type Props = {
@@ -14,9 +17,9 @@
     title: Snippet<[text: string, small?: string]>; num: Snippet<[label: string, now: number, lo: number, hi: number, set: (mm: number) => void]>; classField: Snippet<[Pcb['nets'][0]]>;
   };
   let { circuit, plain, start, tool, snapshot, title, num, classField }: Props = $props();
-  const TABS = $derived([['errors', tr('Findings')], ['rules', tr('Rules')], ['classes', tr('Net classes')]] as const);
+  const TABS = $derived([['errors', tr('Findings')], ['rules', tr('Rules')], ['classes', tr('Net classes')], ['layers', tr('By layer')]] as const);
   // svelte-ignore state_referenced_locally
-  let tab = $state<'errors' | 'rules' | 'classes'>(start);
+  let tab = $state<'errors' | 'rules' | 'classes' | 'layers'>(start);
   const pcb = $derived(circuit.pcb!);
   const found = $derived(findings(plain));
   const groups = $derived(RULE_LIST.flatMap((rule) => { const list = found.list.filter((v) => v.rule === rule); return list.length ? [{ rule, list, error: list[0].severity === 'error' }] : []; }).sort((a, b) => +b.error - +a.error));
@@ -65,6 +68,35 @@
   const className = (c?: NetClass) => (c ? (ready(c) ? tr(c.name) : c.name) : '');
   const classes = $derived(classesOf(pcb));
 
+  const layers = $derived(layersOf(pcb));
+  /** A class that is as the design rules say again, in all but its name, is not kept. */
+  function setOn(c: NetClass, on: NetClass['on'], only: NetClass['only']) { setClass(c, { on: on && Object.keys(on).length ? on : undefined, only }); if (!c.id) pcb.classes = pcb.classes!.filter((k) => k.id || k.on || k.only); if (!pcb.classes?.length) delete pcb.classes; }
+  function perLayer(e: Event & { currentTarget: HTMLInputElement }, c: NetClass, l: Layer, k: 'track' | 'clear') {
+    const t = e.currentTarget.value.trim(), v = typed(t), old = c.on?.[l]?.[k];
+    if (t && !(v >= (k === 'track' ? pcb.rules.min : 0.05) && v <= 20)) return void (e.currentTarget.value = old === undefined ? '' : String(shown(old)));
+    const all = ($state.snapshot(c.on) ?? {}) as NonNullable<NetClass['on']>, one = { ...all[l], [k]: t ? +v.toFixed(4) : undefined };
+    if (one.track === undefined) delete one.track;
+    if (one.clear === undefined) delete one.clear;
+    if (Object.keys(one).length) all[l] = one; else delete all[l];
+    setOn(c, all, c.only);
+  }
+  function allow(c: NetClass, l: Layer, on: boolean) {
+    const now = layers.filter((q) => (q === l ? on : !c.only || c.only.includes(q)));
+    if (now.length) setOn(c, c.on, now.length === layers.length ? undefined : now);
+    else tool.tellLast();
+  }
+  /** Widths that give the impedance a class asks for: of its pair on the top layer, or of single tracks on every layer. */
+  function widths(c: NetClass) {
+    if (c.pair) {
+      const w = widthFor(cutOf(pcb, layers[0], { w: 0.2, gap: c.pair.gap }), c.ohms!);
+      return w ? setClass(c, { pair: { ...c.pair, w: +w.toFixed(3) } }) : tool.tellWidth();
+    }
+    const on = ($state.snapshot(c.on) ?? {}) as NonNullable<NetClass['on']>, got = layers.map((l) => [l, widthFor(cutOf(pcb, l, { w: 0.2 }), c.ohms!)] as const);
+    if (got.some(([, w]) => !w)) tool.tellWidth();
+    for (const [l, w] of got) if (w) on[l] = { ...on[l], track: +w.toFixed(3) };
+    setOn(c, on, c.only);
+  }
+
   function setPairs(l: Between[]) { if (l.length) pcb.between = l.map((k) => ({ a: k.a, b: k.b, clear: k.clear })); else delete pcb.between; }
   let pair = $state<[string, string]>(['', 'power']);
   const same = (k: Between, a: string, b: string) => (k.a === a && k.b === b) || (k.a === b && k.b === a);
@@ -79,11 +111,11 @@
 
 {#snippet limit(label: string, now: number | undefined, hi: number, unit: string, set: (v: number | undefined) => void, whole = false)}
   <label class="field">{label}
-    <span><input type="text" inputmode="decimal" placeholder="–" value={now ?? ''} spellcheck="false" autocomplete="off" onchange={(e) => {
-      const t = e.currentTarget.value.trim(), v = parseFloat(t.replace(',', '.'));
+    <span><input type="text" inputmode="decimal" placeholder="–" value={now === undefined ? '' : unit === 'mm' ? shown(now) : now} spellcheck="false" autocomplete="off" onchange={(e) => {
+      const t = e.currentTarget.value.trim(), v = unit === 'mm' ? typed(t) : parseFloat(t.replace(',', '.'));
       if (!t) return set(undefined);
-      if (v >= 0 && v <= hi) set(whole ? Math.round(v) : +v.toFixed(3)); else e.currentTarget.value = String(now ?? '');
-    }} /> {unit}</span>
+      if (v >= 0 && v <= hi) set(whole ? Math.round(v) : +v.toFixed(3)); else e.currentTarget.value = now === undefined ? '' : String(unit === 'mm' ? shown(now) : now);
+    }} /> {unit === 'mm' ? unitName() : unit}</span>
   </label>
 {/snippet}
 {#snippet row(v: Violation, on: boolean)}
@@ -136,6 +168,31 @@
       </select>
     {/each}
   </div>
+{:else if tab === 'layers'}
+  <p class="note">{tr('Width of new tracks and distance to other nets, for each class on each layer. An empty field: as in the class. Without its tick the class may not run there.')}</p>
+  <div class="wide"><table class="layers">
+    <thead><tr><th>{tr('Class')}</th>{#each layers as l}<th>{layerName(pcb, l)}</th>{/each}</tr></thead>
+    <tbody>
+      {#each classes as c (c.id)}
+        <tr data-layer-rules={c.id}><th>{className(c)}</th>
+          {#each layers as l}
+            {@const free = !c.only || c.only.includes(l)}
+            <td class:off={!free}>
+              <label><input type="checkbox" checked={free} data-may={l} aria-label={tr`${className(c)} may run on ${layerName(pcb, l)}`} onchange={(e) => allow(c, l, e.currentTarget.checked)} /> {tr('Track')}
+                <input type="text" inputmode="decimal" placeholder={String(shown(c.track))} value={c.on?.[l]?.track === undefined ? '' : shown(c.on[l]!.track!)} data-on="track" disabled={!free} onchange={(e) => perLayer(e, c, l, 'track')} /></label>
+              <label>{tr('Clearance')}
+                <input type="text" inputmode="decimal" placeholder={String(shown(c.clear))} value={c.on?.[l]?.clear === undefined ? '' : shown(c.on[l]!.clear!)} data-on="clear" disabled={!free} onchange={(e) => perLayer(e, c, l, 'clear')} /></label>
+            </td>
+          {/each}
+        </tr>
+      {/each}
+    </tbody>
+  </table></div>
+  <h4>{tr('Areas with their own rules')}</h4>
+  {#each pcb.rooms ?? [] as r (r.id)}
+    <div class="between"><button class="go" data-room={r.id} onclick={() => tool.openWindow(`r:${r.id}`)}>{r.name}</button><span>{r.layer ? layerName(pcb, r.layer) : tr('all layers')}{r.clear === undefined ? '' : ` · ${tr('Clearance')} ${shown(r.clear)} ${unitName()}`}{r.track === undefined ? '' : ` · ${tr('Track')} ${shown(r.track)} ${unitName()}`}</span></div>
+  {/each}
+  <div class="acts"><button data-new-room onclick={() => { tool.pick('zone'); tool.zoneMode = 'room'; }}>{tr('Draw such an area')}</button></div>
 {:else}
   {#each classes as c (c.id)}
     <fieldset class="class" data-class={c.id}>
@@ -157,6 +214,15 @@
           {@render limit(tr('Most vias'), c.vias, 1000, '', (v) => setClass(c, { vias: v }), true)}
           {@render limit(tr('Pair differs'), c.skew, 100, 'mm', (v) => setClass(c, { skew: v }))}
         </div>
+        <details open={!!(c.pair || c.ohms || c.loose !== undefined)} data-class-pairs={c.id}><summary>{tr('Pairs and impedance')}</summary>
+          <div class="grid four limits">
+            {@render limit(tr('Width in a pair'), c.pair?.w, 20, 'mm', (v) => setClass(c, { pair: v ? { w: v, gap: c.pair?.gap ?? Math.max(c.clear, 0.15) } : undefined }))}
+            {@render limit(tr('Gap in a pair'), c.pair?.gap, 20, 'mm', (v) => setClass(c, { pair: v ? { w: c.pair?.w ?? c.track, gap: v } : undefined }))}
+            {@render limit(tr('May run apart'), c.loose, 1000, 'mm', (v) => setClass(c, { loose: v }))}
+            {@render limit(tr('Impedance'), c.ohms, 400, 'Ω', (v) => setClass(c, { ohms: v || undefined }))}
+          </div>
+          {#if c.ohms && pcb.layers > 1}<div class="acts"><button data-ohms-width title={tr('From what the board is built of, over whole ground copper on the next layer')} onclick={() => widths(c)}>{c.pair ? tr('Work out the width of the pair') : tr('Work out the widths of all layers')}</button></div>{/if}
+        </details>
       {:else}<p class="note">{tr('As in the design rules of the board')}</p>{/if}
     </fieldset>
   {/each}
@@ -215,5 +281,15 @@
   .between > span { flex: 1; display: flex; gap: 0.3rem; min-width: 0; }
   .between select { flex: 1; min-width: 0; font-size: 0.78rem; }
   .between :global(.field) { width: 5.5rem; }
+  .wide { overflow-x: auto; }
+  .layers { border-collapse: collapse; font-size: 0.78rem; }
+  .layers th { font-weight: 600; text-align: left; white-space: nowrap; padding: 0.2rem 0.4rem; }
+  .layers td { padding: 0.25rem 0.4rem; border: 1px solid var(--line); }
+  .layers label { display: flex; align-items: center; justify-content: flex-end; gap: 0.3rem; color: var(--muted); white-space: nowrap; }
+  .layers input[type='text'] { width: 3.6rem; padding: 0.1rem 0.25rem; font-size: 0.8rem; }
+  .layers input[type='checkbox'] { margin-right: auto; }
+  details { font-size: 0.78rem; margin-bottom: 0.3rem; }
+  summary { cursor: pointer; color: var(--muted); }
+  .between .go { flex: 0 0 auto; color: var(--accent); }
   .acts button { font-size: 0.8rem; padding: 0.2rem 0.5rem; }
 </style>

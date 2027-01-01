@@ -7,7 +7,7 @@ import { apply, kindsOf, merge, type Line, type Plan, type ViaSize } from './rou
 import { airwires, family } from './ratsnest';
 import { dist } from './geom';
 import { Space, search, stops, type Found } from './search';
-import { BIT, classOf, layersOf, mm, snap, spanMask, type Net, type Pcb } from './types';
+import { BIT, classOf, layersOf, mm, snap, spanMask, trackOn, type Net, type Pcb } from './types';
 
 export type Progress = { done: number; total: number; left: number };
 export type Routed = { pcb: Pcb; laid: number; left: number };
@@ -35,20 +35,22 @@ export function* autoroute(c: Circuit, o: { nets?: ReadonlySet<string>; polish?:
   };
   // Ids stay different while tracks come and go.
   let serial = 0;
-  const lay = (net: string, f: Found, w: number) => {
-    const add: Line[] = f.legs.flatMap((l) => l.pts.slice(1).map((p, k) => ({ layer: l.layer, w, a: l.pts[k], b: p })));
+  const lay = (net: string, f: Found, most: number) => {
+    const cls = classOf(b, byId.get(net)), widthOn = (l: Line['layer']) => Math.min(most, snap(mm(trackOn(cls, l))));
+    const add: Line[] = f.legs.flatMap((l) => l.pts.slice(1).map((p, k) => ({ layer: l.layer, w: widthOn(l.layer), a: l.pts[k], b: p })));
     const plan: Plan = { ok: true, add, vias: f.vias, moved: [], remove: [], hits: [], end: f.end.p };
     const ids = new Set(apply(b, plan)), mine = laid.get(net) ?? laid.set(net, new Set()).get(net)!;
     for (const x of [...b.tracks, ...b.vias]) if (ids.has(x.id)) { x.id = `${x.id[0]}${100000 + serial++}`; mine.add(x.id); owner.set(x.id, net); }
   };
   /** The width of its class; a wide one may get as narrow as a signal where there is no room. */
-  const widths = (n: Net) => { const w = classOf(b, n).track; return w > r.track ? [snap(mm(w)), snap(mm(r.track))] : [snap(mm(w))]; };
+  const layersFor = (n: Net) => { const k = classOf(b, n).only, l = k ? layers.filter((q) => k.includes(q)) : layers; return l.length ? l : layers; };
+  const widths = (n: Net) => { const w = Math.max(...layersFor(n).map((l) => trackOn(classOf(b, n), l))); return w > r.track ? [snap(mm(w)), snap(mm(r.track))] : [snap(mm(w))]; };
   /** Lays one missing connection of a net; false when there is no way. `hard`: without taking up other nets. */
   const connect = (net: Net, hard: boolean): boolean => {
     const cu = copperOf(work), wire = airwires(work).filter((a) => a.net === net || a.net.id === net.id).sort((p, q) => dist(p.a, p.b) - dist(q.a, q.b))[0];
     if (!wire) return true;
     const items = (n: string) => stops(cu.members.get(n)!), from = items(wire.from), to = items(wire.to), space = new Space(work, family(cu, wire.from));
-    const opts = { layers, vias: viasOf(net), lanes: true };
+    const opts = { layers: layersFor(net), vias: viasOf(net), lanes: true };
     for (const w of widths(net)) for (const margin of [4, 1000]) {
       const f = search(space, from, to, { ...opts, w, margin });
       if (f) return lay(net.id, f, w), true;

@@ -5,9 +5,10 @@ import type { Mend } from '../mend';
 import type { Msg } from '../messages';
 import type { Violation } from './drc';
 import { drc } from './drc';
+import { len } from '../units.svelte';
 import { toMm } from './types';
 
-const n = (x?: number) => `${+(x ?? 0).toFixed(2)} mm`;
+const n = (x?: number) => len(x ?? 0);
 
 /** What it is called: a track, a via, or the pad's own name. */
 function nameOf(c: Circuit, ref: string) {
@@ -34,6 +35,10 @@ export function violationText(c: Circuit, v: Violation): { text: string; fix: st
     case 'length': return { text: tr`Net ${id(v.refs[0])} is ${n(v.value)} long: its class allows ${n(v.least)}.`, fix: tr('Lead it a shorter way.') };
     case 'vias': return { text: tr`Net ${id(v.refs[0])} has ${v.value ?? 0} vias: its class allows ${v.least ?? 0}.`, fix: tr('Lead it with fewer changes of the layer.') };
     case 'deep': return { text: tr`The hole of a via is ${+(v.value ?? 0).toFixed(1)} times as deep as it is wide: ${v.least ?? 0} is the most.`, fix: tr('Make the hole larger, or let the via join fewer layers.') };
+    case 'layer': return { text: tr`${a} runs on a layer that its class (${tr(v.refs[1])}) keeps off.`, fix: tr('Move it to another layer, or allow this one in the table of layers.') };
+    case 'match': return { text: tr`Net ${id(v.refs[0])} is ${n(v.value)} long: group ${v.refs[1]} asks for ${n(v.least)}.`, fix: (v.value ?? 0) < (v.least ?? 0) ? tr('Make it longer with meanders (U).') : tr('Lead it a shorter way.') };
+    case 'loose': return { text: tr`${id(v.refs[0])} and ${id(v.refs[1])} run apart for ${n(v.value)}: their class allows ${n(v.least)}.`, fix: tr('Lay them side by side with the pair tool (D).') };
+    case 'ohms': return { text: tr`Net ${id(v.refs[1])} has about ${Math.round(v.value ?? 0)} Ω here: its class asks for ${v.least ?? 0} Ω.`, fix: tr('Another width of the track changes it: see Board → Track impedance….') };
     case 'skew': return { text: tr`${id(v.refs[0])} and ${id(v.refs[1])} differ by ${n(v.value)} in length: their class allows ${n(v.least)}.`, fix: tr('Make the shorter one longer with meanders (U).') };
   }
 }
