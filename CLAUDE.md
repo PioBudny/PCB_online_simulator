@@ -32,6 +32,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Area | Code | Tests |
 |---|---|---|
 | Circuit data, designators, free places, swapped legs | `lib/circuit.ts`, `lib/place.ts`, `lib/editor.ts` (moving, copying), `lib/swap.ts` | `circuit`, `editor`, `place`, `swap` |
+| Copies (Ctrl+C/V/D), names of parts, many parts at once, table of parts | `lib/clipboard.ts`, `rename.ts`, `bulk.ts`, `components/GroupPane.svelte`, `PartsTable.svelte`; corners of schematic wires: `Schematic.bends` in `schematic/route.ts` | `clipboard`, e2e `edit` |
 | Marks printed on the board (pin 1, cathode, plus) | `lib/pcb/silk.ts` | `pcb/silk` |
 | Unfinished programs kept in the browser | `lib/drafts.ts` | e2e `app.spec.ts` |
 | Copper: data, nets and currents, geometry, areas | `lib/pcb/types.ts`, `copper.ts`, `geom.ts`, `zones.ts`, `ratsnest.ts` (missing connections), `layers.ts` | `pcb/copper` |

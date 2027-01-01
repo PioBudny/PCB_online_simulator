@@ -4,6 +4,7 @@
   import type { Circuit, PartInst } from '../lib/circuit';
   import { caseName, fits, footprintOf, footprintsOf, offBoard } from '../lib/pcb/footprints';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
+  import GroupPane from './GroupPane.svelte';
   import BoardProps from './BoardProps.svelte';
   import { schNets } from '../lib/schematic/netlist';
   import { labelOf, partTarget } from '../lib/scopes';
@@ -50,8 +51,13 @@
     /** Turns a part with two legs round in place. */
     onswap?: (id: string) => void;
     tell?: (text: string, bad?: boolean) => void;
+    /** Gives the part another name; what is wrong, if it cannot have it. */
+    rename?: (id: string, to: string) => string | undefined;
+    /** Everything selected (window `group`), and selecting something else. */
+    ids?: string[];
+    choose?: (ids: string[]) => void;
   };
-  let { circuit, result, id, x, y, series, advanced = $bindable(), snapshot, close, scopes = 0, viewInScope, pinned = false, pin, openProgram, tool, onfoot, onpart, onswap, tell }: Props = $props();
+  let { circuit, result, id, x, y, series, advanced = $bindable(), snapshot, close, scopes = 0, viewInScope, pinned = false, pin, openProgram, tool, onfoot, onpart, onswap, tell, rename, ids = [], choose: take }: Props = $props();
 
   const inst = $derived(circuit.parts.find((p) => p.id === id));
   /** The window of the board, a track, a via or a copper area (BoardProps). */
@@ -240,6 +246,10 @@
 >
   {#if inst && def}
     {@render title(nameOf(def), inst.id)}
+    {#if rename}
+      <label class="named">{tr('Name')} <input value={inst.id} data-name spellcheck="false" autocomplete="off" maxlength="16" title={tr('The designator: also on the other of the two, board or schematic')}
+        onchange={(e) => { const no = rename(inst!.id, e.currentTarget.value.trim()); if (no) (e.currentTarget.value = inst!.id), tell?.(no, true); }} /></label>
+    {/if}
     {#if def.panel}
       <svg class="panel" viewBox="0 0 100 70" role="img" aria-label={tr`${nameOf(def)} display`}>{@html def.panel(inst.p, viewOf(result, inst))}</svg>
     {/if}
@@ -356,6 +366,18 @@
       </div>
       <button class="more" data-edit-pads onclick={() => tool!.openWindow(`p:${inst!.id}.0`, { x, y })}><span aria-hidden="true">›</span> {inst.pads ? tr('Pads (changed)…') : tr('Pads…')}</button>
     {/if}
+    {#if !tool && feet.some((f) => f.id)}
+      <div class="params" style:grid-template-columns="1fr">
+        <label class="field">{tr('Case')}
+          <select value={inst.fp ?? '-'} data-sch-case title={tr('The case it gets when the schematic is carried over to the board')} onchange={(e) => { const v = e.currentTarget.value; if (v === '…') { e.currentTarget.value = inst!.fp ?? '-'; return onfoot?.(inst!.id); } snapshot(); if (v === '-') delete inst!.fp; else inst!.fp = v; }}>
+            <option value="-">{tr('as on the board')}</option>
+            {#each feet.filter((f) => f.id) as f}<option value={f.id}>{tr(caseName(f))}</option>{/each}
+            {#if inst.fp && !feet.some((f) => f.id === inst!.fp)}<option value={inst.fp}>{footprintOf(inst).name}</option>{/if}
+            {#if onfoot}<option value="…">{tr('Another footprint…')}</option>{/if}
+          </select>
+        </label>
+      </div>
+    {/if}
     {#if onswap && def.pins.length === 2}<button class="more" data-swap-legs title={tr('The part turns round where it stands, so each leg meets what the other one met')} onclick={() => onswap(inst!.id)}><span aria-hidden="true">⇄</span> {tr('Swap its legs')}</button>{/if}
     <p class="readout">
       {#if def.pins.length === 2}
@@ -380,6 +402,9 @@
       {/each}
     </div>
     {@render scope()}
+  {:else if id === 'group'}
+    {@render title(tr`${ids.length} selected`)}
+    <GroupPane {circuit} {ids} choose={(l) => take?.(l)} {tool} {series} {snapshot} />
   {:else if own}
     <BoardProps {circuit} {result} {id} tool={tool!} {snapshot} {title} {close} />
     {#if id.startsWith('t:')}{@render scope()}{/if}
@@ -399,6 +424,8 @@
   h2 { flex: 1; font-size: 0.95rem; margin: 0; }
   .icon { padding: 0 0.3rem; border: none; background: none; font-size: 0.85rem; line-height: 1.3; color: var(--muted); filter: grayscale(1); opacity: 0.6; }
   .icon:hover, .icon.on { opacity: 1; filter: none; }
+  .named { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.4rem; font-size: 0.8rem; color: var(--muted); }
+  .named input { width: 6rem; padding: 0.1rem 0.3rem; font-size: 0.85rem; color: var(--fg); }
   .pinned { border-color: var(--accent); }
   small { color: var(--faint); font-weight: normal; }
   .detail { margin: 0 0 0.4rem; font-size: 0.85rem; font-variant-numeric: tabular-nums; }

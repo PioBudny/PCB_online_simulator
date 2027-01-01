@@ -108,6 +108,7 @@ test.describe('low quality', () => {
   test('the board can be seen from below', async ({ page }) => {
     await menu(page, 'Circuits', 'LED with resistor');
     await to3d(page);
+    await page.getByRole('button', { name: /Layers$/ }).first().click();
     await page.getByRole('button', { name: 'From below' }).click();
     await expect(page.getByRole('button', { name: 'From below' })).toHaveAttribute('aria-pressed', 'true');
   });
@@ -198,6 +199,7 @@ test.describe('drawing in 3D', () => {
   });
 
   test('parts are moved by their bodies; without their models they are outlines; the view from below is the other side', async ({ page }) => {
+    await page.getByRole('button', { name: /Layers$/ }).first().click();
     await page.locator('[data-models]').selectOption('outline');
     await expect(page.locator('[data-plate] [data-part="R1"]')).toBeAttached();
     await page.locator('[data-models]').selectOption('solid');

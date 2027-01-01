@@ -1,11 +1,11 @@
 <script lang="ts">
   // The window that compares the schematic with the board (Board → Schematic and board) and carries the schematic over.
-  // A click on a difference shows its part where it is.
+  // A click on a difference shows its part where it is; what is not ticked stays as it is on the board.
   import { tr } from '../lib/i18n';
   import Dialog from './Dialog.svelte';
   import type { Doc } from '../lib/circuit';
   import type { Circuit } from '../lib/circuit';
-  import { compare, remarks, transfer, type Difference } from '../lib/pcb/sync';
+  import { compare, keyOf, remarks, transfer, type Difference } from '../lib/pcb/sync';
 
   let { open = $bindable(), doc, show, put }: {
     open: boolean;
@@ -14,12 +14,16 @@
     show: (part: string, where: 'sch' | 'pcb') => void;
     put: (c: Circuit, route: boolean, text: string) => void;
   } = $props();
-  let remove = $state(false), route = $state(false);
+  let route = $state(false);
+  /** Ticks that are not as at the start: everything is carried over, but parts stay on the board. */
+  let turned = $state<Record<string, boolean>>({});
+  $effect(() => { if (open) turned = {}; });
+  const usual = (d: Difference) => d.kind !== 'extra', ticked = (d: Difference) => turned[keyOf(d)] ?? usual(d), tick = (l: Difference[], on: boolean) => { for (const d of l) turned[keyOf(d)] = on; };
   const list = $derived<Difference[]>(open ? compare(doc().sch, doc().pcb) : []);
   const also = $derived(open ? remarks(doc().sch, doc().pcb) : { own: [], cases: [] });
   const few = (l: string[]) => l.slice(0, 12).join(', ') + (l.length > 12 ? '…' : '');
   const empty = $derived(open && !doc().sch.parts.length);
-  const extra = $derived(list.some((d) => d.kind === 'extra'));
+  const extra = $derived(list.filter((d) => d.kind === 'extra')), count = $derived(list.filter(ticked).length);
   const GROUPS: [string, Difference['kind'][]][] = [
     ['Parts', ['missing', 'extra', 'type']],
     ['Values', ['value']],
@@ -38,7 +42,7 @@
   }
   const partOf = (d: Difference) => ('part' in d ? d.part : d.pins[1][0].slice(0, d.pins[1][0].lastIndexOf('.')));
   function carry() {
-    const t = transfer(doc().sch, doc().pcb, { remove });
+    const t = transfer(doc().sch, doc().pcb, { remove: new Set(extra.filter(ticked).map((d) => (d as { part: string }).part)), skip: new Set(list.filter((d) => !ticked(d)).map(keyOf)) });
     open = false;
     put(t.circuit, route, tr`Carried over: ${t.added.length} parts added, ${t.changed.length} changed, ${t.gone.length} taken off.`);
   }
@@ -55,19 +59,19 @@
       {#each GROUPS as [name, kinds] (name)}
         {@const some = list.filter((d) => kinds.includes(d.kind))}
         {#if some.length}
-          <h3>{tr(name)} ({some.length})</h3>
+          <h3><label><input type="checkbox" checked={some.every(ticked)} indeterminate={some.some(ticked) && !some.every(ticked)} data-tick-group={kinds[0]} onchange={(e) => tick(some, e.currentTarget.checked)} /> {tr(name)} ({some.length})</label></h3>
           <ul>
             {#each some as d}
-              <li><button data-diff={d.kind} onclick={() => ((open = false), show(partOf(d), d.kind === 'missing' ? 'sch' : 'pcb'))}>{text(d)}</button></li>
+              <li><input type="checkbox" checked={ticked(d)} data-tick={keyOf(d)} aria-label={tr`Carry over: ${text(d)}`} onchange={(e) => tick([d], e.currentTarget.checked)} /><button data-diff={d.kind} onclick={() => ((open = false), show(partOf(d), d.kind === 'missing' ? 'sch' : 'pcb'))}>{text(d)}</button></li>
             {/each}
           </ul>
         {/if}
       {/each}
     </div>
-    <p class="note">{tr('Carrying over puts the missing parts on the board, sets the values and joins the pins as on the schematic. What is on the board already keeps its place, and tracks stay.')}</p>
-    {#if extra}<label><input type="checkbox" bind:checked={remove} data-remove /> {tr('Take off the parts the schematic does not have')}</label>{/if}
+    <p class="note">{tr('Carrying over puts the missing parts on the board, sets the values and joins the pins as on the schematic. What is on the board already keeps its place, and tracks stay.')} {tr('What is not ticked stays as it is on the board.')}</p>
+    {#if extra.length}<label><input type="checkbox" checked={extra.every(ticked)} onchange={(e) => tick(extra, e.currentTarget.checked)} data-remove /> {tr('Take off the parts the schematic does not have')}</label>{/if}
     <label><input type="checkbox" bind:checked={route} data-route /> {tr('Then lay the tracks')}</label>
-    <div class="buttons"><button class="primary" data-carry onclick={carry}>{tr('Carry the schematic over to the board')}</button></div>
+    <div class="buttons"><button class="primary" data-carry disabled={!count} onclick={carry}>{count === list.length ? tr('Carry the schematic over to the board') : tr`Carry over the ${count} ticked`}</button></div>
   {/if}
   {#if !empty}
     {#if also.cases.length}<p class="note" data-cases>{tr`Cases are chosen on the board, so these differ from the schematic: ${few(also.cases)}.`}</p>{/if}
@@ -82,6 +86,8 @@
   h3 { font-size: 0.86rem; margin: 0.5rem 0 0.2rem; }
   .scroll { max-height: 18rem; overflow-y: auto; }
   ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: baseline; gap: 0.2rem; }
+  h3 label { display: inline; font-size: inherit; }
   li button { border: none; background: none; width: 100%; text-align: left; font-size: 0.84rem; padding: 0.2rem 0.3rem; border-radius: 4px; overflow-wrap: anywhere; }
   li button:hover { background: var(--hover, var(--line)); }
   label { display: block; font-size: 0.86rem; margin: 0.2rem 0; }

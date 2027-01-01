@@ -164,6 +164,7 @@ function attempt(c: Circuit, s: Schematic, first: number[]): Group[] {
     const e = extent(sym, at);
     bounds = [Math.min(bounds[0], e[0]), Math.min(bounds[1], e[1]), Math.max(bounds[2], e[2]), Math.max(bounds[3], e[3])];
   }
+  for (const b of s.bends ?? []) for (const p of b.pts) bounds = [Math.min(bounds[0], p.x), Math.min(bounds[1], p.y), Math.max(bounds[2], p.x), Math.max(bounds[3], p.y)];
   // Captions: wires may pass, but pay for it.
   const soft = new Set<string>();
   for (const { box: b } of captions(c, list))
@@ -194,12 +195,43 @@ function attempt(c: Circuit, s: Schematic, first: number[]): Group[] {
 
   for (const { g, i: gi } of order) {
     const mine = new Set(g);
-    const start = [...g].sort((a, b) => pins.get(a)!.p.x - pins.get(b)!.p.x || pins.get(a)!.p.y - pins.get(b)!.p.y)[0];
+    // Corners given by hand: those wires go first, each from what is drawn already.
+    const bent = (s.bends ?? []).filter((b) => b.pts.length && mine.has(b.wire[0]) && mine.has(b.wire[1]));
+    const start = bent[0]?.wire[0] ?? [...g].sort((a, b) => pins.get(a)!.p.x - pins.get(b)!.p.x || pins.get(a)!.p.y - pins.get(b)!.p.y)[0];
     const tree = new Set([K(pins.get(start)!.p.x, pins.get(start)!.p.y)]);
     const treePts: Pt[] = [pins.get(start)!.p];
     const left = g.filter((r) => r !== start);
     const edgesOf: string[] = [];
-    while (left.length) {
+    const grow = (pin: string, path: Pt[]) => {
+      out[gi].branches.push({ pin, pts: corners(path) });
+      for (let k = 0; k + 1 < path.length; k++) edgesOf.push(ek(path[k], path[k + 1]));
+      for (const q of path) if (!tree.has(K(q.x, q.y))) (tree.add(K(q.x, q.y)), treePts.push(q));
+    };
+    /** Lines of the bent wire that is being drawn: it does not go back along itself. */
+    const worn = new Set<string>();
+    /** Draws the bent wires that start at a pin that is joined already. */
+    const bend = () => {
+      for (;;) {
+        const k = bent.findIndex((b) => left.includes(b.wire[0]) !== left.includes(b.wire[1]));
+        if (k < 0) return;
+        const [b] = bent.splice(k, 1), turned = left.includes(b.wire[0]), pin = b.wire[turned ? 0 : 1], { p, d } = pins.get(pin)!;
+        let whole: Pt[] = [], goal: Set<string> | undefined;
+        worn.clear();
+        // From the last point that can be reached back to the tree, then the pin to it.
+        for (const q of turned ? [...b.pts].reverse() : b.pts) {
+          const leg = tree.has(K(q.x, q.y)) && !goal ? [q] : blocked.has(K(q.x, q.y)) || pinAt.has(K(q.x, q.y)) ? null : search(q, { x: 0, y: 0 }, goal);
+          if (!leg) continue;
+          for (let k = 0; k + 1 < leg.length; k++) worn.add(ek(leg[k], leg[k + 1]));
+          (whole = [...leg, ...whole.slice(1)]), (goal = new Set([K(q.x, q.y)]));
+        }
+        const end = search(p, d, goal);
+        worn.clear();
+        if (!end) continue;
+        left.splice(left.indexOf(pin), 1);
+        grow(pin, [...end, ...whole.slice(1)]);
+      }
+    };
+    for (bend(); left.length; bend()) {
       // The pin nearest to the tree goes next.
       let bi = 0;
       let bd = Infinity;
@@ -215,9 +247,7 @@ function attempt(c: Circuit, s: Schematic, first: number[]): Group[] {
       if (tree.has(K(p.x, p.y))) continue;
       const path = search(p, d);
       if (path) {
-        out[gi].branches.push({ pin: ref, pts: corners(path) });
-        for (let k = 0; k + 1 < path.length; k++) edgesOf.push(ek(path[k], path[k + 1]));
-        for (const q of path) if (!tree.has(K(q.x, q.y))) (tree.add(K(q.x, q.y)), treePts.push(q));
+        grow(ref, path);
       } else {
         const q = treePts.reduce((a, b) => (Math.hypot(b.x - p.x, b.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? b : a));
         out[gi].branches.push({ pin: ref, pts: [p, q], air: true });
@@ -244,7 +274,8 @@ function attempt(c: Circuit, s: Schematic, first: number[]): Group[] {
       if (n >= 3) out[gi].dots.push({ x, y });
     }
 
-    function search(from: Pt, out: Pt): Pt[] | null {
+    /** The way from a point to what is drawn of the net, or to `goal`. */
+    function search(from: Pt, out: Pt, goal?: ReadonlySet<string>): Pt[] | null {
       const N = W * H * 5;
       const dist = new Float64Array(N).fill(Infinity);
       const prev = new Int32Array(N).fill(-1);
@@ -261,7 +292,7 @@ function attempt(c: Circuit, s: Schematic, first: number[]): Group[] {
         const x = (cell % W) + X0;
         const y = Math.floor(cell / W) + Y0;
         const k = K(x, y);
-        if (st !== s0 && tree.has(k) && !through.has(k)) {
+        if (st !== s0 && (goal ?? tree).has(k) && !through.has(k)) {
           const path: Pt[] = [];
           for (let t = st; t >= 0; t = prev[t]) {
             const c5 = (t - (t % 5)) / 5;
@@ -290,7 +321,7 @@ function attempt(c: Circuit, s: Schematic, first: number[]): Group[] {
           const perpendicular = t && (nd % 2 === 0 ? t.v !== undefined && t.v !== gi : t.h !== undefined && t.h !== gi);
           const along = t && (nd % 2 === 0 ? t.h !== undefined && t.h !== gi : t.v !== undefined && t.v !== gi);
           if (along) continue;
-          let c2 = cost + 1 + (dir !== 4 && dir !== nd ? BEND : 0) + (perpendicular ? CROSS : 0) + (soft.has(nk) ? 2 : 0) + ((front.get(nk) ?? gi) !== gi ? 20 : 0);
+          let c2 = cost + 1 + (dir !== 4 && dir !== nd ? BEND : 0) + (perpendicular ? CROSS : 0) + (soft.has(nk) ? 2 : 0) + ((front.get(nk) ?? gi) !== gi ? 20 : 0) + (worn.size && worn.has(ek({ x, y }, { x: nx, y: ny })) ? 5 : 0);
           if (st === s0 && (dx !== out.x || dy !== out.y)) c2 += 0.5;
           const ns = idx(nx, ny, nd);
           if (c2 < dist[ns]) {
@@ -316,7 +347,7 @@ function corners(path: Pt[]): Pt[] {
     if (i === 0 || i === path.length - 1) return true;
     const a = path[i - 1];
     const b = path[i + 1];
-    return !((a.x === p.x && p.x === b.x) || (a.y === p.y && p.y === b.y));
+    return !((a.x === p.x && p.x === b.x && (p.y - a.y) * (b.y - p.y) > 0) || (a.y === p.y && p.y === b.y && (p.x - a.x) * (b.x - p.x) > 0));
   });
 }
 

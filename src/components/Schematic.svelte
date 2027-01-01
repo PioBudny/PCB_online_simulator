@@ -10,6 +10,7 @@
   import { captions, flowPath, netFlows, pinMap, route, symbols, type Pt, type WireFlow } from '../lib/schematic/route';
   import { extent, symbolOf, toLocal, transformOf, upright, type Box } from '../lib/schematic/symbols';
   import { operate } from '../lib/controls';
+  import { putSch, takeSch, type Clip } from '../lib/clipboard';
   import { addPower, connect, disconnect, freeSpot, nearestOnWire, removeSymbol } from '../lib/schematic/layout';
   import { addPort, addSheet, collapse, dropLoose, netsWith, portName, removeSheet, renamePort, sheetOf, tidySheet, tree, under, unpack, where } from '../lib/schematic/sheets';
   import { schNets } from '../lib/schematic/netlist';
@@ -36,8 +37,10 @@
      *  of the nets. */
     settings?: Settings;
     levels?: Levels | null;
+    /** The symbols selected together (two or more). */
+    group?: string[];
   };
-  let { circuit, result, selected = $bindable(), snapshot, onedit, onopen, messages, settings, levels = null }: Props = $props();
+  let { circuit, result, selected = $bindable(), snapshot, onedit, onopen, messages, settings, levels = null, group = $bindable([]) }: Props = $props();
   const logic = $derived(settings?.showVoltage ? levels : null);
   /** Logic level of a drawn net (by its first part pin). */
   const netLevel = (g: { pins: string[] }) => {
@@ -66,7 +69,7 @@
   let cursor = $state<Pt>({ x: 0, y: 0 });
   let status = $state('');
   /** A symbol dragged by the left button, with the other selected symbols (`group`: their places when it started). */
-  let drag: { id: string; dx: number; dy: number; before: string; moved: boolean; group: { at: Place; x: number; y: number }[] } | null = null;
+  let drag: { id: string; dx: number; dy: number; before: string; moved: boolean; group: { at: Pt; x: number; y: number }[] } | null = null;
   /** The view dragged by the right (or middle) button. */
   let pan: { cx: number; cy: number; x: number; y: number; scale: number; moved: boolean } | null = null;
   /** After a right-button drag: the context menu that follows the release is not a right click. */
@@ -79,6 +82,8 @@
   $effect(() => {
     if (multi.length && (!selected || !multi.includes(selected))) multi = [];
   });
+  $effect(() => void (group = multi));
+  export const pick = (ids: string[]) => choose(ids);
   /** The symbols the keys and tools act on. */
   const chosen = (): string[] => (multi.length ? [...multi] : selected ? [selected] : []);
   /** Selects `ids` (one, several or none). */
@@ -87,6 +92,14 @@
     multi = ids.length > 1 ? ids : [];
     selected = ids[0] ?? null;
   }
+
+  /** Corners set while a wire is drawn. */
+  let way = $state<Pt[]>([]);
+  /** New symbols that hang on the mouse until the next click: a label or ground (`label`: it joins what it is put on), or copies.
+   *  `items`: what moves, with its place at the start; `before`: the circuit without them, for Esc. */
+  let carry = $state.raw<{ ids: string[]; label: boolean; before: string; from: Pt; items: { at: Pt; x: number; y: number }[] } | null>(null);
+  /** A press on a wire, which bends it once the mouse moves; the corner that is moved. */
+  let pull: { pin: string; at: Pt } | null = null, bending: { i: number; k: number; kept?: boolean } | null = null;
 
   const plain = <T,>(x: T): T => $state.snapshot(x) as T;
   const sch = $derived(circuit.sch);
@@ -98,7 +111,9 @@
   function enter(id: string) { if (id === on) return; choose([]), cancel(), (hover = null), (menu = null), (on = id); requestAnimationFrame(resetView); }
   const syms = $derived(view.sch ? symbols(view, view.sch) : []);
   const pins = $derived(pinMap(syms));
-  const drawn = $derived(view.sch ? route(view, view.sch) : []);
+  // A label that still hangs on the mouse is in no wire's way.
+  const routed = $derived(carry?.label && view.sch ? { ...view, sch: { ...view.sch, power: view.sch.power.filter((p) => !carry!.ids.includes(p.id)) } } : view);
+  const drawn = $derived(routed.sch ? route(routed, routed.sch) : []);
   const texts = $derived(captions(view, syms));
   const netOfPin = $derived(new Map(drawn.flatMap((g, i) => g.pins.map((p) => [p, i] as const))));
 
@@ -180,7 +195,9 @@
   export const level = () => (svg ? home().w / vb.w : 1);
   /** A double click: into a block, to the window of a part, or to the name of a label. */
   function twice(e: MouseEvent) {
-    const p = toGrid(e), hit = inBox({ a: p, b: p })[0];
+    const p = toGrid(e), corner = handles.find((h) => Math.abs(h.p.x - p.x) < 0.4 && Math.abs(h.p.y - p.y) < 0.4);
+    if (corner) return straighten(corner.i, corner.k);
+    const hit = inBox({ a: p, b: p })[0];
     if (!hit || wireStart) return;
     if (hit.startsWith('$S')) enter(hit);
     else if (hit.startsWith('$')) rename(e, hit);
@@ -190,6 +207,8 @@
     wireStart = null;
     wireFrom = null;
     branch = null;
+    way = [];
+    if (carry) { const c = JSON.parse(carry.before) as Circuit; carry = null; (circuit.parts = c.parts), (circuit.sch = c.sch); choose([]); }
   }
   /** Centers the view on a part's symbol (problems list), keeping the zoom. */
   export function focus(id: string) {
@@ -258,6 +277,46 @@
     }).map((s) => s.ref);
   }
   const placeOf = (id: string): Place | undefined => circuit.sch?.at[id] ?? circuit.sch?.power.find((p) => p.id === id) ?? circuit.sch?.sheets?.find((p) => p.id === id);
+  /** Corners of the wires between these symbols: they move along. */
+  const cornersOf = (ids: string[]) => (circuit.sch?.bends ?? []).filter((b) => b.wire.every((r) => ids.includes(r.split('.')[0]))).flatMap((b) => b.pts);
+  /** The symbols hang on the mouse now, `at` being where it was when they were put there. */
+  function hold(ids: string[], at: Pt, before: string, label = false) {
+    choose(ids);
+    const items = [...ids.map((id) => placeOf(id)).filter((p): p is Place => !!p), ...cornersOf(ids)];
+    carry = { ids, label, before, from: at, items: items.map((p) => ({ at: p, x: p.x, y: p.y })) };
+  }
+  function carryTo(p: Pt) {
+    const [dx, dy] = [Math.round(p.x - carry!.from.x), Math.round(p.y - carry!.from.y)];
+    for (const g of carry!.items) if (g.at.x !== g.x + dx || g.at.y !== g.y + dy) (g.at.x = g.x + dx), (g.at.y = g.y + dy);
+  }
+  /** The click that puts them down. A label put on a pin or a wire is joined to it, and asks for its name. */
+  function land(e: PointerEvent) {
+    e.stopPropagation(), e.preventDefault();
+    carryTo((cursor = toGrid(e)));
+    const { ids: [id], label } = carry!, sym = label ? circuit.sch!.power.find((p) => p.id === id) : undefined, p = sym && pins.get(`${id}.p`)?.p;
+    if (p) {
+      const on = (a: Pt, b: Pt) => (a.x === b.x ? p.x === a.x && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y) : a.y === b.y && p.y === a.y && p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x));
+      const to = [...pins].find(([r, q]) => r !== `${id}.p` && q.p.x === p.x && q.p.y === p.y)?.[0] ?? drawn.flatMap((g) => g.branches).find((b) => b.pts.some((q, k) => k > 0 && on(b.pts[k - 1], q)))?.pin;
+      if (to) { const s = plain(circuit.sch!); connect(s, to, `${id}.p`); circuit.sch = s; }
+    }
+    carry = null;
+    if (sym && sym.kind !== 'gnd') rename(e, id);
+  }
+  /** Where something new goes at first: under the mouse, or in the middle of the view. */
+  const here = (): Pt => { const p = cursor.x > vb.x && cursor.x < vb.x + vb.w && cursor.y > vb.y && cursor.y < vb.y + vb.h && moved ? cursor : { x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 }; return { x: Math.round(p.x), y: Math.round(p.y) }; };
+  let moved = false;
+  /** What is selected, to be copied; null when there is nothing. */
+  export const copyOut = (): Clip | null => takeSch(plain(circuit), chosen());
+  /** Puts a copy in; it follows the mouse until a click. */
+  export function paste(clip: Clip) {
+    cancel();
+    const before = JSON.stringify($state.snapshot(circuit)), c = plain(circuit), at = here(), ids = putSch(c, clip, at, on);
+    if (!ids.length) return;
+    snapshot();
+    (circuit.parts = c.parts), (circuit.sch = c.sch);
+    hold(ids, at, before);
+  }
+
   function symDown(e: PointerEvent, id: string) {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -283,7 +342,7 @@
       if (operate({ ...part, p }, ctl.id, 0, viewOf(result, part))) (snapshot(), Object.assign(part.p, p));
       return;
     }
-    const places = group.map((r) => placeOf(r)).filter((p): p is Place => !!p);
+    const places: Pt[] = [...group.map((r) => placeOf(r)).filter((p): p is Place => !!p), ...cornersOf(group)];
     drag = { id, dx: at.x - g.x, dy: at.y - g.y, before: JSON.stringify(circuit), moved: false, group: places.map((p) => ({ at: p, x: p.x, y: p.y })) };
     const inst = circuit.parts.find((p) => p.id === id);
     if (inst) pressDown(inst); // push button held, as on the board
@@ -291,6 +350,14 @@
   }
   function move(e: PointerEvent) {
     cursor = toGrid(e);
+    moved = true;
+    if (carry && !pan) return carryTo(cursor);
+    if (pull && Math.hypot(cursor.x - pull.at.x, cursor.y - pull.at.y) > 0.6) bendAt(pull.pin, pull.at), svg.setPointerCapture(e.pointerId);
+    if (bending) {
+      const p = circuit.sch?.bends?.[bending.i]?.pts[bending.k], x = Math.round(cursor.x), y = Math.round(cursor.y);
+      if (p && (p.x !== x || p.y !== y)) { if (!bending.kept) snapshot(), (bending.kept = true); (p.x = x), (p.y = y); }
+      return;
+    }
     if (pan) {
       const dx = (e.clientX - pan.cx) / pan.scale;
       const dy = (e.clientY - pan.cy) / pan.scale;
@@ -314,14 +381,49 @@
       if (!lead) (at.x = x), (at.y = y);
     }
   }
+  /** A wire gets a corner where it is pulled: in the wire that leads to this pin. */
+  function bendAt(pin: string, at: Pt) {
+    pull = null;
+    const s = circuit.sch!, mine = s.wires.filter((w) => w.includes(pin) && w.every((r) => pins.has(r))), has = (w: [string, string]) => s.bends?.findIndex((b) => b.wire.includes(w[0]) && b.wire.includes(w[1])) ?? -1;
+    const w = mine.find((w) => has(w) < 0) ?? mine[0];
+    if (!w) return;
+    const keep = branch;
+    cancel(), (branch = keep);
+    snapshot();
+    const p = { x: Math.round(at.x), y: Math.round(at.y) }, list = plain(s.bends ?? []), i = has(w);
+    if (i < 0) list.push({ wire: [w[0] === pin ? w[1] : w[0], pin], pts: [p] }), (bending = { i: list.length - 1, k: 0, kept: true });
+    else {
+      // Between the two corners where it makes the least way round.
+      const b = list[i], line = [pins.get(b.wire[0])!.p, ...b.pts, pins.get(b.wire[1])!.p], d = (a: Pt, c: Pt) => Math.abs(a.x - c.x) + Math.abs(a.y - c.y);
+      const more = line.slice(1).map((q, k) => d(line[k], p) + d(p, q) - d(line[k], q)), k = more.indexOf(Math.min(...more));
+      b.pts.splice(k, 0, p), (bending = { i, k, kept: true });
+    }
+    s.bends = list;
+  }
+  function straighten(i: number, k: number) {
+    const keep = branch;
+    change((s) => { const b = s.bends?.[i]; if (!b) return false; b.pts.splice(k, 1); if (!b.pts.length) s.bends!.splice(i, 1); });
+    cancel(), (branch = keep);
+  }
+  /** The corners of the net whose wire is selected. */
+  const handles = $derived.by(() => {
+    const g = branch && drawn.find((g) => g.branches.some((b) => b.pin === branch));
+    return g ? (circuit.sch?.bends ?? []).flatMap((b, i) => (g.pins.includes(b.wire[0]) ? b.pts.map((p, k) => ({ i, k, p })) : [])) : [];
+  });
+  /** A line with right angles through the corners. */
+  const angled = (line: Pt[]) => line.flatMap((p, k) => (k ? [{ x: p.x, y: line[k - 1].y }, p] : [p]));
+
   function up() {
+    pull = bending = null;
     if (pan?.moved) panned = true;
     pan = null;
     if (box) {
       const b = box;
       box = null;
       const click = Math.hypot(b.b.x - b.a.x, b.b.y - b.a.y) < 0.3;
-      if (click && !b.add) (choose([]), cancel());
+      // An empty place while a wire is drawn from a pin: a corner of it.
+      if (click && !b.add && wireStart && (!branch || way.length)) way = [...way, { x: Math.round(b.b.x), y: Math.round(b.b.y) }];
+      else if (click && !b.add) (choose([]), cancel());
       else if (!click) (cancel(), choose(b.add ? [...chosen(), ...inBox(b)] : inBox(b)));
     }
     const inst = drag && circuit.parts.find((p) => p.id === drag!.id);
@@ -330,20 +432,23 @@
   }
 
   /** A pin click starts a wire or finishes it. */
-  function pinClick(ref: string) {
+  function pinClick(ref: string, end?: Pt) {
     selected = null;
-    branch = null;
-    if (!wireStart) return (wireStart = ref);
-    const a = wireStart;
+    if (!wireStart) return (branch = null), (wireStart = ref);
+    const a = wireStart, pts = way.length ? [...(wireFrom ? [wireFrom] : []), ...way, ...(end ? [end] : [])].map((p) => ({ x: p.x, y: p.y })) : [];
     cancel();
-    change((s) => connect(s, a, ref));
+    change((s) => {
+      if (!connect(s, a, ref)) return false;
+      if (pts.length) (s.bends ??= []).push({ wire: [a, ref], pts });
+    });
   }
   /** A click on a wire selects it (Del deletes it) and starts a new wire from that point of its net; while
    *  drawing, it finishes the new wire there (joining that wire's net). */
   function wireClick(e: PointerEvent, pin: string, pts: Pt[]) {
     if (e.button !== 0) return;
     e.stopPropagation();
-    if (wireStart) return pinClick(pin);
+    if (wireStart && (pin !== branch || way.length)) return pinClick(pin, nearestOnWire(pts, toGrid(e)));
+    pull = { pin, at: toGrid(e) };
     selected = null;
     wireStart = pin;
     wireFrom = nearestOnWire(pts, toGrid(e));
@@ -395,20 +500,24 @@
   }
   function addSymbol(kind: 'gnd' | 'vcc' | 'port') {
     if (!circuit.sch) return;
+    cancel();
+    const before = JSON.stringify($state.snapshot(circuit)), at = { ...here(), rot: 0 };
     snapshot();
-    const at = freeSpot(view, view.sch!, 'resistor', { x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 });
     if (kind === 'port') {
       const names = circuit.sch.power.filter((p) => p.kind === 'port' && where(circuit.sch!, p.id) === on).map((p) => p.name);
       let n = 1;
       while (names.includes(`P${n}`)) n++;
-      return void (selected = addPort(circuit.sch, on, at, `P${n}`).id);
+      return hold([addPort(circuit.sch, on, at, `P${n}`).id], at, before, true);
     }
-    selected = addPower(circuit.sch, kind, at).id;
-    if (on) (circuit.sch.on ??= {})[selected] = on;
+    const { id } = addPower(circuit.sch, kind, at);
+    if (on) (circuit.sch.on ??= {})[id] = on;
+    hold([id], at, before, true);
   }
   function tidy() {
     snapshot();
-    circuit.sch = tidySheet(plain(circuit), on);
+    const s = tidySheet(plain(circuit), on), here = (b: { wire: string[] }) => where(s, b.wire[0].split('.')[0]) === on;
+    if (s.bends) s.bends = s.bends.filter((b) => !here(b));
+    circuit.sch = s;
     resetView();
   }
   /** The selected symbols on a sheet of their own, or an empty sheet. */
@@ -473,7 +582,7 @@
   /** Keys of the schematic view; true if the key was used. */
   export function key(e: KeyboardEvent) {
     const k = e.key.toLowerCase();
-    const all = chosen().map((id) => placeOf(id)).filter((p): p is Place => !!p);
+    const all: Pt[] = [...chosen().map((id) => placeOf(id)).filter((p): p is Place => !!p), ...cornersOf(chosen())];
     const arrow = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
     if (arrow && all.length) {
       e.preventDefault();
@@ -531,6 +640,7 @@
     role="application"
     aria-label={tr('Schematic')}
     onwheel={wheel}
+    onpointerdowncapture={(e) => carry && e.button === 0 && land(e)}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
@@ -578,7 +688,7 @@
         onpointerdown={(e) => symDown(e, s.ref)}
         onpointermove={(e) => inst && !drag && (hover = { text: partTip(circuit, s.ref), x: e.clientX, y: e.clientY, part: s.ref })}
         onpointerleave={() => (hover = null)}
-        oncontextmenu={(e) => (panned ? (e.preventDefault(), e.stopPropagation()) : inst ? (e.preventDefault(), e.stopPropagation(), choose([s.ref]), (hover = null), onedit(s.ref, e.clientX, e.clientY)) : rename(e, s.ref))}
+        oncontextmenu={(e) => (panned ? (e.preventDefault(), e.stopPropagation()) : inst ? (e.preventDefault(), e.stopPropagation(), multi.includes(s.ref) || choose([s.ref]), (hover = null), onedit(multi.length ? 'group' : s.ref, e.clientX, e.clientY)) : rename(e, s.ref))}
         onfocus={() => !multi.includes(s.ref) && (selected = s.ref)}
       >
         {#if block}<title>{tr('Double-click opens the sheet, right-click: name and ports')}</title>{/if}
@@ -678,8 +788,13 @@
     {#if wireStart && (wireFrom || pins.get(wireStart))}
       {@const a = wireFrom ?? pins.get(wireStart)!.p}
       {#if wireFrom}<circle class="junction start" cx={a.x} cy={a.y} r="0.25" />{/if}
-      <polyline class="wire ghost" points="{a.x},{a.y} {cursor.x},{a.y} {cursor.x},{cursor.y}" />
+      <polyline class="wire ghost" points={pts(angled([a, ...way, cursor]))} />
+      {#each way as p}<circle class="junction start" cx={p.x} cy={p.y} r="0.18" />{/each}
     {/if}
+    {#each handles as h (`${h.i}.${h.k}`)}
+      <rect class="bend ghost" x={h.p.x - 0.28} y={h.p.y - 0.28} width="0.56" height="0.56" role="button" tabindex="-1" aria-label={tr('Corner of the wire')} data-bend="{h.i}.{h.k}"
+        onpointerdown={(e) => { if (e.button !== 0) return; e.stopPropagation(); const keep = branch; cancel(), (branch = keep); bending = { i: h.i, k: h.k }; svg.setPointerCapture(e.pointerId); }}><title>{tr('Drag to move the corner, double-click to take it away')}</title></rect>
+    {/each}
     {#if box}
       <rect class="marquee ghost" x={Math.min(box.a.x, box.b.x)} y={Math.min(box.a.y, box.b.y)} width={Math.abs(box.b.x - box.a.x)} height={Math.abs(box.b.y - box.a.y)} />
     {/if}
@@ -717,8 +832,9 @@
   </div>
   <p class="hint">
     {#if status}<span class="error">{status}</span>
-    {:else if wireStart}{tr('Click another pin or a wire to connect · Esc cancels')}{branch ? tr(' · Del deletes the selected wire') : ''}
-    {:else if multi.length}{tr`${multi.length} selected · drag one to move them all · arrows move · R rotate · F mirror · Del delete`}
+    {:else if carry}{carry.label ? tr('Click where it goes: on a pin or a wire it is joined at once · Esc: not at all') : tr('Click: put it down · Esc: not at all')}
+    {:else if wireStart}{branch ? tr('Click another pin or a wire to connect · drag the wire to bend it · Esc cancels') : tr('Click another pin or a wire to connect · an empty place: a corner · Esc cancels')}{branch ? tr(' · Del deletes the selected wire') : ''}
+    {:else if multi.length}{tr`${multi.length} selected · drag one to move them all · arrows move · R rotate · F mirror · Ctrl+C copy · Enter: change them all · Del delete`}
     {:else}{tr('Click a pin or a wire, then another pin or wire to connect · drag on empty space to select several (Shift adds) · right button drags the view · R rotate · F mirror · Del delete')} · {tr('a double click opens the window of a part')}{/if}
   </p>
 
@@ -777,6 +893,7 @@
   .hit { fill: none; stroke: transparent; stroke-width: 0.7; cursor: pointer; }
   .junction { fill: var(--wire); pointer-events: none; }
   .junction.start { fill: #3c3; }
+  .bend { fill: var(--sel); stroke: var(--stage); stroke-width: 0.08; cursor: move; }
   .pin { fill: transparent; stroke: transparent; stroke-width: 0.08; cursor: crosshair; }
   .pin.open { stroke: var(--faint); r: 0.14; }
   .pin:hover, .pin.start { stroke: #3c3; fill: #3c33; r: 0.32; }

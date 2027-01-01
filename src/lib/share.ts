@@ -13,7 +13,7 @@ import { cleanScopes } from './scopes';
 import { useLib, withLib } from './partfile';
 import { schPins } from './schematic/symbols';
 import { syncSchematic } from './schematic/layout';
-import type { Place, Power, SchWire, Schematic, Sheet } from './schematic/types';
+import type { Bend, Place, Power, SchWire, Schematic, Sheet } from './schematic/types';
 import { portsOf } from './schematic/sheets';
 
 /** A document with the imported parts it uses, as it is saved. */
@@ -195,5 +195,7 @@ export function cleanSchematic(raw: unknown, parts: PartInst[]): Schematic | und
   const wires: SchWire[] = (Array.isArray(s.wires) ? s.wires.slice(0, 2000) : [])
     .filter((w): w is SchWire => Array.isArray(w) && w.length === 2 && w.every((r) => typeof r === 'string' && pins.has(r)) && w[0] !== w[1])
     .map(([a, b]) => [a, b]);
-  return { at, power, wires, ...more };
+  const joined = new Set(wires.flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]));
+  const bends = (Array.isArray(s.bends) ? s.bends.slice(0, 2000) : []).filter((b) => Array.isArray(b?.wire) && Array.isArray(b.pts) && joined.has(`${b.wire[0]}|${b.wire[1]}`)).map((b): Bend => ({ wire: [b.wire[0], b.wire[1]], pts: b.pts.slice(0, 40).map((p) => ({ x: int(p?.x), y: int(p?.y) })) }));
+  return { at, power, wires, ...more, ...(bends.length && { bends }) };
 }

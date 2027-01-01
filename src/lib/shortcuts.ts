@@ -28,6 +28,8 @@ export type Shortcuts = {
   /** Ctrl+H: how the other copper layers are drawn. */
   nextLook(): void;
   selectAll(): void;
+  /** Ctrl+C, X, V, D: what is selected copied, cut, put in again, copied at once. False when there is nothing to do. */
+  clip(what: 'copy' | 'cut' | 'paste' | 'twice'): boolean;
   toggleOverlay(key: OverlayKey): void;
   /** The schematic view is shown. */
   schematic(): boolean;
@@ -86,6 +88,9 @@ export function shortcut(e: KeyboardEvent, a: Shortcuts) {
   if (ctrl && key === 'z') return e.preventDefault(), a.undo();
   if (ctrl && key === 'h') return e.preventDefault(), a.nextLook();
   if (ctrl && key === 'a') return e.preventDefault(), a.selectAll();
+  const clip = ({ c: 'copy', x: 'cut', v: 'paste', d: 'twice' } as const)[key];
+  // Text that is marked on the page is copied as text.
+  if (ctrl && !e.shiftKey && !e.altKey && clip && !(clip === 'copy' && String(getSelection() ?? ''))) { if (a.clip(clip) || clip === 'twice') e.preventDefault(); return; }
   if (e.altKey && key === '3') return e.preventDefault(), a.toggleLayer();
   if (ctrl || e.altKey) return; // leave browser shortcuts (Ctrl+R etc.) alone
   if (keypad(e, a)) return;

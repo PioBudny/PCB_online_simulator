@@ -40,7 +40,7 @@ export function sheetOf(c: Circuit, on: string): Circuit {
   const blocks: PartInst[] = [];
   for (const b of s.sheets) if (here(b.id)) blocks.push({ id: b.id, type: blockType(s, b), x: 0, y: 0, rot: 0, p: {} }), (at[b.id] = b);
   const mine = (ref: string) => here(ref.split('.')[0]);
-  return { ...c, parts: [...c.parts.filter((p) => here(p.id)), ...blocks], sch: { at, power: s.power.filter((p) => here(p.id)), wires: s.wires.filter((w) => mine(w[0]) && mine(w[1])) } };
+  return { ...c, parts: [...c.parts.filter((p) => here(p.id)), ...blocks], sch: { at, power: s.power.filter((p) => here(p.id)), wires: s.wires.filter((w) => mine(w[0]) && mine(w[1])), ...(s.bends && { bends: s.bends.filter((b) => mine(b.wire[0])) }) } };
 }
 
 const put = (s: Schematic, ref: string, on: string) => { if (on) (s.on ??= {})[ref] = on; else if (s.on) delete s.on[ref]; };
@@ -145,6 +145,7 @@ export function unpack(c: Circuit, id: string): Schematic {
   let x = sheet.x, y = sheet.y;
   if (others.some((b) => b[0] < x + w + 1 && x - 1 < b[2] && b[1] < y + h + 1 && y - 1 < b[3])) y = Math.max(...others.map((b) => b[3])) + 4;
   const dx = Math.round(x - box[0]), dy = Math.round(y - box[1]);
+  for (const b of s.bends ?? []) if (refs.has(b.wire[0].split('.')[0]) && refs.has(b.wire[1].split('.')[0])) b.pts = b.pts.map((p) => ({ x: p.x + dx, y: p.y + dy }));
   const groups = wireGroups(s), names = new Map<string, string[]>();
   for (const p of ports) (names.get(p.name) ?? names.set(p.name, []).get(p.name)!).push(`${p.id}.p`);
   const nets = [...names].map(([name, l]) => [...l, `${id}.${name}`].flatMap((r) => groups.find((g) => g.includes(r)) ?? []).filter((r) => !gone.has(r.split('.')[0]) && !r.startsWith(`${id}.`)));

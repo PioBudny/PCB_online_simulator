@@ -14,7 +14,10 @@ export type SchWire = [string, string];
 /** A sheet under another one: a block on its parent, with a pin (`${id}.${name}`) for each port inside. Ids: `$S1`, `$S2`… */
 export type Sheet = Place & { id: string; name: string };
 
+/** Corners a wire was given by hand: it is drawn from its first pin through these points to the other one. */
+export type Bend = { wire: SchWire; pts: { x: number; y: number }[] };
+
 /** `on`: the sheet a symbol (part, power symbol or block) is drawn on; those of the first sheet are not listed. */
-export type Schematic = { at: Record<string, Place>; power: Power[]; wires: SchWire[]; sheets?: Sheet[]; on?: Record<string, string> };
+export type Schematic = { at: Record<string, Place>; power: Power[]; wires: SchWire[]; sheets?: Sheet[]; on?: Record<string, string>; bends?: Bend[] };
 
 export const emptySchematic = (): Schematic => ({ at: {}, power: [], wires: [] });

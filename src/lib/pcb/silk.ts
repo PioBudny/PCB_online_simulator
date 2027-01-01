@@ -57,13 +57,12 @@ export const PRINT = mm(0.15);
 export function signsOf(inst: PartInst): { x: number; y: number; sign: '+' | '−' }[] {
   const def = PART[inst.type], led = inst.type === 'led' || inst.type === 'irled';
   if (!def || def.place === 'top') return [];
-  const plus = def.pins.find((p) => p.tag === '+' || p.id === 'pos' || p.id === 'vbus' || (led && p.id === 'a')), minus = def.pins.find((p) => p.tag === '−' || p.id === 'neg' || (plus?.id === 'vbus' && p.id === 'gnd') || (led && p.id === 'k') || (inst.type === 'buzzer' && p.id === 'm'));
-  if (!plus) return [];
-  const pads = footprintOf(inst).pads.map((q) => ({ pin: q.pin, w: q.w, ...toBoard(inst, q.x, q.y) })), a = area(inst), cx = (a.x0 + a.x1) / 2, cy = (a.y0 + a.y1) / 2;
-  const wide = a.x1 - a.x0 >= a.y1 - a.y0;
-  return ([[plus, '+'], [minus, '−']] as const).flatMap(([pin, sign]) => {
-    const p = pin && pads.find((q) => q.pin === pin.id);
-    if (!p) return [];
-    return [wide ? { x: p.x > cx ? a.x1 + 0.3 : a.x0 - 0.3, y: p.y, sign } : { x: p.x, y: p.y > cy ? a.y1 + 0.3 : a.y0 - 0.3, sign }];
-  });
+  const plus = def.pins.find((p) => p.tag === '+' || p.id === 'pos' || (led && p.id === 'a')), minus = def.pins.find((p) => p.tag === '−' || p.id === 'neg' || (led && p.id === 'k') || (inst.type === 'buzzer' && p.id === 'm'));
+  if (!plus || !minus) return [];
+  const pads = footprintOf(inst).pads, at = (id: string) => { const q = pads.find((x) => x.pin === id); return q && toBoard(inst, q.x, q.y); }, [p, m] = [at(plus.id), at(minus.id)];
+  if (!p || !m) return [];
+  // Each on its own side of the body, where its leg is.
+  const a = area(inst), wide = Math.abs(p.x - m.x) >= Math.abs(p.y - m.y);
+  const beside = (q: Pt, o: Pt) => (wide ? { x: q.x > o.x ? a.x1 + 0.3 : a.x0 - 0.3, y: q.y } : { x: q.x, y: q.y > o.y ? a.y1 + 0.3 : a.y0 - 0.3 });
+  return [{ ...beside(p, m), sign: '+' }, { ...beside(m, p), sign: '−' }];
 }

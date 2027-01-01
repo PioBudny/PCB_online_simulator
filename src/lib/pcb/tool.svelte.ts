@@ -2,6 +2,7 @@
 // and what is shown. The 2D view (Board.svelte) tells it where the mouse is; the keys come from shortcuts.ts. Nothing is
 // changed on the board while something is dragged or a track follows the mouse: the view shows `draft` and `plan`, and the
 // change is made when the button is released or clicked.
+import { putPcb, type Clip } from '../clipboard';
 import { pinPositions, syncEnds, type Circuit, type PartInst, type Pt } from '../circuit';
 import { tr } from '../i18n';
 import { PART } from '../parts';
@@ -123,6 +124,36 @@ export class BoardTool {
   mouse = $state.raw<{ p: Pt; item?: Item }>({ p: { x: 0, y: 0 } });
   /** Several things selected (part ids, `t:` and `z:` ids). */
   group = $state.raw<string[]>([]);
+  /** What the selection box takes. */
+  only = $state({ parts: true, copper: true, areas: false, prints: true });
+  /** A copy hangs on the mouse until the next click (it is on the board already, `drag` moves it). */
+  carrying = $state(false);
+  /** One step of undo for many changes. */
+  private quiet = false;
+  private keepUndo() { if (!this.quiet) this.host.snapshot(); }
+  private together(f: () => void) { this.host.snapshot(); this.quiet = true; try { f(); } finally { this.quiet = false; } }
+  /** The same change for several parts. */
+  changeAll(ids: string[], change: Partial<PartInst>) { if (ids.length) this.together(() => { for (const id of ids) this.change(id, change, true); }); }
+  flipAll(ids: string[]) { if (ids.length) this.together(() => { for (const id of ids) this.flip(id); }); }
+  /** Puts a copy on the board, its middle at `at`; it is selected, and with `carry` it follows the mouse. */
+  paste(clip: Clip, at: Pt, carry = true) {
+    const c = structuredClone(this.host.plain()), ids = putPcb(c, clip, at, this.grid);
+    if (!ids.length) return;
+    this.cancel(), (this.tool = 'select');
+    this.host.snapshot();
+    const live = this.host.circuit();
+    (live.parts = c.parts), (live.pcb = c.pcb);
+    this.host.select(null);
+    this.group = ids;
+    if (carry) { this.mouseAt = at; this.grab(ids[0], at); this.carrying = true; }
+  }
+  /** The click that puts the carried copy down. */
+  land() {
+    if (!this.carrying) return false;
+    this.quiet = true;
+    try { this.drop(); } finally { (this.quiet = false), (this.carrying = false); }
+    return true;
+  }
   /** A copper area waiting for a click on a pad of its net. */
   picking = $state<string | null>(null);
   /** A differential pair being drawn, and what it was before each click. */
@@ -217,7 +248,7 @@ export class BoardTool {
    *  nothing to stop. */
   cancel(): boolean {
     if (this.auto) return (this.stopAuto = true);
-    if (this.drag) return (this.drag = this.draft = null), true;
+    if (this.drag) return (this.carrying = false), (this.drag = this.draft = null), true;
     if (this.picking) return (this.picking = null), true;
     if (this.routing) return this.endRoute(), true;
     if (this.pairing) return (this.pairing = this.plan = null), true;
@@ -295,7 +326,7 @@ export class BoardTool {
   }
   /** Puts a plan on the board. Returns the ids of what is new. */
   private put(plan: Plan, first = false): string[] {
-    if (first) this.host.snapshot();
+    if (first) this.keepUndo();
     const pcb = structuredClone(this.pcb), ids = apply(pcb, plan);
     this.host.circuit().pcb = pcb;
     return ids;
@@ -429,7 +460,7 @@ export class BoardTool {
   }
   get pairSize() { return pairDims(this.pcb, this.pairing?.now.pair); }
   setPair(d: { w?: number; gap?: number }) {
-    this.host.snapshot();
+    this.keepUndo();
     this.host.circuit().pcb!.pair = { ...this.pairSize, ...d };
   }
 
@@ -547,7 +578,7 @@ export class BoardTool {
     if (!this.from) return void (this.from = { ref: item.ref, p: item.c });
     if (this.from.ref !== item.ref) {
       const c = structuredClone(this.host.plain());
-      if (declare(c, this.from.ref!, item.ref)) { this.host.snapshot(); this.host.circuit().pcb!.nets = c.pcb!.nets; this.host.circuit().pcb!.zones = c.pcb!.zones; }
+      if (declare(c, this.from.ref!, item.ref)) { this.keepUndo(); this.host.circuit().pcb!.nets = c.pcb!.nets; this.host.circuit().pcb!.zones = c.pcb!.zones; }
     }
     this.from = null;
   }
@@ -574,7 +605,7 @@ export class BoardTool {
 
   private putText() {
     const layer = (['FS', 'BS', ...this.layers] as TextLayer[]).includes(this.textLayer) ? this.textLayer : 'FS', id = nextId(this.pcb.texts ?? [], 's');
-    this.host.snapshot();
+    this.keepUndo();
     const b = this.host.circuit().pcb!;
     b.texts = [...(b.texts ?? []), { id, ...this.mouse.p, text: tr('Text'), size: this.textSize, w: Math.max(0.15, +(this.textSize * 0.14).toFixed(2)), rot: 0, layer }];
     this.tool = 'select';
@@ -593,7 +624,7 @@ export class BoardTool {
     if (Math.abs(first.x - p.x) > 1e-3 && Math.abs(first.y - p.y) > 1e-3) this.addCut([first, { x: p.x, y: first.y }, p, { x: first.x, y: p.y }], mm(this.cutRadius));
   }
   addCut(pts: Pt[], r: number) {
-    this.host.snapshot();
+    this.keepUndo();
     const b = this.host.circuit().pcb!, id = nextId(b.cuts ?? [], 'c');
     b.cuts = [...(b.cuts ?? []), { id, pts, r: snap(r) }];
   }
@@ -603,7 +634,7 @@ export class BoardTool {
     const at = [{ x: e, y: e }, { x: w - e, y: e }, { x: e, y: h - e }, { x: w - e, y: h - e }].map((p) => ({ x: snap(p.x), y: snap(p.y) }));
     const free = at.filter((p) => rim.room({ pts: [p], r }) > mm(0.8));
     if (!free.length) return this.host.tell(tr('There is no room there.'), true);
-    this.host.snapshot();
+    this.keepUndo();
     const b = this.host.circuit().pcb!, cuts: Cut[] = [...(b.cuts ?? [])];
     for (const p of free) cuts.push({ id: nextId(cuts, 'c'), pts: [p], r });
     b.cuts = cuts;
@@ -611,7 +642,7 @@ export class BoardTool {
   /** A new outline: the board becomes the box round it. */
   setOutline(pts: Pt[]) {
     const x0 = Math.min(...pts.map((p) => p.x)), y0 = Math.min(...pts.map((p) => p.y));
-    this.host.snapshot();
+    this.keepUndo();
     const c = moveBoard(structuredClone(this.host.plain()), -x0, -y0), b = c.pcb!;
     b.shape = pts.map((p) => ({ x: snap(p.x - x0), y: snap(p.y - y0) }));
     fitShape(b);
@@ -626,7 +657,7 @@ export class BoardTool {
     const b = this.pcb, id = nextId(b.zones, 'z');
     // Ground is what copper areas are mostly for; else the net with the most pins.
     const net = b.nets.find((n) => /^(gnd|masse|masa|0 ?v)/i.test(n.name)) ?? [...b.nets].sort((p, q) => q.pins.length - p.pins.length)[0];
-    this.host.snapshot();
+    this.keepUndo();
     const z = { id, layer: this.active, pts: pts ?? [{ x: 0, y: 0 }, { x: b.w, y: 0 }, { x: b.w, y: b.h }, { x: 0, y: b.h }], net: net?.id ?? '' };
     this.host.circuit().pcb!.zones.push(z);
     this.tool = 'select';
@@ -638,7 +669,7 @@ export class BoardTool {
     const item = this.mouse.item, zone = this.picking;
     this.picking = null;
     if (item?.kind !== 'pad') return;
-    this.host.snapshot();
+    this.keepUndo();
     const c = structuredClone(this.host.plain()), net = this.netFor(c, item.ref), z = c.pcb!.zones.find((q) => q.id === zone);
     if (z) z.net = net.id;
     this.host.circuit().pcb = c.pcb;
@@ -685,7 +716,7 @@ export class BoardTool {
   dropCorner(id: string, k: number) {
     const pts = cornersAt(this.pcb, id);
     if (!pts || pts.length < 4) return;
-    this.host.snapshot();
+    this.keepUndo();
     this.host.circuit().pcb = withCorners(this.pcb, id, pts.filter((_, i) => i !== k));
   }
   grabSide(side: 'e' | 's' | 'se', p: Pt) { this.drag = { kind: 'side', side, w: this.pcb.w, h: this.pcb.h, at: p }; }
@@ -774,13 +805,13 @@ export class BoardTool {
       if (d.blocked) at = nearestFree(d.base, { ...d.lead, ...d.last }, 2, offBoard(d.lead.type) ? 1 : this.grid);
       if (!at) return this.host.tell(tr('There is no room there.'), true), true;
       const now = this.moved(d.base, d.base.parts.map((q) => (q.id === d.lead.id ? { ...q, x: at.x, y: at.y } : q)), d.ties, true);
-      this.host.snapshot();
+      this.keepUndo();
       const inst = c.parts.find((q) => q.id === d.lead.id)!;
       (inst.x = at.x), (inst.y = at.y);
       if (d.ties.length) this.keep(now.pcb!);
     } else if (d.kind === 'group') {
       const p = this.mouseAt, now = this.shiftGroup(d.base, d.ids, d.ties, round(p.x - d.at.x, this.grid), round(p.y - d.at.y, this.grid), true);
-      this.host.snapshot();
+      this.keepUndo();
       for (const inst of c.parts) { const q = now.parts.find((x) => x.id === inst.id)!; (inst.x = q.x), (inst.y = q.y); }
       this.keep(now.pcb!);
     } else if (d.kind === 'track' || d.kind === 'via') {
@@ -793,7 +824,7 @@ export class BoardTool {
       const kept = ids.find((id) => (d.kind === 'via' ? pcb.vias : pcb.tracks).some((x) => x.id === id));
       this.host.select(kept ? `t:${kept}` : null);
     } else {
-      this.host.snapshot();
+      this.keepUndo();
       this.host.circuit().pcb = structuredClone(draft.pcb!);
     }
     return true;
@@ -833,7 +864,7 @@ export class BoardTool {
     const after = { ...base, parts };
     if (parts.some((p) => to.has(p.id) && collides(after, p))) return this.host.tell(tr('They would lie on each other: move them apart first.'), true);
     const now = this.moved(base, parts, this.tiesFor(base, new Set(to.keys())), true), c = this.host.circuit();
-    this.host.snapshot();
+    this.keepUndo();
     for (const inst of c.parts) { const q = parts.find((x) => x.id === inst.id)!; (inst.x = q.x), (inst.y = q.y); }
     this.keep(now.pcb!);
   }
@@ -857,7 +888,7 @@ export class BoardTool {
       if (joins(base, now)) { if (!force) return false; }
       else if (f.lost) this.host.tell(tr('A track found no way to the pad where it is now and was taken off.'), true);
     }
-    this.host.snapshot();
+    this.keepUndo();
     const c = this.host.circuit(), k = c.parts.findIndex((p) => p.id === id);
     c.parts[k] = structuredClone(next);
     this.keep(now.pcb!);
@@ -931,12 +962,14 @@ export class BoardTool {
   box(a: Pt, b: Pt) {
     const [x0, x1, y0, y1] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y)], c = this.host.plain();
     const has = (p: Pt) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+    const on = this.only;
     this.group = [
-      ...c.parts.filter((p) => { if (offBoard(p.type)) return false; const r = area(p); return has({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 }); }).map((p) => p.id),
-      ...c.pcb!.tracks.filter((t) => this.shown(t.layer) && has(t.a) && has(t.b)).map((t) => `t:${t.id}`),
-      ...c.pcb!.vias.filter(has).map((v) => `t:${v.id}`),
-      ...(c.pcb!.texts ?? []).filter((t) => has(t) && this.sees(t.layer)).map((t) => `s:${t.id}`),
-      ...(c.pcb!.cuts ?? []).filter((k) => k.pts.every(has)).map((k) => `c:${k.id}`),
+      ...c.parts.filter((p) => { if (!on.parts || offBoard(p.type)) return false; const r = area(p); return has({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 }); }).map((p) => p.id),
+      ...c.pcb!.tracks.filter((t) => on.copper && this.shown(t.layer) && has(t.a) && has(t.b)).map((t) => `t:${t.id}`),
+      ...(on.copper ? c.pcb!.vias.filter(has) : []).map((v) => `t:${v.id}`),
+      ...(c.pcb!.texts ?? []).filter((t) => on.prints && has(t) && this.sees(t.layer)).map((t) => `s:${t.id}`),
+      ...(c.pcb!.cuts ?? []).filter((k) => on.prints && k.pts.every(has)).map((k) => `c:${k.id}`),
+      ...c.pcb!.zones.filter((z) => on.areas && this.shown(z.layer) && z.pts.every(has)).map((z) => `z:${z.id}`),
     ];
     this.host.select(null);
   }
@@ -952,7 +985,7 @@ export class BoardTool {
   /** Takes parts, tracks, vias, areas and cables off. */
   remove(ids: string[]) {
     if (!ids.length) return;
-    this.host.snapshot();
+    this.keepUndo();
     const c = this.host.circuit(), gone = new Set(ids), b = structuredClone(this.pcb);
     const parts = c.parts.filter((p) => !gone.has(p.id));
     if (parts.length !== c.parts.length) c.parts = parts;
@@ -993,7 +1026,7 @@ export class BoardTool {
         while (!s.done && performance.now() - t0 < 25) s = g.next();
         if (s.done) {
           if (JSON.stringify([this.host.plain().pcb, this.host.plain().parts]) !== key) return this.host.tell(tr('The board was changed while tracks were being laid: nothing was put on it.'), true);
-          this.host.snapshot();
+          this.keepUndo();
           this.host.circuit().pcb = s.value.pcb;
           return this.host.tell(s.value.left ? tr`${s.value.laid} of ${total} connections laid, ${s.value.left} found no way.` : tr`All ${total} connections laid.`, !!s.value.left);
         }

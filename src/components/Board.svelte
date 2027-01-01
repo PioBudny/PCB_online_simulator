@@ -491,7 +491,7 @@
       tool.group = [];
       if (chosenBefore && inst && !offBoard(inst.type) && !real) tool.startAt(cursor);
     }
-    if (tool.drag) tool.drop();
+    if (tool.drag && !tool.carrying) tool.drop();
   }
 
   /** Wires: the first click on a pad or an instrument terminal starts one, the second one finishes it. */
@@ -522,8 +522,9 @@
   function edit(e: MouseEvent, id: string) {
     e.preventDefault();
     e.stopPropagation();
-    selected = id;
     hover = null;
+    if (tool.group.length > 1 && tool.group.includes(id)) return onedit('group', e.clientX, e.clientY);
+    selected = id;
     onedit(id, e.clientX, e.clientY);
   }
   /** A right click on the background: what lies there, or the board. While drawing it stops the track. */
@@ -598,6 +599,7 @@
     aria-label={tr('Board')}
     class:drawing={tool.tool !== 'select' || !!wireStart || !!tool.picking}
     onwheel={wheel}
+    onpointerdowncapture={(e) => tool.carrying && e.button === 0 && (e.stopPropagation(), (tool.mouseAt = toGrid(e)), tool.move(tool.mouseAt), tool.land())}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}

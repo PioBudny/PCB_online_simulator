@@ -17,6 +17,7 @@ export function swapLegs(c: Circuit, id: string): boolean {
   if (c.sch) {
     const at = c.sch.at[id], pins = symbolOf(inst.type).pins, mid = () => { const l = legs.map((p) => pins[p]).filter((p) => p).map((p) => toWorld(at, p[0], p[1])); return { x: l.reduce((s, p) => s + p.x, 0) / l.length, y: l.reduce((s, p) => s + p.y, 0) / l.length }; };
     c.sch.wires = c.sch.wires.map(([p, q]) => [other(p), other(q)]);
+    if (c.sch.bends) c.sch.bends = c.sch.bends.map((b) => ({ ...b, wire: [other(b.wire[0]), other(b.wire[1])] }));
     if (at) { const was = mid(); at.rot = (at.rot + 2) % 4; const now = mid(); (at.x += Math.round(was.x - now.x)), (at.y += Math.round(was.y - now.y)); }
     return true;
   }

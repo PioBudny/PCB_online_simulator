@@ -37,6 +37,8 @@
   const more: Partial<Record<ToolName, DropItem[]>> = $derived({
     select: [
       { label: tr('Select everything'), key: 'Ctrl+A', id: 'all', action: () => (tool.pick('select'), tool.selectAll()) },
+      { label: tr('What the box (Shift and a drag) takes') },
+      ...([['parts', 'Parts'], ['copper', 'Tracks and vias'], ['areas', 'Copper areas'], ['prints', 'Texts and openings']] as const).map(([k, name]) => ({ label: tr(name), id: `only-${k}`, on: tool.only[k], action: () => (tool.only[k] = !tool.only[k]) })),
       { label: tr('Line up the selected parts') },
       ...ALIGN.map(([how, name]) => ({ label: tr(name), id: how, disabled: tool.group.length < 2, action: () => tool.align(how) })),
     ],
@@ -173,6 +175,7 @@
     <span class="hint" data-hint="part">{tr('Click one of its pads: a track starts there · double click: its window · R: turn')}</span>
   {:else if tool.group.length}
     <span>{tr`${tool.group.length} selected`}</span>
+    {#if tool.carrying}<span class="hint">{tr('Click: put it down · Esc: not at all')}</span>{:else}<button data-group onclick={(e) => onedit('group', e.clientX, e.clientY - 360)}>{tr('Change them…')}</button>{/if}
   {/if}
   <label title={tr('Grid of parts, tracks and vias (G)')}>{tr('Grid')}
     <select bind:value={settings.grid}>{#each GRIDS as g}<option value={g}>{g} mm</option>{/each}</select>
@@ -221,7 +224,7 @@
   .tip kbd { font: inherit; opacity: 0.65; }
   button:hover > .tip, button:focus-visible > .tip { display: block; }
   .tools svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .status { position: absolute; z-index: 2; left: 0.6rem; bottom: 0.5rem; max-width: calc(100% - 15.5rem); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.25rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
+  .status { position: absolute; z-index: 2; left: 0.6rem; bottom: 0.5rem; max-width: calc(100% - 17rem); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.25rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
   .status label { display: flex; align-items: center; gap: 0.3rem; color: var(--muted); }
   select { font-size: 0.76rem; padding: 0.05rem 0.2rem; }
   .status input { width: 4.2rem; font-size: 0.76rem; }
@@ -229,7 +232,7 @@
   .hint { color: var(--muted); }
   .left { font-variant-numeric: tabular-nums; }
   progress { width: 7rem; }
-  .layers { position: absolute; z-index: 2; right: 0.6rem; bottom: 0.5rem; width: 12rem; display: grid; gap: 0.15rem; padding: 0.4rem 0.5rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
+  .layers { position: absolute; z-index: 2; right: 0.6rem; bottom: 0.5rem; width: 13.5rem; display: grid; gap: 0.15rem; padding: 0.4rem 0.5rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; margin-bottom: 0.15rem; }
   .fold { border: none; background: none; padding: 0; font-size: 0.8rem; font-weight: 700; }
   .row { display: flex; align-items: center; border-radius: 4px; }

@@ -348,7 +348,7 @@ test('potentiometer: set and shown as the resistance on each side of the wiper',
   await expect(page.getByRole('tooltip')).toContainText(/1–2: .*Ω · 2–3: .*Ω/);
   await pot.click({ button: 'right' });
   const win = page.locator('.inspector');
-  const field = win.getByRole('textbox').nth(1);
+  const field = win.getByRole('textbox').nth(2);
   await field.fill('200');
   await field.press('Tab');
   await expect(win.locator('.detail')).toContainText('1–2: 200 Ω · 2–3: 800 Ω');

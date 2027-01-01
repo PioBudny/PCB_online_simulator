@@ -380,8 +380,9 @@
   }
 
   function edit(e: MouseEvent, id: string) {
-    selected = id;
     hover = null;
+    if (tool.group.length > 1 && tool.group.includes(id)) return onedit('group', e.clientX, e.clientY);
+    selected = id;
     onedit(id, e.clientX, e.clientY);
   }
 </script>

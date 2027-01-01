@@ -57,6 +57,9 @@
   import { PART } from './lib/parts';
   import { Sim, emptyResult, viewOf, type Result } from './lib/simulate';
   import { beeping } from './lib/parts/multimeter';
+  import { takePcb, type Clip } from './lib/clipboard';
+  import { NAME, numbered, renameBoth } from './lib/rename';
+  import PartsTable from './components/PartsTable.svelte';
   import { wiringHints } from './lib/hints';
   import { diagnose, type Msg } from './lib/messages';
   import { decode, WIRE_COLORS } from './lib/share';
@@ -90,7 +93,7 @@
   let pinned = $state<{ id: string; x: number; y: number; key: number; sch: boolean }[]>([]);
   let pins = 0;
   /** Something a property window can show: a part, a wire, a net, or a piece of the board. */
-  const editable = (id: string) => !!PART[circuit.parts.find((p) => p.id === id)?.type ?? ''] || circuit.wires.some((w) => w.id === id) || (/^[nt]:/.test(id) && exists(circuit, id)) || (!!circuit.pcb && (id === 'board' || id === 'classes' || id === 'lengths' || id === 'emc' || id === 'tear' || id === 'rules' || (id.startsWith('p:') && circuit.parts.some((p) => p.id === id.slice(2, id.lastIndexOf('.')))) || [...circuit.pcb.zones.map((z) => `z:${z.id}`), ...(circuit.pcb.texts ?? []).map((t) => `s:${t.id}`), ...(circuit.pcb.cuts ?? []).map((k) => `c:${k.id}`)].includes(id)));
+  const editable = (id: string) => (id === 'group' && group.length > 1) || !!PART[circuit.parts.find((p) => p.id === id)?.type ?? ''] || circuit.wires.some((w) => w.id === id) || (/^[nt]:/.test(id) && exists(circuit, id)) || (!!circuit.pcb && (id === 'board' || id === 'classes' || id === 'lengths' || id === 'emc' || id === 'tear' || id === 'rules' || (id.startsWith('p:') && circuit.parts.some((p) => p.id === id.slice(2, id.lastIndexOf('.')))) || [...circuit.pcb.zones.map((z) => `z:${z.id}`), ...(circuit.pcb.texts ?? []).map((t) => `s:${t.id}`), ...(circuit.pcb.cuts ?? []).map((k) => `c:${k.id}`)].includes(id)));
   let optionsOpen = $state(false);
   let helpOpen = $state(false);
   let offlineOpen = $state(false);
@@ -130,13 +133,61 @@
     if (old !== def.type) files.removeType(old);
     files.tell(tr`Changed ${def.name}`);
   }
-  let syncOpen = $state(false);
+  let syncOpen = $state(false), tableOpen = $state(false);
+  /** The symbols selected together on the schematic. */
+  let schGroup = $state<string[]>([]);
+  function pick(ids: string[]) {
+    if (schematic) return board?.pick?.(ids);
+    tool.group = ids.length > 1 ? ids : [];
+    selected = ids.length === 1 ? ids[0] : null;
+  }
+  /** Parts get other names, on the board and on the schematic. */
+  function rename(map: ReadonlyMap<string, string>) {
+    if (!map.size) return;
+    snapshot();
+    const d = renameBoth(copy(), schematic ? 'sch' : 'pcb', map), to = (id: string) => map.get(id) ?? id, ids = group.map(to);
+    (doc.pcb = d.pcb), (doc.sch = d.sch);
+    if (selected) selected = to(selected);
+    if (editing) editing = { ...editing, id: to(editing.id) };
+    pinned = pinned.map((w) => (w.sch === schematic ? { ...w, id: to(w.id) } : w));
+    if (programFor) programFor = to(programFor);
+    if (ids.length > 1) pick(ids);
+  }
+  /** One part gets another name; what is wrong, when it cannot have it. */
+  function renameOne(id: string, to: string): string | undefined {
+    if (to === id) return;
+    if (!NAME.test(to)) return tr('A name starts with a letter and has letters, digits and _ only.');
+    if (circuit.parts.some((p) => p.id === to)) return tr`There is a ${to} already.`;
+    rename(new Map([[id, to]]));
+  }
+  function numberAgain() {
+    const map = numbered(plain);
+    rename(map);
+    files.tell(map.size ? tr`${map.size} parts have new names.` : tr('The parts are numbered in order already.'));
+  }
+  /** What was copied last, and where from. */
+  let clip = $state.raw<Clip | null>(null);
+  function clipboard(what: 'copy' | 'cut' | 'paste' | 'twice'): boolean {
+    const put = (c: Clip) => {
+      if (c.kind !== (schematic ? 'sch' : 'pcb')) return files.tell(c.kind === 'sch' ? tr('That was copied on the schematic: paste it there.') : tr('That was copied on the board: paste it there.'), true);
+      if (schematic) board?.paste?.(c);
+      else tool.paste(c, settings.view === '2d' ? tool.mouseAt : { x: tool.mouseAt.x + 2, y: tool.mouseAt.y + 2 }, settings.view === '2d');
+    };
+    if (what === 'paste') return clip ? (put(clip), true) : false;
+    const got = schematic ? (board?.copyOut?.() ?? null) : takePcb(plain, group.length ? group : selected ? [selected] : []);
+    if (!got) return false;
+    if (what === 'twice') return put(got), true;
+    clip = got;
+    if (what === 'cut') remove();
+    else files.tell(tr('Copied: Ctrl+V puts it where the mouse is.'));
+    return true;
+  }
   let ohmsOpen = $state(false);
   let stackOpen = $state(false);
   let stackTab = $state<'stack' | 'vias'>('stack');
   let historyOpen = $state(false);
   /** The view on the stage (2D, 3D board or schematic); the schematic view also has its own keys and actions. */
-  let board = $state<{ resetView(): void; zoom?(k: number): void; level?(): number; cancel(): boolean | void; gridAt(x: number, y: number): Pt | null; spot?(type: string, at?: Pt | null): Place | undefined; onSheet?(): string; key?(e: KeyboardEvent): boolean; focus?(id: string, at?: Pt): void; rotate?(): void; remove?(): void; exportPicture?(): Picture; exportPng?(): string | undefined }>();
+  let board = $state<{ resetView(): void; pick?(ids: string[]): void; copyOut?(): Clip | null; paste?(c: Clip): void; zoom?(k: number): void; level?(): number; cancel(): boolean | void; gridAt(x: number, y: number): Pt | null; spot?(type: string, at?: Pt | null): Place | undefined; onSheet?(): string; key?(e: KeyboardEvent): boolean; focus?(id: string, at?: Pt): void; rotate?(): void; remove?(): void; exportPicture?(): Picture; exportPng?(): string | undefined }>();
   const onedit = (id: string, x: number, y: number) => {
     // The layer stack has a large window of its own.
     if (id === 'stack' || id === 'vias') return (stackTab = id), (stackOpen = true), (editing = null), undefined;
@@ -445,6 +496,8 @@
     look: (p) => board?.focus?.('', p),
     edit: (id, at) => onedit(id, at?.x ?? innerWidth / 2, at?.y ?? innerHeight / 3),
   });
+  /** What is selected in the shown view, when it is more than one thing. */
+  const group = $derived(schematic ? schGroup : tool.group);
   let picker: HTMLInputElement;
   let insertPicker: HTMLInputElement;
   let partPicker: HTMLInputElement;
@@ -493,6 +546,13 @@
         { label: tr('Redo'), key: 'Ctrl+Y', action: doRedo, disabled: !canRedo },
         { label: tr('Rotate'), key: 'R', action: rotate, disabled: !circuit.parts.some((p) => p.id === selected) },
         { label: tr('To the other side of the board'), key: 'F', action: () => selected && tool.flip(selected), disabled: schematic || !circuit.parts.some((p) => p.id === selected && !offBoard(p.type)) },
+        { label: tr('Copy'), key: 'Ctrl+C', action: () => void clipboard('copy'), disabled: !selected && !group.length },
+        { label: tr('Cut'), key: 'Ctrl+X', action: () => void clipboard('cut'), disabled: !selected && !group.length },
+        { label: tr('Paste'), key: 'Ctrl+V', action: () => void clipboard('paste'), disabled: !clip },
+        { label: tr('Duplicate'), key: 'Ctrl+D', action: () => void clipboard('twice'), disabled: !selected && !group.length },
+        { label: tr('Change all that is selected…'), key: 'Enter', action: () => onedit('group', innerWidth / 2 - 120, 90), disabled: group.length < 2 },
+        { label: tr('Table of parts…'), action: () => (tableOpen = true), disabled: !circuit.parts.length },
+        { label: tr('Number the parts again'), action: numberAgain, disabled: !circuit.parts.length },
         { label: tr('Delete'), key: 'Del', action: remove, disabled: !selected && !tool.group.length },
         { label: tr('Next wire color'), key: 'C', action: recolor, disabled: !circuit.wires.some((w) => w.id === selected) },
       ],
@@ -604,11 +664,13 @@
     rotate,
     recolor,
     remove: () => (remove(), (editing = null)),
-    edit: () => selected && (editing = { id: selected, x: innerWidth / 2, y: innerHeight / 3 }),
+    clip: clipboard,
+    edit: () => (group.length > 1 ? onedit('group', innerWidth / 2 - 120, innerHeight / 4) : selected) && group.length < 2 && selected && (editing = { id: selected, x: innerWidth / 2, y: innerHeight / 3 }),
     // Esc ends one thing at a time: the track being drawn, the tool, then the selection.
     cancel: () => {
       if (editing && !schematic && tool.tool !== 'select') return void (editing = null); // its window first, the tool stays
       editing = null;
+      if (tool.carrying) return tool.cancel(), doUndo();
       if (board?.cancel() !== true) selected = null;
     },
   };
@@ -653,7 +715,7 @@
     {#if settings.nav}<Navigator circuit={plain} {result} {selected} {schematic} {tool} {find} {onedit} close={() => (settings.nav = false)} />{/if}
     <div class="stage" role="presentation" ondragover={(e) => e.preventDefault()} ondrop={drop}>
       {#if schematic}
-        <Schematic bind:this={board} {circuit} {result} {settings} {levels} bind:selected {snapshot} {onedit} {onopen} {messages} />
+        <Schematic bind:this={board} {circuit} {result} {settings} {levels} bind:selected bind:group={schGroup} {snapshot} {onedit} {onopen} {messages} />
       {:else if settings.view === '3d'}
         <!-- Three.js is loaded only when the 3D view is used. -->
         {#await import('./components/Board3D.svelte') then { default: Board3D }}
@@ -675,7 +737,7 @@
 </div>
 
 {#each pinned.filter((w) => w.sch === schematic && editable(w.id)) as w (w.key)}
-  <Inspector {circuit} {result} id={w.id} x={w.x} y={w.y} pinned series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (pinned = pinned.filter((o) => o !== w))} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} onfoot={(id) => openLibrary('feet', '', id)} onpart={editPart} onswap={swap} tell={files.tell} />
+  <Inspector {circuit} {result} id={w.id} x={w.x} y={w.y} pinned series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (pinned = pinned.filter((o) => o !== w))} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} rename={renameOne} ids={group} choose={pick} onfoot={(id) => openLibrary('feet', '', id)} onpart={editPart} onswap={swap} tell={files.tell} />
 {/each}
 {#if programFor && circuit.parts.some((p) => p.id === programFor)}
   {@const Pane = PART[circuit.parts.find((p) => p.id === programFor)!.type].program === 'hdl' ? HdlPane : ProgramPane}
@@ -683,7 +745,7 @@
 {/if}
 {#if editing && editable(editing.id)}
   {@const e = editing}
-  <Inspector {circuit} {result} {...e} series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (editing = null)} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} onfoot={(id) => ((editing = null), openLibrary('feet', '', id))} onpart={editPart} onswap={swap} tell={files.tell}
+  <Inspector {circuit} {result} {...e} series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (editing = null)} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} rename={renameOne} ids={group} choose={pick} onfoot={(id) => ((editing = null), openLibrary('feet', '', id))} onpart={editPart} onswap={swap} tell={files.tell}
     pin={(x, y) => ((pinned = [...pinned, { id: e.id, x, y, key: ++pins, sch: schematic }]), (editing = null))} />
 {/if}
 
@@ -699,6 +761,7 @@
 <FabDialog bind:open={fabOpen} view={() => ((fabOpen = false), (gerberOpen = true))} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => onBoard(() => (settings.showRules = true))} />
 <ImpedanceDialog bind:open={ohmsOpen} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} onstack={() => ((stackTab = 'stack'), (stackOpen = true))} />
 <StackDialog bind:open={stackOpen} bind:tab={stackTab} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} chosen={tool.viaType} onuse={(id) => ((tool.viaType = id), tool.tool !== 'route' && tool.pick('via'), (stackOpen = false))} onohms={() => (ohmsOpen = true)} />
+<PartsTable bind:open={tableOpen} {circuit} tool={schematic ? undefined : tool} series={settings.series} {snapshot} rename={renameOne} choose={pick} {numberAgain} />
 <SyncDialog bind:open={syncOpen} doc={() => $state.snapshot(doc) as Doc}
   show={(part, where) => (where === 'sch' ? (settings.view = 'sch') : (settings.view = settings.layer), tick().then(() => (selected = part)))}
   put={(c, route, text) => onBoard(() => (snapshot(), (doc.pcb = c), tick().then(() => board?.resetView()), route ? tool.autorun() : files.tell(text)))} />

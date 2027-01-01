@@ -275,6 +275,8 @@ export function syncSchematic(c: Circuit, on = ''): Schematic {
   const s = c.sch!, ids = new Set(c.parts.map((p) => p.id));
   const pins = new Set([...c.parts.flatMap((p) => schPins(p.type).map((pin) => `${p.id}.${pin}`)), ...s.power.map((p) => `${p.id}.p`)]), block = (r: string) => r.startsWith('$S') && !!s.sheets?.some((t) => t.id === r.split('.')[0]);
   const next: Schematic = { ...(s.sheets && { sheets: s.sheets }), ...(s.on && { on: Object.fromEntries(Object.entries(s.on).filter(([r]) => r.startsWith('$') || ids.has(r))) }), at: Object.fromEntries(Object.entries(s.at).filter(([id]) => ids.has(id))), power: s.power, wires: s.wires.filter((w) => w.every((r) => pins.has(r) || block(r))) };
+  const bends = (s.bends ?? []).filter((b) => b.pts.length && next.wires.some(([p, q]) => (p === b.wire[0] && q === b.wire[1]) || (p === b.wire[1] && q === b.wire[0])));
+  if (bends.length) next.bends = bends;
   // A new part goes on the sheet that is shown (`on`).
   for (const inst of c.parts) if (!next.at[inst.id]) {
     next.at[inst.id] = freeSpot(c, on ? { ...next, at: Object.fromEntries(Object.entries(next.at).filter(([r]) => next.on?.[r] === on)), power: next.power.filter((p) => next.on?.[p.id] === on) } : next, inst.type);

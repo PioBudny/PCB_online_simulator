@@ -8,11 +8,11 @@ import { addWire } from '../editor';
 import { circuitNets, netOf } from '../nets';
 import { specOn } from '../bom';
 import { PART } from '../parts';
-import { area, placeNew } from '../place';
+import { area, nearestFree, placeNew } from '../place';
 import { schNets, Joint } from '../schematic/netlist';
 import { formatSI } from '../units';
 import { autoplace } from './autoplace';
-import { dressed, fits, offBoard } from './footprints';
+import { caseName, dressed, fits, footprintOf, offBoard } from './footprints';
 import { nextId, snap, type Net } from './types';
 
 export type Difference =
@@ -20,7 +20,7 @@ export type Difference =
   | { kind: 'missing' | 'extra'; part: string }
   /** Another type or setting: the schematic's and the board's. */
   | { kind: 'type'; part: string; sch: string; pcb: string }
-  | { kind: 'value'; part: string; label: string; sch: string; pcb: string }
+  | { kind: 'value'; part: string; key: string; label: string; sch: string; pcb: string }
   /** Pins joined in the schematic whose board nets are apart (one list for each), and pins of the board's net that the
    *  schematic keeps apart. */
   | { kind: 'open' | 'joined'; net: string; pins: string[][] };
@@ -47,6 +47,8 @@ function settings(a: PartInst, b: PartInst) {
     if (spec?.hidden) continue;
     out.push({ key, label: spec?.label ?? (key === 'label' || key === 'text' ? 'Text' : 'Program'), sch: shown(spec, a.p[key]), pcb: shown(spec, b.p[key]) });
   }
+  // A case chosen on the schematic; without one the board says what case it is.
+  if (a.fp && !offBoard(a.type) && a.fp !== b.fp) out.push({ key: 'fp', label: 'Case', sch: caseName(footprintOf({ type: a.type, fp: a.fp })), pcb: caseName(footprintOf({ type: b.type, fp: b.fp })) });
   return out;
 }
 
@@ -84,7 +86,7 @@ export function compare(sch: Circuit, pcb: Circuit): Difference[] {
     if (!q || (q.type !== p.type && boardOnly(q.type) && !boardOnly(p.type))) { out.push({ kind: 'missing', part: p.id }); continue; }
     if (q.type !== p.type) { out.push({ kind: 'type', part: p.id, sch: PART[p.type].name, pcb: PART[q.type].name }); continue; }
     both.add(p.id);
-    for (const s of settings(p, q)) out.push({ kind: 'value', part: p.id, label: s.label, sch: s.sch, pcb: s.pcb });
+    for (const s of settings(p, q)) out.push({ kind: 'value', part: p.id, key: s.key, label: s.label, sch: s.sch, pcb: s.pcb });
   }
   for (const q of pcb.parts) if (PART[q.type] && !ids.has(q.id) && !boardOnly(q.type)) out.push({ kind: 'extra', part: q.id });
 
@@ -107,21 +109,27 @@ export function remarks(sch: Circuit, pcb: Circuit): { own: string[]; cases: str
     cases: pcb.parts.flatMap((q) => {
       const p = plan.get(q.id), pins = PART[q.type]?.pins.length ?? 0;
       if (!p || p.type !== q.type || pins < 3 || offBoard(q.type)) return [];
+      if (p.fp) return []; // that is a difference
       const [a, b] = [specOn(p).pkg, specOn(q).pkg];
       return a && b && a !== b ? [`${q.id} (${a} → ${b})`] : [];
     }),
   };
 }
 
+/** Names a difference: what is not ticked in the window stays as it is on the board. */
+export const keyOf = (d: Difference) => ('pins' in d ? `${d.kind}:${d.pins.flat().sort().join(',')}` : `${d.kind}:${d.part}${'key' in d ? `:${d.key}` : ''}`);
+
 export type Transfer = { circuit: Circuit; added: string[]; gone: string[]; changed: string[] };
 /** The board with the schematic's parts, values and connections. Parts that are there stay where they are, and so do the
- *  tracks. `remove`: parts the schematic does not have are taken off. */
-export function transfer(sch: Circuit, pcb: Circuit, o: { remove?: boolean; smd?: boolean } = {}): Transfer {
-  const c: Circuit = structuredClone(pcb), b = c.pcb!, plan = sch.parts.filter(inSch), ids = new Set(plan.map((p) => p.id));
+ *  tracks. `remove`: parts the schematic does not have are taken off (all, or those of the list). `skip`: differences that stay as
+ *  they are, by `keyOf`. */
+export function transfer(sch: Circuit, pcb: Circuit, o: { remove?: boolean | ReadonlySet<string>; smd?: boolean; skip?: ReadonlySet<string> } = {}): Transfer {
+  const c: Circuit = structuredClone(pcb), b = c.pcb!, skip = o.skip ?? new Set<string>();
+  const plan = sch.parts.filter((p) => inSch(p) && !skip.has(`missing:${p.id}`)), ids = new Set(sch.parts.filter(inSch).map((p) => p.id));
   const added: string[] = [], gone: string[] = [], changed: string[] = [], blank = !c.parts.some((p) => !offBoard(p.type));
 
   // A connector made for a cable gives way when the schematic has a part of that name.
-  for (const q of c.parts) if (ids.has(q.id) && boardOnly(q.type) && !boardOnly(plan.find((p) => p.id === q.id)!.type)) {
+  for (const q of c.parts) if (ids.has(q.id) && boardOnly(q.type) && !boardOnly(plan.find((p) => p.id === q.id)?.type ?? q.type)) {
     let n = 1;
     const l = designator(q.type);
     while (ids.has(`${l}${n}`) || c.parts.some((p) => p.id === `${l}${n}`)) n++;
@@ -130,32 +138,42 @@ export function transfer(sch: Circuit, pcb: Circuit, o: { remove?: boolean; smd?
     for (const w of c.wires) (w.a.on = ref(w.a.on)), (w.b.on = ref(w.b.on));
     for (const net of b.nets) net.pins = net.pins.map((r) => ref(r)!);
   }
-  if (o.remove) for (const q of [...c.parts]) if (!ids.has(q.id) && !boardOnly(q.type)) { gone.push(q.id); c.parts = c.parts.filter((p) => p !== q); }
+  if (o.remove) for (const q of [...c.parts]) if (!ids.has(q.id) && !boardOnly(q.type) && (o.remove === true || o.remove.has(q.id))) { gone.push(q.id); c.parts = c.parts.filter((p) => p !== q); }
 
   const fresh: PartInst[] = [];
   for (const p of plan) {
-    const k = c.parts.findIndex((q) => q.id === p.id), made: PartInst = { id: p.id, type: p.type, x: 0, y: 0, rot: 0, p: structuredClone(p.p) };
-    if (k < 0) { fresh.push(o.smd === false ? made : dressed(made)); continue; }
+    const k = c.parts.findIndex((q) => q.id === p.id), made: PartInst = { id: p.id, type: p.type, x: 0, y: 0, rot: 0, p: structuredClone(p.p), ...(p.fp && { fp: p.fp }) };
+    const dress = (q: PartInst) => (o.smd === false || q.fp ? q : dressed(q));
+    if (k < 0) { fresh.push(dress(made)); continue; }
     const q = c.parts[k];
     if (q.type === p.type) {
-      if (settings(p, q).length) changed.push(p.id);
-      const run = Object.fromEntries(Object.entries(q.p).filter(([key]) => RUNTIME.has(key)));
+      const list = settings(p, q), kept = list.filter((s) => skip.has(`value:${p.id}:${s.key}`)).map((s) => s.key);
+      if (list.length > kept.length) changed.push(p.id);
+      const run = Object.fromEntries(Object.entries(q.p).filter(([key]) => RUNTIME.has(key) || kept.includes(key)));
       q.p = { ...made.p, ...run };
+      if (p.fp && !kept.includes('fp') && p.fp !== q.fp) { delete q.pads; c.parts[k] = { ...q, fp: p.fp }; }
+    } else if (skip.has(`type:${p.id}`)) {
+      continue;
     } else {
       changed.push(p.id);
-      const next = o.smd === false ? made : dressed(made);
-      c.parts[k] = { ...next, x: q.x, y: q.y, rot: q.rot, ...(q.side && { side: q.side }), ...(q.fp && fits(p.type, q.fp) && { fp: q.fp }) };
+      const next = dress(made);
+      c.parts[k] = { ...next, x: q.x, y: q.y, rot: q.rot, ...(q.side && { side: q.side }), ...(!p.fp && q.fp && fits(p.type, q.fp) && { fp: q.fp }) };
     }
   }
   // The new ones side by side where there is room; an empty board is arranged as a whole.
   for (const p of fresh) {
-    const at = placeNew(c, p.type, p.p, o.smd !== false);
+    let at = placeNew(c, p.type, p.p, o.smd !== false);
+    if (p.fp && p.fp !== at.fp) { at = { ...at, fp: p.fp }; at = nearestFree(c, at, 12) ?? at; }
     c.parts.push({ ...at, id: p.id });
     added.push(p.id);
   }
 
   // Nets: those of the schematic, each with the id, class and areas of the board's net that shares the most pins with it.
   const { nets, names } = namesOf(sch), groups = new Map<string, string[]>();
+  // Connections that are to stay as they are on the board: their pins go by the board's nets.
+  for (const s of skip) if (/^(open|joined):/.test(s)) for (const r of s.slice(s.indexOf(':') + 1).split(',')) nets.delete(r);
+  const pinsNow = new Set(c.parts.flatMap((p) => PART[p.type].pins.map((q) => `${p.id}.${q.id}`)));
+  for (const r of [...nets.keys()]) if (!pinsNow.has(r)) nets.delete(r);
   for (const [pin, net] of nets) if (c.parts.some((p) => p.id === pin.split('.')[0])) (groups.get(net) ?? groups.set(net, []).get(net)!).push(pin);
   const typeOf = (ref: string) => c.parts.find((p) => p.id === ref.slice(0, ref.lastIndexOf('.')))!.type, onBoard = (ref: string) => !offBoard(typeOf(ref));
   const live = new Set(c.parts.flatMap((p) => PART[p.type].pins.map((q) => `${p.id}.${q.id}`))), before = b.nets, taken = new Set<string>(), next: Net[] = [];

@@ -250,6 +250,7 @@ export function mergeSchematic(base: Circuit, extra: Circuit): Circuit {
   for (const [id, on] of Object.entries(e.on ?? {})) { const to = id.startsWith('$S') ? sheets.get(id) : id.startsWith('$') ? power.get(id) : n.id(id); if (to && sheets.get(on)) (s.on ??= {})[to] = sheets.get(on)!; }
   const ref = (r: string) => (r.startsWith('$S') ? `${sheets.get(r.split('.')[0])}.${r.split('.')[1]}` : r.startsWith('$') ? `${power.get(r.split('.')[0])}.p` : n.ref(r));
   for (const [p, q] of extra.sch!.wires) s.wires.push([ref(p), ref(q)]);
+  for (const t of e.bends ?? []) { const by = apart(t.wire[0].split('.')[0]); (s.bends ??= []).push({ wire: [ref(t.wire[0]), ref(t.wire[1])], pts: t.pts.map((p) => ({ x: p.x + by.dx, y: p.y + by.dy })) }); }
   return { ...structuredClone(base), parts: [...structuredClone(base.parts), ...n.parts], sch: s };
 }
 
