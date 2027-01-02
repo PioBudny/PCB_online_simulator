@@ -54,10 +54,15 @@ export type Settings = {
   grid: number;
   /** Logic thresholds of nets without a logic chip (see levels.ts). */
   logicDefault: LogicDefault;
-  /** The board in 2D or 3D, or the schematic. */
-  view: ViewMode | 'sch';
+  /** The board in 2D or 3D, the schematic, or the programs of the microcontrollers beside one of them. */
+  view: ViewMode | 'sch' | 'code';
   /** The board view last shown (2D or 3D): where V and P go back to from the schematic. */
   layer: ViewMode;
+  /** The Program view works on the schematic's circuit instead of the board's, and shows it or only the states of its pins. */
+  codeSch: boolean;
+  preview: 'view' | 'states';
+  /** Where the panels of the Program view are (see Ide.svelte): JSON, '' for the usual places. */
+  ide: string;
   /** Lengths on the board are shown and typed in millimetres or mils. */
   units: 'mm' | 'mil';
   /** Simulated seconds per real second. */
@@ -69,7 +74,7 @@ export type Settings = {
   firstSteps: boolean;
   /** Components panel open. */
   panel: boolean;
-  /** The Program window is docked beside the board, and how wide it is then (rem). */
+  /** A new Program window opens docked beside the board, and how wide the docked ones are (rem). */
   programDocked: boolean;
   programWidth: number;
   /** New parts come in their surface-mount case, where there is one. */
@@ -121,8 +126,11 @@ function narrow() {
   return typeof innerWidth === 'number' && innerWidth < 600;
 }
 
-export const DEFAULTS: Settings = { lang: browserLang(), running: true, showCurrent: true, currentSpeed: 1, showVoltage: false, showWireCurrent: false, showHeat: false, showWarnings: false, showPinLabels: false, showPinsOnly: false, showMissing: true, showRules: true, showLoad: false, showTemp: false, showDrop: false, showDensity: false, showEmc: false, showField: false, field: 'magnetic', fieldHeight: 1, fieldFast: false, ambient: 25, look: 'layers', look3d: 'real', otherLayers: 'normal', zoneFill: true, routeMode: 'push', removeLoops: true, dragTracks: true, grid: 1.27, units: 'mm', logicDefault: 'ttl', view: '2d', layer: '2d', speed: 0.1, nav: false, layerBox: false, firstSteps: true, panel: !narrow(), programDocked: false, programWidth: 30, closedGroups: [], advanced: false, smd: true, series: 'any', theme: 'system', sound: true, resistorMarking: 'bands', quality3d: 'high', saveFormat: 'circuit', highlight: 'net', ledGlow: 1, dotSize: 1, shadows: true, speedBar: true, backdrop: 'plain', lightAngle: 207, lightHeight: 67, lightPower: 1 };
+export const DEFAULTS: Settings = { lang: browserLang(), running: true, showCurrent: true, currentSpeed: 1, showVoltage: false, showWireCurrent: false, showHeat: false, showWarnings: false, showPinLabels: false, showPinsOnly: false, showMissing: true, showRules: true, showLoad: false, showTemp: false, showDrop: false, showDensity: false, showEmc: false, showField: false, field: 'magnetic', fieldHeight: 1, fieldFast: false, ambient: 25, look: 'layers', look3d: 'real', otherLayers: 'normal', zoneFill: true, routeMode: 'push', removeLoops: true, dragTracks: true, grid: 1.27, units: 'mm', logicDefault: 'ttl', view: '2d', layer: '2d', codeSch: false, preview: 'view', ide: '', speed: 0.1, nav: false, layerBox: false, firstSteps: true, panel: !narrow(), programDocked: false, programWidth: 30, closedGroups: [], advanced: false, smd: true, series: 'any', theme: 'system', sound: true, resistorMarking: 'bands', quality3d: 'high', saveFormat: 'circuit', highlight: 'net', ledGlow: 1, dotSize: 1, shadows: true, speedBar: true, backdrop: 'plain', lightAngle: 207, lightHeight: 67, lightPower: 1 };
 const KEY = 'pcb-settings';
+
+/** What is drawn: the view, or the one beside the programs. */
+export const shownView = (s: Settings): ViewMode | 'sch' => (s.view !== 'code' ? s.view : s.codeSch ? 'sch' : s.layer);
 
 export function loadSettings(): Settings {
   try {

@@ -1,12 +1,16 @@
 // The page's side of the Arduino compiler: one worker (./worker.ts), started on the first compile.
+import { tr } from '../i18n';
 import type { Result } from './compile';
 
 let worker: Worker | null = null;
 let next = 0;
 const waiting = new Map<number, (r: Result | { failed: string }) => void>();
 
-/** Compiles a sketch in the worker; `failed` (why) when the compiler itself could not be loaded. */
-export function compileSketch(src: string): Promise<Result | { failed: string }> {
+/** What to tell when the compiler did not load. */
+export const loadFailed = (why: string) => tr`The compiler could not be loaded (${why}). It is downloaded once, on the first compile: check the internet connection.`;
+
+/** Compiles a sketch in the worker (`debug`: for the debugger); `failed` (why) when the compiler itself could not be loaded. */
+export function compileSketch(src: string, debug = false): Promise<Result | { failed: string }> {
   if (!worker) {
     worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (e) => {
@@ -22,6 +26,6 @@ export function compileSketch(src: string): Promise<Result | { failed: string }>
     };
   }
   const id = ++next;
-  worker.postMessage({ id, src });
+  worker.postMessage({ id, src, debug });
   return new Promise((r) => waiting.set(id, r));
 }

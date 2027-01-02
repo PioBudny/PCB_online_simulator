@@ -85,6 +85,9 @@ class McuBoard {
     if ('send' in this.mcu) (this.mcu as unknown as { send(b: number[]): void }).send(bytes);
     else (this.mcu as OwnBoard).writeSerialInput(bytes);
   }
+  /** Memory of the board's chip, for the debugger (debug/python.ts). */
+  peek(at: number, n: number) { return this.mcu && 'peek' in this.mcu ? this.mcu.peek(at, n) : new Uint8Array(n); }
+  poke(at: number, bytes: number[]) { if (this.mcu && 'poke' in this.mcu) this.mcu.poke(at, bytes); }
   step(seconds: number) { this.mcu?.step(seconds); }
   reset() { this.mcu?.reset(); }
   pinDriveState(pin: string) { return this.mcu?.pinDriveState(pin) ?? 'input'; }
@@ -105,7 +108,7 @@ const loading = new Map<McuKind, Promise<void>>();
 
 /** Loads what boards of `kind` need to run; resolves at once when that is already done. `fetchFile` reads a file
  *  served with the page (a function so that tests can read it from disk). */
-export function ready(kind: McuKind, fetchFile: (path: string) => Promise<Uint8Array> = fromPage): Promise<void> {
+export function ready(kind: McuKind, fetchFile: (path: string) => Promise<Uint8Array> = pageFile): Promise<void> {
   let p = loading.get(kind);
   if (!p) {
     if (kind === 'arduino_nano') p = import('avr8js').then((m) => setAvr8Module(m));
@@ -138,7 +141,8 @@ export function ready(kind: McuKind, fetchFile: (path: string) => Promise<Uint8A
   return p;
 }
 
-async function fromPage(path: string): Promise<Uint8Array> {
+/** A file served with the page. */
+export async function pageFile(path: string): Promise<Uint8Array> {
   const res = await fetch(new URL(path, document.baseURI));
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());

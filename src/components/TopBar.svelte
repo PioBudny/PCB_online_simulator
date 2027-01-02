@@ -7,22 +7,22 @@
 </script>
 
 <script lang="ts">
-  // The tool bar under the menus, as in Altium: the three views, the tools of the view that is shown (put here by the view
+  // The tool bar under the menus, as in Altium: the views, the tools of the view that is shown (put here by the view
   // itself, see `inBar`), the overlays, and on the right the panels that can be opened.
   import { tr } from '../lib/i18n';
   import type { Settings } from '../lib/settings';
   import Drop, { type DropItem } from './Drop.svelte';
   import Overlays from './Overlays.svelte';
 
-  let { settings = $bindable(), overlaysOpen = $bindable(), panels, undo, redo, canUndo, canRedo }: { settings: Settings; overlaysOpen: boolean; panels: DropItem[]; undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean } = $props();
-  const VIEWS = [['sch', 'Schematic', '1'], ['2d', '2D', '2'], ['3d', '3D', '3']] as const;
-  const TIPS = { sch: 'The schematic', '2d': 'The board from above, as it is drawn', '3d': 'The board as it will look; everything can be drawn there too' };
+  let { settings = $bindable(), show, programs, overlaysOpen = $bindable(), panels, undo, redo, canUndo, canRedo }: { settings: Settings; show: (v: Settings['view']) => void; /** there is something to program */ programs: boolean; overlaysOpen: boolean; panels: DropItem[]; undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean } = $props();
+  const VIEWS = [['sch', 'Schematic', '1'], ['2d', '2D', '2'], ['3d', '3D', '3'], ['code', 'Program', '4']] as const;
+  const TIPS = { sch: 'The schematic', '2d': 'The board from above, as it is drawn', '3d': 'The board as it will look; everything can be drawn there too', code: 'The programs of the microcontrollers, with the board or the schematic beside them' };
 </script>
 
 <div class="bar">
   <div class="views" role="tablist" aria-label={tr('View')}>
-    {#each VIEWS as [v, name, key] (v)}
-      <button role="tab" aria-selected={settings.view === v} class:on={settings.view === v} title="{tr(TIPS[v])} ({key})" onclick={() => (settings.view = v)}>{tr(name)}</button>
+    {#each VIEWS.filter(([v]) => v !== 'code' || programs) as [v, name, key] (v)}
+      <button role="tab" aria-selected={settings.view === v} class:on={settings.view === v} title="{tr(TIPS[v])} ({key})" onclick={() => show(v)}>{tr(name)}</button>
     {/each}
   </div>
   <div class="back">

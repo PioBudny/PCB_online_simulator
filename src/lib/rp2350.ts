@@ -5,6 +5,7 @@
 // board.
 import { ReplReader } from './mcu';
 import { PeerPins, levelOf, type Peers } from './pinlines';
+import { PATTERN } from './debug/python';
 import { pl011, RpSerial } from './serialpins';
 import { I2cLink, I2cPins, type I2cBus } from './i2c';
 
@@ -196,6 +197,7 @@ export class Rp2350Board {
       this.chip.flash(at, bytes.length);
     }
     this.chip.boot();
+    this.ram = undefined;
     this.later = [];
     this.setPeers(this.peers);
     this.events = [];
@@ -251,6 +253,22 @@ export class Rp2350Board {
   reset() {
     this.boot();
   }
+
+  /** The chip's memory lies somewhere in the module's: found once by the pattern that the debugger's helper leaves at a
+   *  known address (see debug/python.ts). */
+  private ram?: number;
+  private inModule(at: number) {
+    const all = new Uint8Array(this.chip.memory.buffer);
+    if (this.ram === undefined)
+      for (let k = all.indexOf(PATTERN[0]); k >= 0; k = all.indexOf(PATTERN[0], k + 1))
+        if (PATTERN.every((b, j) => all[k + j] === b)) {
+          this.ram = k - at;
+          break;
+        }
+    return this.ram === undefined ? null : all.subarray(this.ram + at);
+  }
+  peek(at: number, n: number) { return this.inModule(at)?.slice(0, n) ?? new Uint8Array(n); }
+  poke(at: number, bytes: number[]) { this.inModule(at)?.set(bytes); }
 
   step(seconds: number) {
     this.events = [];

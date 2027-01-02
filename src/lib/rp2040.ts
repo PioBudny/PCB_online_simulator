@@ -90,6 +90,12 @@ export class PicoBoard extends RP2040Mcu {
     if (!this.i2c?.has(pin) && !this.talk?.talks(pin)) super.setInputBit(pin, level);
   }
 
+  peek(at: number, n: number) {
+    const { rp2040 } = this as unknown as Inner;
+    return Uint8Array.from({ length: n }, (_, k) => rp2040.readUint8(at + k));
+  }
+  poke(at: number, bytes: number[]) { bytes.forEach((b, k) => (this as unknown as Inner).rp2040.writeUint8(at + k, b)); }
+
   /** Memory and registers for the fast path (thumb.ts), of the chip in `wired`. */
   private memory!: PlainMemory;
   private registers!: Int32Array;

@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { Snippet } from 'svelte';
-  export type Panel = { title: string; open: boolean; show: string; hide: string; toggle: () => void; body: Snippet; wide?: boolean };
+  export type Panel = { id: string; title: string; open: boolean; show: string; hide: string; toggle: () => void; body: Snippet<[string]>; wide?: boolean };
 </script>
 
 <script lang="ts">
@@ -11,7 +11,8 @@
   // The right side of the board: the panels docked there (two open ones get half the height each) and their tabs, which
   // hang over the upper corner of the board and take no room from it. With a `wide` panel open (the program) the side
   // takes `width` rem, and its inner edge resizes it. On a phone the panels lie over the board.
-  let { panels, width = $bindable() }: { panels: Panel[]; width: number } = $props();
+  // Without `tabs` (the Program view) only the Panels button of the tool bar opens them.
+  let { panels, tabs = true, width = $bindable() }: { panels: Panel[]; tabs?: boolean; width: number } = $props();
   const wide = $derived(panels.some((p) => p.wide && p.open));
   const fit = (rem: number) => (width = Math.round(Math.max(18, Math.min(rem, (innerWidth * 0.6) / 16 / uiScale())) * 10) / 10);
   let dock: HTMLElement;
@@ -32,11 +33,11 @@
 </script>
 
 <div class="dock" bind:this={dock} style:--dock-width={wide ? `min(${width}rem, 80vw)` : null}>
-  {#each panels as p (p.title)}
+  {#each panels as p (p.id)}
     {#if p.open}
       <aside aria-label={p.title} transition:slide={{ axis: 'x', duration: ms }}>
         <h2>{p.title}</h2>
-        {@render p.body()}
+        {@render p.body(p.id)}
       </aside>
     {/if}
   {/each}
@@ -44,13 +45,13 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="grip" role="separator" aria-orientation="vertical" aria-label={tr('Panel width')} aria-valuenow={width} tabindex="0" onpointerdown={drag} onkeydown={arrows}></div>
   {/if}
-  <div class="tabs">
-    {#each panels as p (p.title)}
+  {#if tabs}<div class="tabs">
+    {#each panels as p (p.id)}
       <button aria-expanded={p.open} aria-label={p.open ? p.hide : p.show} title={p.open ? p.hide : p.show} onclick={p.toggle}>
         <span>{p.open ? '›' : '‹'}</span> {p.title}
       </button>
     {/each}
-  </div>
+  </div>{/if}
 </div>
 
 <style>

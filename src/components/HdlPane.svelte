@@ -1,11 +1,14 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { autoIndent } from '../lib/indent';
+  import { into } from '../lib/into';
   import { floating } from '../lib/windows';
   import { tr } from '../lib/i18n';
   import { nameOf } from '../lib/parts/names';
+  import ProgramButtons, { type Frame } from './ProgramButtons.svelte';
   import type { Circuit } from '../lib/circuit';
   import type { Sim } from '../lib/simulate';
-  import { draftOf, keepDraft } from '../lib/drafts';
+  import { draftKey, draftOf, keepDraft } from '../lib/drafts';
   import { PART } from '../lib/parts';
   import { download } from '../lib/files';
   import { HDL_EXAMPLES, type HdlExample } from '../lib/hdl/examples';
@@ -14,31 +17,38 @@
 
   // The Program window of an FPGA board: its design in VHDL or SystemVerilog, the compiler's messages, and the table
   // of which pin each port is on. The compiler (lib/hdl) runs here in the browser and loads with the window.
-  type Props = { circuit: Circuit; sim: Sim; id: string; snapshot: () => void; close: () => void; docked: boolean; dock: () => void };
-  let { circuit, sim, id, snapshot, close, docked, dock }: Props = $props();
+  type Props = { circuit: Circuit; sim: Sim; id: string; snapshot: () => void; frame: Frame };
+  let { circuit, sim, id, snapshot, frame }: Props = $props();
 
   const board = TINYFPGA_BX;
   const LANGS: [Lang, string][] = [['vhdl', 'VHDL'], ['sv', 'SystemVerilog']];
+  const docked = $derived(frame.docked);
+  const big = $derived(frame.big);
   const inst = $derived(circuit.parts.find((p) => p.id === id));
   const def = $derived(inst && PART[inst.type]);
 
   let draft = $state('');
   let lang = $state<Lang>('sv');
-  let shownFor = '';
+  // As in ProgramPane: follows the board's design when that changes elsewhere, unless there is text that was not sent.
+  let stored: string | undefined;
   $effect(() => {
-    if (!inst || shownFor === id) return;
-    shownFor = id;
-    lang = inst.p.lang === 'vhdl' ? 'vhdl' : 'sv';
-    draft = draftOf(`${inst.type}:${id}`, String(inst.p.src ?? ''))?.text ?? String(inst.p.src ?? '');
+    if (!inst) return;
+    const [was, now, on] = [stored, String(inst.p.src ?? ''), inst.p.lang === 'vhdl' ? 'vhdl' : 'sv'] as const, key = draftKey(circuit, inst);
+    stored = now;
+    untrack(() => {
+      if (now !== was && (was === undefined || draft === was)) (draft = (was === undefined && draftOf(key, now)?.text) || now), (lang = on), (messages = []);
+    });
   });
   $effect(() => {
-    if (inst && shownFor === id) keepDraft({ on: `${inst.type}:${id}`, from: String(inst.p.src ?? ''), text: draft });
+    if (inst) keepDraft({ on: draftKey(circuit, inst), from: String(inst.p.src ?? ''), text: draft });
   });
   const changed = $derived(!!inst && (draft !== inst.p.src || lang !== inst.p.lang));
 
   let messages = $state<Message[]>([]);
   let busy = $state(false);
   let editor = $state<HTMLTextAreaElement>();
+  /** The editor of the big view. */
+  let code = $state<{ goTo(line: number): void }>();
   /** The pins of the design on the board (also after undo, or when the window opens). */
   let placed = $state.raw<Placed[]>([]);
   $effect(() => {
@@ -118,6 +128,7 @@
 
   /** Puts the cursor at the start of a line of the program. */
   function goTo(line: number) {
+    if (big) return code?.goTo(line);
     if (!editor || line < 1) return;
     const at = draft.split('\n').slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
     editor.focus();
@@ -138,7 +149,7 @@
 </script>
 
 {#if inst && def}
-  <section class="program" use:floating={{ key: 'program', docked }} class:docked aria-label={tr`Program of ${inst.id}`}>
+  <section class="program" use:floating={{ key: `program:${id}`, docked: docked || big }} class:docked={docked || big} class:big aria-label={tr`Program of ${inst.id}`}>
     <header>
       <h2>{nameOf(def)} <small>{inst.id}</small></h2>
       <div class="tabs" role="group" aria-label={tr('Language of the design')}>
@@ -148,12 +159,18 @@
         <option value="" disabled>{tr('Examples…')}</option>
         {#each HDL_EXAMPLES as ex, k}<option value={k}>{tr(ex.name)}</option>{/each}
       </select>
-      <button class="icon" title={docked ? tr('Make it a window again') : tr('Dock to the side')} aria-label={docked ? tr('Make it a window again') : tr('Dock to the side')} onclick={dock}>{docked ? '❐' : '◧'}</button>
-      {#if !docked}<button class="icon" data-min title={tr('Minimize')} aria-label={tr('Minimize')}>−</button>{/if}
-      <button class="icon" title={tr('Close')} aria-label={tr('Close')} onclick={close}>×</button>
+      <ProgramButtons {frame} {id} />
     </header>
 
+    {#if big}
+      {#await import('./CodeEditor.svelte') then m}
+        <m.default bind:this={code} bind:value={draft} lang={lang} label={lang === 'vhdl' ? tr('VHDL design') : tr('SystemVerilog design')} marks={messages} {run} />
+      {:catch}
+        <p class="error">{tr('The editor could not be loaded (offline before it was ever opened?).')}</p>
+      {/await}
+    {:else}
     <textarea class="code" spellcheck="false" autocomplete="off" aria-label={lang === 'vhdl' ? tr('VHDL design') : tr('SystemVerilog design')} bind:this={editor} bind:value={draft} onkeydown={keydown}></textarea>
+    {/if}
     <div class="bar">
       <button class="primary" onclick={run} disabled={busy || !draft.trim()} title={tr('Compile the design and load it into the FPGA (Ctrl+Enter)')}>{busy ? tr('Compiling…') : tr('▶ Compile and load')}</button>
       <label class="file">{tr('Open file…')}<input type="file" accept=".vhd,.vhdl,.v,.sv,.txt" onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) open(f); }} /></label>
@@ -167,6 +184,7 @@
     {/if}
     {#if stopped}<p class="error" role="alert">{tr('The chip stopped:')} {stopped}</p>{/if}
 
+    <div class="view-home"><div class="view" use:into={frame.tools.pins}>
     <div class="pins-head"><b>{tr('Pins')}</b> <span class="note">{tr`${board.chip}, clock ${board.hz / 1e6} MHz`}</span>
       <button disabled={!placed.length} title={tr('Save the pins as a constraint file for the real tools (nextpnr, apio)')} onclick={() => download(`${inst.id}.pcf`, writePcf(placed, board), 'text/plain')}>{tr('Save .pcf')}</button></div>
     <div class="pins">
@@ -192,6 +210,11 @@
         </tbody>
       </table>
     </div>
+    </div></div>
+    {#if big}
+      <div class="view-home"><p class="view note" use:into={frame.tools.terminal}>{tr('An FPGA has no terminal: nothing in it prints text. What its pins do is in the Pins and Preview panels.')}</p></div>
+      <div class="view-home"><p class="view note" use:into={frame.tools.debug}>{tr('There are no steps in an FPGA: its design is a circuit, and all of it works at once. Look at its pins, or at the logic analyzer.')}</p></div>
+    {/if}
   </section>
 {/if}
 
@@ -199,6 +222,10 @@
   .program { position: fixed; z-index: 14; right: 0.8rem; bottom: 0.8rem; width: min(38rem, calc(100vw - 1.6rem)); height: min(38rem, calc(100vh - 6rem)); display: flex; flex-direction: column; gap: 0.4rem; box-sizing: border-box; padding: 0.5rem 0.7rem 0.7rem; background: var(--surface); border: 1px solid var(--control-line); border-radius: 8px; box-shadow: 0 6px 20px var(--shadow); font-size: 0.9rem; }
   /* In the panel at a side: no frame of its own, the rows wrap rather than being cut. */
   .program.docked { position: static; flex: 1; min-height: 0; width: auto; height: auto; overflow: auto; border: none; border-radius: 0; box-shadow: none; }
+  .program.big { overflow: hidden; }
+  /* Pieces that the big view shows in its panels. */
+  .view-home, .view { display: contents; }
+  .big .view-home { display: none; }
   .docked header, .docked .bar, .docked .pins-head { flex-wrap: wrap; }
   .docked header h2 { flex-basis: 8rem; }
   header { display: flex; align-items: center; gap: 0.4rem; margin: -0.5rem -0.7rem 0; padding: 0.35rem 0.4rem 0.3rem 0.7rem; border-bottom: 1px solid var(--line); }
@@ -210,7 +237,6 @@
   .tabs button:first-child { border-radius: 4px 0 0 4px; }
   .tabs button:last-child { border-radius: 0 4px 4px 0; margin-left: -1px; }
   .tabs .on { background: var(--accent, #2a6fdb); color: var(--on-accent); }
-  .icon { padding: 0 0.3rem; border: none; background: none; font-size: 1rem; color: var(--muted); }
   .code { flex: 3; min-height: 7rem; resize: none; padding: 0.4rem; font: 0.82rem/1.35 ui-monospace, Menlo, Consolas, monospace; tab-size: 4; white-space: pre; color: var(--fg); background: var(--bg, transparent); border: 1px solid var(--control-line); border-radius: 4px; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
   .primary { padding: 0.25rem 0.7rem; font-weight: 600; white-space: nowrap; }

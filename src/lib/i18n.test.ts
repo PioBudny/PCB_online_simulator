@@ -11,6 +11,8 @@ import * as fr from './lang/fr';
 import * as it from './lang/it';
 import * as pl from './lang/pl';
 import { OVERLAYS } from './overlays';
+import { COMMANDS } from './debug/types';
+import { FORMATS } from './firmware';
 import { PARTS, VARIANTS } from './parts';
 import { FAMILIES } from './parts/families';
 import { HDL_EXAMPLES } from './hdl/examples';
@@ -38,7 +40,7 @@ afterEach(async () => {
 /** The texts given to tr('…') and tr`…` in the sources. */
 function used(): Map<string, string> {
   const out = new Map<string, string>();
-  const files = ['src/App.svelte', ...['src/components', 'src/lib', 'src/lib/parts', 'src/lib/pcb', 'src/lib/boards', 'src/lib/schematic'].flatMap((d) => readdirSync(d).filter((f) => /\.(svelte|ts)$/.test(f) && !/i18n|test\.ts$/.test(f)).map((f) => `${d}/${f}`))];
+  const files = ['src/App.svelte', ...['src/components', 'src/lib', 'src/lib/parts', 'src/lib/pcb', 'src/lib/boards', 'src/lib/schematic', 'src/lib/debug', 'src/lib/arduino'].flatMap((d) => readdirSync(d).filter((f) => /\.(svelte|ts)$/.test(f) && !/i18n|test\.ts$/.test(f)).map((f) => `${d}/${f}`))];
   for (const f of files) {
     const src = readFileSync(f, 'utf8');
     for (const m of src.matchAll(/new (?:File|Merge|Import)Error\('([^']+)'/g)) out.set(m[1], f);
@@ -80,9 +82,11 @@ function tables(): Map<string, string> {
   add('lessons', ...LESSONS.flatMap((l) => [l.title, l.goal, l.learned, ...l.steps.flatMap((s) => [s.text, s.hint])]));
   add('backdrops', ...BACKDROPS.map((b) => b.label));
   add('overlays', ...OVERLAYS.flatMap((o) => [o.name, o.hint]));
+  add('debugger', ...COMMANDS.map((c) => c.name));
+  add('firmware', ...Object.values(FORMATS).flatMap((l) => l.map((f) => f.hint)), 'The program is too large for the board.');
   add('models', ...Object.values(FIDELITY).flatMap((f) => [f.label, f.tip]));
   add('layers', ...Object.values(LAYER_NAMES), ...PRESETS.map((p) => p.name), ...RULE_FIELDS.map((f) => f[1]), ...Object.values(CHECKS).map((k) => k[1]), ...Object.values(PRINT_NAMES), ...classesOf(emptyPcb(10, 10, 4)).slice(0, 3).map((c) => c.name));
-  add('tools', ...TOOLS.flatMap((t) => [t.name, t.hint]), ...ROUTE_MODES.map((m) => m[1]), ...SHAPES.map((m) => m[1]), ...ALIGN.map((m) => m[1]), 'The schematic', 'The board from above, as it is drawn', 'The board as it will look; everything can be drawn there too');
+  add('tools', ...TOOLS.flatMap((t) => [t.name, t.hint]), ...ROUTE_MODES.map((m) => m[1]), ...SHAPES.map((m) => m[1]), ...ALIGN.map((m) => m[1]), 'The schematic', 'The board from above, as it is drawn', 'The board as it will look; everything can be drawn there too', 'The programs of the microcontrollers, with the board or the schematic beside them');
   add('stack', ...MATERIALS.map((m) => m.name), ...BUILDS.map((b) => b.name), ...Object.values(MASKS).map((m) => m.name), ...Object.values(FINISHES).map((m) => m.name), ...Object.values(KIND_NAMES), ...readyVias(4).map((v) => v.name));
   add('gerber', 'A tool that is not defined is used.', 'A command that is not known is left out.', 'Blocks (AB) are not drawn.', 'Bent slots are drawn straight.');
   add('teardrops', ...TEAR_FIELDS.map((f) => f[1]));

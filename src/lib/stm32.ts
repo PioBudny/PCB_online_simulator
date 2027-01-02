@@ -1147,6 +1147,8 @@ export class Stm32Board {
     this.boot();
   }
 
+  peek(at: number, n: number) { return Uint8Array.from({ length: n }, (_, k) => this.chip.readUint8(at + k)); }
+  poke(at: number, bytes: number[]) { bytes.forEach((b, k) => this.chip.writeUint8(at + k, b)); }
   step(seconds: number) {
     this.events = [];
     this.end += seconds * 1e9;

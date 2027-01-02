@@ -24,6 +24,18 @@
   --board-ink: #888;
   --burnt-smoke: #555b;
   --burnt-ring: #fff;
+  --code-keyword: #8a2aa5;
+  --code-string: #a3361a;
+  --code-number: #0b6b4b;
+  --code-comment: #5f7361;
+  --code-type: #1f6f8b;
+  --code-function: #2453b3;
+  --code-keyword: #8a2aa5;
+  --code-string: #a3361a;
+  --code-number: #0b6b4b;
+  --code-comment: #5f7361;
+  --code-type: #1f6f8b;
+  --code-function: #2453b3;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -51,6 +63,18 @@
   --board-ink: #5d5850;
   --burnt-smoke: #d0d0d0aa;
   --burnt-ring: #16181c;
+  --code-keyword: #d08bf0;
+  --code-string: #e8a07c;
+  --code-number: #8fd0a4;
+  --code-comment: #87977f;
+  --code-type: #6cc7d9;
+  --code-function: #86b4ff;
+  --code-keyword: #d08bf0;
+  --code-string: #e8a07c;
+  --code-number: #8fd0a4;
+  --code-comment: #87977f;
+  --code-type: #6cc7d9;
+  --code-function: #86b4ff;
 }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 /* Bigger screens than full HD get a bigger interface (everything is sized in rem): 1.33 times at 2560×1440. Both sides
@@ -60,6 +84,8 @@ body { font-family: system-ui, sans-serif; color: var(--fg); background: var(--b
 button, select, input { font: inherit; color: inherit; }
 button, select { padding: 0.3rem 0.6rem; border: 1px solid var(--control-line); border-radius: 6px; background: var(--control); cursor: pointer; }
 button:hover { background: var(--hover); }
+/* The lists' arrow drawn by us too: some browsers (Opera GX) put a light box behind theirs in the dark theme. */
+select { appearance: none; padding-right: 1.5rem !important; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a929e' stroke-width='1.6'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 0.45rem center !important; background-size: 0.65rem !important; }
 /* Sliders drawn by us: some browsers (Opera GX) show their own as bare rectangles. */
 input[type='range'] { appearance: none; height: 1.1rem; padding: 0; background: transparent; cursor: pointer; }
 input[type='range']::-webkit-slider-runnable-track { height: 0.3rem; border-radius: 1rem; background: var(--control-line); }

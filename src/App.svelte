@@ -1,6 +1,6 @@
 <script lang="ts">
   import LangPicker from './components/LangPicker.svelte';
-  import { raise } from './lib/windows';
+  import { beside, raise } from './lib/windows';
   import { lang, setLang, tr } from './lib/i18n';
   import Board from './components/Board.svelte';
   import Schematic from './components/Schematic.svelte';
@@ -22,6 +22,12 @@
   import ScopeDock from './components/ScopeDock.svelte';
   import HdlPane from './components/HdlPane.svelte';
   import ProgramPane from './components/ProgramPane.svelte';
+  import Ide, { type Slots, type Tool } from './components/Ide.svelte';
+  import PinStates from './components/PinStates.svelte';
+  import ExportCodeDialog from './components/ExportCodeDialog.svelte';
+  import { into } from './lib/into';
+  import { circuitNets } from './lib/nets';
+  import { nameOf } from './lib/parts/names';
   import Dock, { type Panel } from './components/Dock.svelte';
   import Problems from './components/Problems.svelte';
   import SaveDialog from './components/SaveDialog.svelte';
@@ -78,7 +84,7 @@
   import { FileActions, hasFiles } from './lib/file-actions.svelte';
   import { si } from './lib/parts/format';
   import { backdrop } from './lib/backdrops';
-  import { loadSettings, saveSettings } from './lib/settings';
+  import { loadSettings, saveSettings, shownView, type Settings } from './lib/settings';
   import { tick, untrack } from 'svelte';
   import { History, buzz, click } from './lib/editor';
   import { toPng, type Picture } from './lib/image';
@@ -92,7 +98,8 @@
   let doc = $state<Doc>(linked ?? (restoreAutosave() ?? untrack(() => first)));
   let settings = $state(loadSettings());
   /** The board and the schematic are two circuits of their own: the one that is shown is what the page works on. */
-  const schematic = $derived(settings.view === 'sch');
+  const shown = $derived(shownView(settings));
+  const schematic = $derived(shown === 'sch');
   const circuit = $derived(schematic ? doc.sch : doc.pcb);
   let selected = $state<string | null>(null);
   let editing = $state<{ id: string; x: number; y: number } | null>(null);
@@ -158,7 +165,8 @@
     if (selected) selected = to(selected);
     if (editing) editing = { ...editing, id: to(editing.id) };
     pinned = pinned.map((w) => (w.sch === schematic ? { ...w, id: to(w.id) } : w));
-    if (programFor) programFor = to(programFor);
+    programFor = to(programFor);
+    programs = programs.map((p) => ({ ...p, id: to(p.id) }));
     if (ids.length > 1) pick(ids);
   }
   /** One part gets another name; what is wrong, when it cannot have it. */
@@ -179,7 +187,7 @@
     const put = (c: Clip) => {
       if (c.kind !== (schematic ? 'sch' : 'pcb')) return files.tell(c.kind === 'sch' ? tr('That was copied on the schematic: paste it there.') : tr('That was copied on the board: paste it there.'), true);
       if (schematic) board?.paste?.(c);
-      else tool.paste(c, settings.view === '2d' ? tool.mouseAt : { x: tool.mouseAt.x + 2, y: tool.mouseAt.y + 2 }, settings.view === '2d');
+      else tool.paste(c, shown === '2d' ? tool.mouseAt : { x: tool.mouseAt.x + 2, y: tool.mouseAt.y + 2 }, shown === '2d');
     };
     if (what === 'paste') return clip ? (put(clip), true) : false;
     const got = schematic ? (board?.copyOut?.() ?? null) : takePcb(plain, group.length ? group : selected ? [selected] : []);
@@ -196,7 +204,7 @@
   let stackTab = $state<'stack' | 'vias'>('stack');
   let historyOpen = $state(false);
   /** The view on the stage (2D, 3D board or schematic); the schematic view also has its own keys and actions. */
-  let board = $state<{ resetView(): void; pick?(ids: string[]): void; copyOut?(): Clip | null; paste?(c: Clip): void; zoom?(k: number): void; level?(): number; cancel(): boolean | void; gridAt(x: number, y: number): Pt | null; spot?(type: string, at?: Pt | null): Place | undefined; onSheet?(): string; key?(e: KeyboardEvent): boolean; focus?(id: string, at?: Pt): void; rotate?(): void; remove?(): void; exportPicture?(): Picture; exportPng?(): string | undefined }>();
+  let board = $state<{ resetView(): void; pick?(ids: string[]): void; copyOut?(): Clip | null; paste?(c: Clip): void; zoom?(k: number): void; level?(): number; cancel(): boolean | void; gridAt(x: number, y: number): Pt | null; spot?(type: string, at?: Pt | null): Place | undefined; onSheet?(): string; key?(e: KeyboardEvent): boolean; focus?(id: string, at?: Pt, close?: boolean): void; rotate?(): void; remove?(): void; exportPicture?(): Picture; exportPng?(): string | undefined }>();
   const onedit = (id: string, x: number, y: number) => {
     // The layer stack has a large window of its own.
     if (id === 'stack' || id === 'vias') return (stackTab = id), (stackOpen = true), (editing = null), undefined;
@@ -215,30 +223,96 @@
   const sim = $derived(schematic ? sims.sch : sims.pcb);
   // A microcontroller's emulator loads after the circuit: once it is there the boards boot, and the view follows.
   for (const s of Object.values(sims)) s.onMcuReady = () => s === sim && refresh();
-  /** The microcontroller board whose Program window is open. */
-  let programFor = $state<string | null>(null);
-  /** Also brings back a Program window that was minimized. */
-  const openProgram = (id: string) => ((programFor = id), (programOpen = true), raise('program'));
-  /** The docked Program panel is folded out. */
-  let programOpen = $state(true);
-  /** The Program window stays one element, so that unsent text is not lost: it moves into the dock's place for it. */
-  let programBox = $state<HTMLElement>();
-  function adopt(slot: HTMLElement) {
-    const home = programBox!.parentElement!;
-    slot.append(programBox!);
-    return { destroy: () => void (programBox?.parentElement === slot && home.append(programBox)) };
+  /** The boards that take a program: microcontrollers and the FPGA. Two of the same kind are told apart by their names. */
+  const programmable = $derived.by(() => {
+    const all = circuit.parts.filter((p) => PART[p.type]?.program);
+    return all.map((p) => ({ id: p.id, title: nameOf(PART[p.type]) + (all.some((q) => q !== p && q.type === p.type) ? ` · ${p.id}` : '') }));
+  });
+  /** Those whose program can be saved as a file (File → Export code to…): not the FPGA, which has its own. */
+  const coded = $derived(programmable.filter((b) => PART[circuit.parts.find((p) => p.id === b.id)!.type].program !== 'hdl'));
+  /** The Program panes, by board: they hold the text being written. */
+  const panes = $state<Record<string, any>>({}); // (ProgramPane or HdlPane: only the first is exported from)
+  /** The board whose code is to be exported; '' while that window is closed. */
+  let exporting = $state('');
+  function openExportCode() {
+    for (const b of coded) programOf(b.id);
+    exporting = coded.some((b) => b.id === current.id) ? current.id : coded[0].id;
   }
-  const hasProgram = $derived(!!programFor && circuit.parts.some((p) => p.id === programFor));
+  /** Their Program windows: floating or docked beside the board; `open`: shown, for a docked one folded out. One not shown
+   *  anywhere stays here too, so that unsent text is not lost when the big Program view closes. */
+  let programs = $state<{ id: string; docked: boolean; open: boolean }[]>([]);
+  /** The board chosen in the big Program view. */
+  let programFor = $state('');
+  const coding = $derived(settings.view === 'code' && programmable.length > 0);
+  const current = $derived(programmable.find((b) => b.id === programFor) ?? programmable[0]);
+  /** Whether the board or the schematic has anything to program: they are two circuits, each with its own programs. */
+  const takes = (c: Circuit) => c.parts.some((p) => PART[p.type]?.program);
+  /** Shows a view; the programs are those of the circuit that was shown. */
+  function show(v: Settings['view']) {
+    if (v === 'code') {
+      if (!programmable.length) return;
+      settings.codeSch = schematic;
+      tool.pick('select');
+    }
+    settings.view = v;
+  }
+  // Nothing left to program: back to the board or the schematic.
+  $effect.pre(() => {
+    if (settings.view === 'code' && !programmable.length) settings.view = shown;
+  });
+  function programOf(id: string) {
+    if (!programs.some((p) => p.id === id)) programs.push({ id, docked: false, open: false });
+    return programs.find((p) => p.id === id)!;
+  }
+  $effect(() => {
+    if (coding) for (const b of programmable) untrack(() => programOf(b.id));
+  });
+  /** Shows a board's program; also brings back a window that was minimized. In a window it opens beside the others, or
+   *  as a tab of the one it was chosen in (`from`); docked it takes the place of that one. */
+  async function openProgram(id: string, from?: string) {
+    if (coding) return void (programFor = id);
+    const [p, old] = [programOf(id), programs.find((q) => q.id === from)];
+    const mate = old ?? programs.find((q) => q !== p && q.open && !q.docked && programmable.some((b) => b.id === q.id));
+    const fresh = !p.open;
+    if (fresh && !p.docked) p.docked = old ? old.docked : settings.programDocked;
+    if (old?.docked && p.docked) old.open = false;
+    p.open = true;
+    await tick();
+    if (fresh && !p.docked && mate && !mate.docked) beside(`program:${id}`, `program:${mate.id}`, !!old);
+    raise(`program:${id}`);
+  }
+  const closeProgram = (id: string) => (programs = programs.filter((p) => p.id !== id));
+  function dockProgram(id: string) {
+    const p = programOf(id);
+    settings.programDocked = p.docked = !p.docked;
+    p.open = true;
+  }
+  /** Where the docked and the big programs are shown. A program stays one element, so that unsent text is not lost: it
+   *  moves into its slot, and back when that goes. */
+  const slots = $state<Record<string, HTMLElement | null>>({});
+  /** The same in the big Program view (Ide.svelte): the code of each board, and the panels that the chosen one fills. */
+  let codes = $state<Record<string, HTMLElement | null>>({});
+  let tools = $state<Slots>({});
+  let ide = $state<{ show(t: Tool): void }>();
   /** The panels docked on the right side of the board. */
   const docked: Panel[] = $derived([
-    { title: tr('Components'), open: settings.panel, show: tr('Show components'), hide: tr('Hide components'), toggle: () => (settings.panel = !settings.panel), body: parts },
-    ...(settings.programDocked && hasProgram ? [{ title: tr('Program'), open: programOpen, show: tr('Show program'), hide: tr('Hide program'), toggle: () => (programOpen = !programOpen), body: program, wide: true }] : []),
+    { id: 'panel', title: tr('Components'), open: settings.panel, show: tr('Show components'), hide: tr('Hide components'), toggle: () => (settings.panel = !settings.panel), body: parts },
+    ...(coding ? [] : programmable).flatMap((b): Panel[] => {
+      // Once one program is docked, every board has its tab.
+      const p = programs.find((q) => q.id === b.id && (q.open || q.docked));
+      if (p ? !p.docked : !settings.programDocked || !programs.some((q) => q.docked && programmable.some((o) => o.id === q.id))) return [];
+      const one = programmable.length === 1;
+      return [{ id: `program:${b.id}`, title: one ? tr('Program') : b.title, open: !!p?.open, show: one ? tr('Show program') : tr`Show program: ${b.title}`, hide: one ? tr('Hide program') : tr`Hide program: ${b.title}`, toggle: () => (p ? (p.open = !p.open) : openProgram(b.id)), body: program, wide: true }];
+    }),
   ]);
   let result = $state.raw<Result>(emptyResult());
+  /** A program stands at a breakpoint or a step, and the time with it. */
+  let halted = $state(false);
   let failed = $state(false);
   function refresh() {
     try {
       result = sim.read();
+      halted = sim.halted;
     } catch (e) {
       console.error(e);
       failed = true;
@@ -289,6 +363,11 @@
     });
     return () => cancelAnimationFrame(raf);
   });
+  /** Run or pause; a program that stands in the debugger goes on. */
+  function toggleRunning() {
+    if (halted) sim.resume();
+    settings.running = halted || !settings.running;
+  }
   const resetSim = () => (guard(() => sim.reset()), refresh());
   // Buzzers beep while they sound; a relay clicks when it switches over.
   let relays: Record<string, number> = {};
@@ -331,10 +410,30 @@
   // V: the board in 2D ↔ 3D; P: the schematic ↔ the board. From the schematic both go back to the board as it was
   // last shown (2D or 3D).
   $effect(() => {
-    if (settings.view !== 'sch') settings.layer = settings.view;
+    if (settings.view === '2d' || settings.view === '3d') settings.layer = settings.view;
   });
-  const toggleLayer = () => (settings.view = schematic ? settings.layer : settings.view === '3d' ? '2d' : '3d');
-  const toggleSchematic = () => (settings.view = schematic ? settings.layer : 'sch');
+  /** Another look at the circuit: in the Program view its preview changes, and with the schematic the programs too. */
+  function lookAt(v: '2d' | '3d' | 'sch') {
+    if (!coding) return void (settings.view = v);
+    if (!takes(v === 'sch' ? doc.sch : doc.pcb)) return;
+    settings.preview = 'view';
+    settings.codeSch = v === 'sch';
+    if (v !== 'sch') settings.layer = v;
+  }
+  const toggleLayer = () => lookAt(schematic ? settings.layer : shown === '3d' ? '2d' : '3d');
+  const toggleSchematic = () => lookAt(schematic ? settings.layer : 'sch');
+  // The Program view shows its board from near, again when another one is chosen.
+  $effect(() => {
+    const id = coding && current.id;
+    if (board && id && !schematic) untrack(() => board!.focus?.(id, undefined, true));
+  });
+  const nets = $derived(coding ? circuitNets(plain) : new Map());
+  // The schematic shows how the programs set the boards' pins.
+  const pinStates = $derived.by(() => {
+    if (!schematic) return;
+    void result;
+    return new Map(programmable.flatMap((b) => Object.entries(sim.pinModes(b.id)).map(([pin, m]): [string, string] => [`${b.id}.${pin}`, m])));
+  });
   $effect(() => {
     if (!schematic) return;
     // Every part has its symbol, and no symbol is left of a part that went.
@@ -344,7 +443,7 @@
   // The other view shows other things: windows and selection end with a change of view.
   let shownSch: boolean | undefined;
   $effect.pre(() => {
-    if (shownSch !== undefined && shownSch !== schematic) (selected = null), (editing = null), (programFor = null), tool.cancel();
+    if (shownSch !== undefined && shownSch !== schematic) (selected = null), (editing = null), (programs = []), tool.cancel();
     shownSch = schematic;
   });
 
@@ -489,7 +588,7 @@
       snapshot();
       restore(d);
       // Another project: windows and measurements of the old one's parts would pass to parts of the same names.
-      (pinned = []), (programFor = null), (starting = false);
+      (pinned = []), (programs = []), (exporting = ''), (starting = false);
       guard(() => Object.values(sims).forEach((s) => s.reset()));
     },
     resetView: () => board?.resetView(),
@@ -523,14 +622,14 @@
   let partPicker: HTMLInputElement;
   let boardPicker: HTMLInputElement;
 
-  const viewName = $derived(schematic ? 'schematic' : settings.view === '3d' ? '3d' : 'board');
+  const viewName = $derived(schematic ? 'schematic' : shown === '3d' ? '3d' : 'board');
   /** The current view (without the selection) as PNG (data URL) or SVG text. */
   async function pictureOf(kind: 'png' | 'svg'): Promise<string | undefined> {
     selected = null;
     editing = null;
     board?.cancel();
     await tick();
-    if (settings.view === '3d') return kind === 'png' ? board?.exportPng?.() : undefined;
+    if (shown === '3d') return kind === 'png' ? board?.exportPng?.() : undefined;
     const pic = board?.exportPicture?.();
     if (!pic) return;
     return kind === 'svg' ? pic.svg : toPng(pic, 2);
@@ -554,6 +653,7 @@
         { group: tr('Export'), label: schematic ? tr('Export schematic as PNG') : viewName === '3d' ? tr('Export 3D view as PNG') : tr('Export board as PNG'), action: () => files.exportImage('png') },
         { group: tr('Export'), label: schematic ? tr('Export schematic as SVG') : viewName === '3d' ? tr('Export 3D view as SVG') : tr('Export board as SVG'), action: () => files.exportImage('svg'), disabled: viewName === '3d' },
         { group: tr('Export'), label: tr('Export SPICE netlist (.cir)'), action: () => files.exportSpice() },
+        { group: tr('Export'), label: tr('Export code to…'), action: openExportCode, disabled: !coded.length },
         { label: tr('Look at Gerber files…'), action: () => (gerberOpen = true) },
         { label: tr('Bill of materials…'), action: () => (bomOpen = true) },
         { label: files.copied ? tr('Link copied!') : tr('Copy link to this project'), action: () => files.copyLink() },
@@ -602,7 +702,7 @@
       items: [
         { label: tr('Options…'), action: () => (optionsOpen = true) },
         { label: settings.panel ? tr('Hide components') : tr('Show components'), action: () => (settings.panel = !settings.panel) },
-        { label: schematic ? tr`Show the board (${settings.layer.toUpperCase()})` : settings.view === '3d' ? tr('Switch to 2D view') : tr('Switch to 3D view'), key: 'V', action: toggleLayer },
+        { label: schematic ? tr`Show the board (${settings.layer.toUpperCase()})` : shown === '3d' ? tr('Switch to 2D view') : tr('Switch to 3D view'), key: 'V', action: toggleLayer },
         { label: schematic ? tr('Show the board') : tr('Show the schematic'), key: 'P', action: toggleSchematic },
         { label: tr('Reset view'), action: () => board?.resetView() },
         { sep: true, label: tr('Offline version…'), action: () => (offlineOpen = true) },
@@ -662,7 +762,7 @@
   }
   /** Does something on the 2D board, which is shown first. */
   function onBoard(f: () => void) {
-    if (!schematic) return f();
+    if (!schematic && !coding) return f();
     settings.view = settings.layer;
     tick().then(f);
   }
@@ -679,7 +779,7 @@
   const commands = (): Command[] => [
     ...menus.flatMap((m) => m.items.map((i): Command => ({ label: i.label, where: i.group ? `${m.label} · ${i.group}` : m.label, key: i.key, disabled: i.disabled, action: i.action }))),
     ...TOOLS.map((t): Command => ({ label: tr(t.name), where: tr('Drawing tools'), key: t.key, action: () => onBoard(() => tool.pick(t.id)) })),
-    ...OVERLAYS.filter((o) => o.views.includes(settings.view)).map((o): Command => ({ label: tr(o.name), where: tr('Overlays'), key: o.shortcut, action: () => (settings[o.key] = !settings[o.key]) })),
+    ...OVERLAYS.filter((o) => o.views.includes(shown)).map((o): Command => ({ label: tr(o.name), where: tr('Overlays'), key: o.shortcut, action: () => (settings[o.key] = !settings[o.key]) })),
     ...panels.filter((p) => p.action).map((p): Command => ({ label: p.label, where: tr('Panels'), disabled: p.disabled, action: p.action! })),
   ];
   /** Nothing gives current, so the speed of the simulation says nothing. */
@@ -693,11 +793,11 @@
     open: () => picker.click(),
     undo: doUndo,
     redo: doRedo,
-    toggleRunning: () => (settings.running = !settings.running),
+    toggleRunning,
     toggleSchematic,
     toggleLayer,
-    show: (v) => (settings.view = v),
-    boardKey: (e) => tool.key(e),
+    show,
+    boardKey: (e) => !coding && tool.key(e),
     nextLook: () => tool.nextLook(),
     selectAll: () => (schematic ? board?.key?.(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true })) : tool.selectAll()),
     toggleOverlay: (k) => (settings[k] = !settings[k]),
@@ -728,7 +828,36 @@
 <input bind:this={picker} type="file" accept=".json,application/json,{BOARD_FILES}" multiple hidden onchange={(e) => (files.open(e.currentTarget.files?.[0], [...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
 <input bind:this={partPicker} type="file" accept=".json,.lib,.cir,.mod,.sub,.sp,.spi,.spice,.txt,{LIB_FILES}" multiple hidden data-testid="import-part" onchange={(e) => (files.importParts([...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
 
-{#snippet program()}<div class="program-slot" use:adopt></div>{/snippet}
+{#snippet program(panel: string)}<div class="program-slot" bind:this={slots[panel.slice('program:'.length)]}></div>{/snippet}
+{#snippet drawn()}
+  {#if schematic}
+    <Schematic bind:this={board} {circuit} {result} {settings} {levels} states={pinStates} bind:selected bind:group={schGroup} {snapshot} {onedit} {onopen} {messages} />
+  {:else if shown === '3d'}
+    <!-- Three.js is loaded only when the 3D view is used. -->
+    {#await import('./components/Board3D.svelte') then { default: Board3D }}
+      <Board3D bind:this={board} {tool} {circuit} {result} bind:settings {levels} bind:selected {snapshot} {onedit} {onopen} {messages} {dark} />
+    {/await}
+  {:else}
+    <Board bind:this={board} {circuit} {result} {settings} {tool} {levels} bind:selected {snapshot} {onedit} {onopen} {messages} />
+  {/if}
+{/snippet}
+{#snippet preview()}
+  {@const states = settings.preview === 'states'}
+  <div class="preview-bar" role="group" aria-label={tr('Preview')}>
+    {#each [['2d', '2D', tr('The board from above, as it is drawn')], ['3d', '3D', tr('The board as it will look; everything can be drawn there too')], ['sch', tr('Schematic'), tr('The schematic, a circuit of its own with its own programs')]] as const as [v, name, tip] (v)}
+      {@const on = !states && shown === v}
+      <button aria-pressed={on} class:on title={tip} disabled={!takes(v === 'sch' ? doc.sch : doc.pcb)} onclick={() => lookAt(v)}>{name}</button>
+    {/each}
+    <button aria-pressed={states} class:on={states} title={tr('Only the pins of the microcontroller: how each is set, its level and voltage')} onclick={() => (settings.preview = 'states')}>{tr('States only')}</button>
+  </div>
+  <div class="preview" role="presentation" ondragover={(e) => e.preventDefault()}>
+    {#if states}
+      <PinStates insts={programmable.flatMap((b) => circuit.parts.find((p) => p.id === b.id) ?? [])} {sim} {result} {nets} />
+    {:else}
+      {@render drawn()}
+    {/if}
+  </div>
+{/snippet}
 {#snippet parts()}<PartsPanel bind:closed={settings.closedGroups} {add} library={(q) => openLibrary('parts', q)} remove={files.removeType} />{/snippet}
 
 <div class="app">
@@ -753,13 +882,13 @@
       </label>
     {/if}
     <span class="time" title={tr('Simulation time')}>t = {si(result.t, 's')}</span>
-    <button class="sim" title={settings.running ? tr('Pause the simulation') : tr('Run the simulation')} onclick={() => (settings.running = !settings.running)}>
-      {settings.running ? tr('❚❚ Pause') : tr('▶ Run')}
+    <button class="sim" title={halted ? tr('A program is stopped in the debugger: let it go on') : settings.running ? tr('Pause the simulation') : tr('Run the simulation')} onclick={toggleRunning}>
+      {halted ? tr('▶ Continue') : settings.running ? tr('❚❚ Pause') : tr('▶ Run')}
     </button>
     <button class="sim" title={tr('Reset the simulation (time 0, capacitors empty)')} onclick={resetSim}>{tr('↺ Reset')}</button>
     <LangPicker bind:value={settings.lang} />
   </MenuBar>
-  <TopBar bind:settings bind:overlaysOpen {panels} undo={doUndo} redo={doRedo} {canUndo} {canRedo} />
+  <TopBar bind:settings {show} programs={programmable.length > 0} bind:overlaysOpen {panels} undo={doUndo} redo={doRedo} {canUndo} {canRedo} />
   <main>
     {#if lesson && look}
       {#key lessonRun}
@@ -768,25 +897,19 @@
       {/key}
     {/if}
     {#if settings.nav}<Navigator circuit={plain} {result} {selected} {schematic} {tool} {find} {onedit} close={() => (settings.nav = false)} />{/if}
-    <div class="stage" role="presentation" ondragover={(e) => e.preventDefault()} ondrop={drop}>
-      {#if schematic}
-        <Schematic bind:this={board} {circuit} {result} {settings} {levels} bind:selected bind:group={schGroup} {snapshot} {onedit} {onopen} {messages} />
-      {:else if settings.view === '3d'}
-        <!-- Three.js is loaded only when the 3D view is used. -->
-        {#await import('./components/Board3D.svelte') then { default: Board3D }}
-          <Board3D bind:this={board} {tool} {circuit} {result} bind:settings {levels} bind:selected {snapshot} {onedit} {onopen} {messages} {dark} />
-        {/await}
-        <BoardTools {tool} bind:settings circuit={plain} {selected} {onedit} flat={false} />
+    <div class="stage" class:coding role="presentation" ondragover={(e) => e.preventDefault()} ondrop={drop}>
+      {#if coding}
+        <Ide bind:this={ide} boards={programmable} bind:current={() => current?.id ?? '', (id) => (programFor = id)} bind:codes bind:tools bind:layout={settings.ide} {preview} />
       {:else}
-        <Board bind:this={board} {circuit} {result} {settings} {tool} {levels} bind:selected {snapshot} {onedit} {onopen} {messages} />
-        <BoardTools {tool} bind:settings circuit={plain} {selected} {onedit} />
+        {@render drawn()}
+        {#if !schematic}<BoardTools {tool} bind:settings circuit={plain} {selected} {onedit} flat={shown !== '3d'} />{/if}
+        <ZoomBox zoom={(k) => board?.zoom?.(k)} fit={() => board?.resetView()} level={board?.level?.()} />
       {/if}
-      <ZoomBox zoom={(k) => board?.zoom?.(k)} fit={() => board?.resetView()} level={board?.level?.()} />
-      {#if starting}
+      {#if starting && !coding}
         <Start circuit={plain} {result} {schematic} {add} close={endSteps} example={() => ((paletteFirst = `${tr('Circuits')} `), (paletteOpen = true))} importBoard={() => boardPicker.click()} fromSchematic={!schematic && doc.sch.parts.length ? () => (syncOpen = true) : undefined} />
       {/if}
     </div>
-    <Dock panels={docked} bind:width={settings.programWidth} />
+    <Dock panels={docked} tabs={!coding} bind:width={settings.programWidth} />
   </main>
   {#key sim}<ScopeDock {circuit} {sim} t={result.t} {dark} {snapshot} {levels} />{/key}
 </div>
@@ -794,20 +917,22 @@
 {#each pinned.filter((w) => w.sch === schematic && editable(w.id)) as w (w.key)}
   <Inspector {circuit} {result} id={w.id} x={w.x} y={w.y} pinned series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (pinned = pinned.filter((o) => o !== w))} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} rename={renameOne} ids={group} choose={pick} onfoot={(id) => openLibrary('feet', '', id)} onpart={editPart} onswap={swap} tell={files.tell} />
 {/each}
-<div class="program-home">
-  <div class="program-box" class:docked={settings.programDocked} bind:this={programBox}>
-    {#if hasProgram}
-      {@const Pane = PART[circuit.parts.find((p) => p.id === programFor)!.type].program === 'hdl' ? HdlPane : ProgramPane}
-      <Pane {circuit} {sim} id={programFor!} {snapshot} close={() => (programFor = null)} docked={settings.programDocked} dock={() => ((settings.programDocked = !settings.programDocked), (programOpen = true))} />
-    {/if}
+{#each programs.filter((p) => programmable.some((b) => b.id === p.id)) as p (`${schematic} ${p.id}`)}
+  {@const Pane = PART[circuit.parts.find((q) => q.id === p.id)!.type].program === 'hdl' ? HdlPane : ProgramPane}
+  <div class="program-home">
+    <div class="program-box" class:docked={p.docked || coding} class:away={!p.docked && !p.open} use:into={coding ? codes[p.id] : slots[p.id]}>
+      <Pane bind:this={panes[p.id]} {circuit} {sim} {result} {nets} id={p.id} {snapshot}
+        frame={{ docked: p.docked || !p.open, big: coding, tools: coding && p.id === current.id ? tools : {}, show: (t) => ide?.show(t), run: () => (settings.running = true), boards: programmable, pick: (id) => openProgram(id, p.id), enlarge: () => ((programFor = p.id), show('code')), dock: () => dockProgram(p.id), close: () => closeProgram(p.id) }} />
+    </div>
   </div>
-</div>
+{/each}
 {#if editing && editable(editing.id)}
   {@const e = editing}
   <Inspector {circuit} {result} {...e} series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (editing = null)} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} rename={renameOne} ids={group} choose={pick} onfoot={(id) => ((editing = null), openLibrary('feet', '', id))} onpart={editPart} onswap={swap} tell={files.tell}
     pin={(x, y) => ((pinned = [...pinned, { id: e.id, x, y, key: ++pins, sch: schematic }]), (editing = null))} />
 {/if}
 
+<ExportCodeDialog bind:id={exporting} boards={coded} {panes} />
 <OptionsDialog bind:open={optionsOpen} bind:settings {resetSim} />
 
 <BomDialog bind:open={bomOpen} circuit={() => plain} name={files.name} tell={files.tell} />
@@ -826,7 +951,7 @@
   show={(part, where) => (where === 'sch' ? (settings.view = 'sch') : (settings.view = settings.layer), tick().then(() => (selected = part)))}
   put={(c, route, text) => onBoard(() => (snapshot(), (doc.pcb = c), tick().then(() => board?.resetView()), route ? tool.autorun() : files.tell(text)))}
   putBack={(c, text) => { settings.view = 'sch'; tick().then(() => (snapshot(), (doc.sch = c), files.tell(text))); }} />
-<SaveDialog bind:open={saveOpen} name={files.name} bind:format={settings.saveFormat} view={schematic ? tr('schematic') : viewName === '3d' ? tr('3D view') : tr('board')} noSvg={settings.view === '3d'} save={(name, format) => ((settings.saveFormat = format), files.save(name, format))} />
+<SaveDialog bind:open={saveOpen} name={files.name} bind:format={settings.saveFormat} view={schematic ? tr('schematic') : viewName === '3d' ? tr('3D view') : tr('board')} noSvg={shown === '3d'} save={(name, format) => ((settings.saveFormat = format), files.save(name, format))} />
 <ImportDialog bind:open={files.reportOpen} report={files.report} />
 <Palette bind:open={paletteOpen} {commands} first={paletteFirst} />
 <OfflineDialog bind:open={offlineOpen} />
@@ -835,11 +960,21 @@
 <style>
   .app { height: 100vh; display: flex; flex-direction: column; }
   /* Docked but folded away: the window waits here, unseen. */
-  .program-home > .program-box.docked { display: none; }
+  .program-home > .program-box:is(.docked, .away) { display: none; }
   .program-slot, .program-box.docked { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   main { position: relative; flex: 1; min-height: 0; display: flex; --dock-width: min(14.5rem, 70vw); --tab-width: 1.6rem; }
   /* The board's corner controls step aside from the panels' tabs. */
-  .stage { --tab-right: var(--tab-width); }
+  .stage:not(.coding) { --tab-right: var(--tab-width); }
+  /* The preview in the big Program view. */
+  .preview-bar { display: flex; flex-wrap: wrap; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--line); }
+  .preview-bar button { border-radius: 0; margin-left: -1px; padding: 0.2rem 0.6rem; font-size: 0.8rem; }
+  .preview-bar button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+  .preview-bar button:last-child { border-radius: 0 6px 6px 0; }
+  .preview-bar button.on { background: var(--accent); color: var(--on-accent); }
+  .preview-bar button:disabled { opacity: 0.45; cursor: default; }
+  /* Little room there: the schematic's help line is left to its own view. */
+  .preview :global(.hint) { display: none; }
+  .preview { position: relative; flex: 1; min-height: 0; overflow: hidden; }
   .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; }
   .failed { color: var(--error); font-size: 0.8rem; }
   .notice { font-size: 0.8rem; color: var(--muted); max-width: 40vw; min-width: 4rem; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

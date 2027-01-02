@@ -7,6 +7,7 @@ import { CHIP_KINDS, CHIP_INPUTS, CHIP_OUTPUTS } from './parts/logic';
 import { MCU_PINS } from './parts/mcu';
 import { NUCLEO_PINS } from './parts/nucleo';
 import { FPGA_PINS } from './parts/fpga';
+import type { Debugger } from './debug/types';
 import { ReplReader, engineElement, isMcuKind, ready, type McuKind } from './mcu';
 import { fitted, pinPositions, transformOf, type Circuit, type End, type PartInst, type Pt } from './circuit';
 import { nodesOf, type Nodes } from './nodes';
@@ -280,6 +281,30 @@ export class Sim {
   /** Crystals that a chip keeps going, and the cycles each has made since its chip started. */
   private crystals: Oscillator[] = [];
   private cycles = new Map<string, number>();
+  /** Boards whose program runs in the debugger (by part id). While one of them has stopped, time stands still. */
+  private debuggers = new Map<string, Debugger>();
+  /** Steps since the program stopped: one more is made, so that the circuit follows what its last line did to a pin. */
+  private still = 0;
+  /** Puts a board's program into the debugger, or (without one) lets the board run its own again. */
+  debug(partId: string, d?: Debugger) {
+    // (Started again, the same program counts as a new one only after the board had another.)
+    if (this.debuggers.delete(partId) && d) this.load(this.c);
+    if (d) this.debuggers.set(partId, d);
+    this.clearSerial(partId);
+    this.load(this.c);
+  }
+  /** Lets the stopped programs go on. */
+  resume() {
+    for (const d of this.debuggers.values()) if (d.stop) d.go('run');
+  }
+  /** The node a pin is on, as in `Result.v` and `Result.stats`. */
+  nodeOf(ref: string) {
+    return this.pinNode[ref] ?? ref;
+  }
+  get halted() {
+    for (const d of this.debuggers.values()) if (d.stop) return true;
+    return false;
+  }
   /** Called when a board's emulator has loaded and the circuit was loaded again (the app refreshes its view). */
   onMcuReady?: () => void;
 
@@ -313,6 +338,7 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
         const names = VARIADIC.has(el.kind) ? KIND_PINS[el.kind].slice(0, el.pins.length) : KIND_PINS[el.kind];
         // A current control (`ctrl`, `c0`… of controlled sources) names another element of the part by its index.
         let params: Record<string, unknown> = Object.fromEntries(Object.entries(el.params).map(([key, v]) => [key, /^(ctrl|c\d+)$/.test(key) && typeof v === 'number' ? `${inst.id}#${v}` : v]));
+        if (isMcuKind(el.kind)) params = { ...params, ...this.debuggers.get(inst.id)?.params };
         if (isMcuKind(el.kind) && !this.mcuReady.has(el.kind)) {
           // Its emulator is not loaded yet: the board stays off (no program) until it is, then the circuit loads again.
           params = { ...params, hex: '', script: '' };
@@ -354,6 +380,7 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
     );
     this.engine.setIntegrationMethod(smooth(this.comps) ? 'trap' : 'be');
     this.engine.load({ components: this.comps, wires } as Parameters<SimEngine['load']>[0]);
+    for (const [id, d] of this.debuggers) if (this.mcuReady.has(this.kindOf(id)!)) d.attach(this.board(`${id}#0`));
     this.engine.resetFailures(); // a fixed circuit gets a fresh LED; one still overloaded fails again at once
     this.kick(wires);
     this.wireModules();
@@ -530,6 +557,8 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
    *  short: time then passes more slowly and the page stays usable. */
   advance(dt: number, maxSteps = 100, budget = Infinity) {
     if (!this.live) return;
+    if (!this.halted) this.still = 0;
+    else if (this.still > 1) return;
     const until = performance.now() + budget;
     const n = Math.min(maxSteps, Math.max(1, Math.ceil(dt / this.maxStep - 1e-9)));
     const h = Math.min(dt / n, this.maxStep);
@@ -551,6 +580,11 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
       for (const [id, sweep] of this.sweeps) {
         const def = PART[this.c.parts.find((p) => p.id === id)!.type];
         sweep.sample(this.t, def.scope!.channels.map(([a, b]) => this.nodeV(`${id}.${a}`) - this.nodeV(`${id}.${b}`)));
+      }
+      if (this.debuggers.size) {
+        this.readSerial();
+        for (const d of this.debuggers.values()) d.poll();
+        if (this.halted && ++this.still > 1) break;
       }
     }
     this.readSerial();
@@ -754,6 +788,11 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
       for (const { from, on, delay } of module.emitter?.light() ?? []) for (const other of this.modules.values()) other.module.irLight?.(from, on, delay);
   }
 
+  private kindOf(partId: string): McuKind | undefined {
+    const el = this.c.parts.find((p) => p.id === partId);
+    const kind = el && PART[el.type].sim(el.p)[0]?.kind;
+    return kind && isMcuKind(kind) ? kind : undefined;
+  }
   /** The emulated board of an MCU element (engine internals: the engine keeps every board in `state.arduinos`). */
   private board(comp: string): McuInternals | undefined {
     return (this.engine as unknown as { state: { arduinos: Map<string, McuInternals> } }).state.arduinos.get(comp);
@@ -764,6 +803,7 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
     const add = (comp: string, text: string) => {
       if (!text) return;
       const id = comp.split('#')[0];
+      text = this.debuggers.get(id)?.heard?.(text) ?? text;
       this.serial[id] = ((this.serial[id] ?? '') + text).slice(-SERIAL_KEEP);
       this.serialCount += text.length;
     };

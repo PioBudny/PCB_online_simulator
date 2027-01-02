@@ -41,8 +41,10 @@
     levels?: Levels | null;
     /** The symbols selected together (two or more). */
     group?: string[];
+    /** How the programs of the microcontroller boards set their pins, by pin ("A1.d13"). */
+    states?: Map<string, string>;
   };
-  let { circuit, result, selected = $bindable(), snapshot, onedit, onopen, messages, settings, levels = null, group = $bindable([]) }: Props = $props();
+  let { circuit, result, selected = $bindable(), snapshot, onedit, onopen, messages, settings, levels = null, group = $bindable([]), states }: Props = $props();
   const logic = $derived(settings?.showVoltage ? levels : null);
   /** Logic level of a drawn net (by its first part pin). */
   const netLevel = (g: { pins: string[] }) => {
@@ -764,6 +766,19 @@
     {/each}
 
     <g class="overlay" aria-hidden="true">
+      <!-- The boards' pins that are set or connected: a lamp on the pin, and HIGH or LOW over an output. -->
+      {#each [...(states ?? [])] as [ref, m] (ref)}
+        {@const at = pins.get(ref)}
+        {@const v = result.pinV[ref] ?? 0}
+        {@const out = m.startsWith('out')}
+        {#if at && (out || m === 'input-pullup' || netOfPin.has(ref))}
+          <g class="state {m}" class:on={out ? m === 'out-high' : v > 1.6} data-state={ref}>
+            <circle class="halo" cx={at.p.x} cy={at.p.y} r="0.6" />
+            <circle class="lamp" cx={at.p.x} cy={at.p.y} r="0.26" />
+            {#if out}<text x={at.p.x - at.d.x * 0.5} y={at.p.y - 0.4} text-anchor="middle">{m === 'out-high' ? 'H' : 'L'}</text>{/if}
+          </g>
+        {/if}
+      {/each}
       {#if logic}
         {#each logic.plan.pins as cp (cp.key)}
           {@const at = pins.get(cp.key)}
@@ -889,6 +904,14 @@
 </div>
 
 <style>
+  .state { --c: #22a7c9; pointer-events: none; }
+  .state.out-low { --c: #3b6fd4; }
+  .state.out-high { --c: #ef3b2d; }
+  .state.input.on, .state.input-pullup.on, .state.input-pulldown.on { --c: #2fbf5b; }
+  .state .lamp { fill: var(--c); }
+  .state .halo { fill: var(--c); opacity: 0; }
+  .state.on .halo { opacity: 0.4; }
+  .state text { font: 700 0.55px sans-serif; fill: var(--c); paint-order: stroke; stroke: var(--stage); stroke-width: 0.15; }
   .wrap { position: absolute; inset: 0; background: var(--stage); --ink: var(--fg); --wire: #2f7d3b; --sel: var(--accent); }
   :global([data-theme='dark']) .wrap { --wire: #74c47f; }
   svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }

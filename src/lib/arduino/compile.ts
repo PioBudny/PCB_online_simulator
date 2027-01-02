@@ -16,7 +16,8 @@ export type Toolchain = {
 
 /** A compiler message at a line of the sketch (line 0: not at a line, e.g. from the linker). */
 export type Diagnostic = { line: number; col: number; kind: 'error' | 'warning' | 'note'; text: string };
-export type Result = { hex: string; flash: number; ram: number; diagnostics: Diagnostic[] } | { hex: null; diagnostics: Diagnostic[] };
+/** `elf`: the program with its debug information (when compiled for the debugger). */
+export type Result = { hex: string; flash: number; ram: number; diagnostics: Diagnostic[]; elf?: Uint8Array } | { hex: null; diagnostics: Diagnostic[] };
 
 /** Program memory left for the sketch next to the Nano's bootloader, and its RAM. */
 export const FLASH = 32256;
@@ -119,11 +120,22 @@ const INCLUDES = ['/sysroot/gcc/include', '/sysroot/avr/include'].flatMap((d) =>
   .concat(['/arduino/core', '/arduino/variant', '/arduino/libraries/Wire/src', '/arduino/libraries/SPI/src', '/libraries/Servo/src', '/libraries/displays'].flatMap((d) => ['-I', d]));
 const CXXFLAGS = ['-mn-flash=1', '-mno-skip-bug', '-mmcu=avr5', '-Os', '-std=gnu++11', '-fpermissive', '-fno-exceptions', '-fno-threadsafe-statics', '-fno-rtti', '-fno-enforce-eh-specs', '-ffunction-sections', '-fdata-sections'];
 
-/** Compiles a sketch; `hex` is null when it has errors (in `diagnostics`). */
-export async function compile(src: string, tc: Toolchain): Promise<Result> {
+/** Compiles a sketch; `hex` is null when it has errors (in `diagnostics`). For the debugger it gets debug information
+ *  and is optimized only as far as its lines and variables stay (at most -Og, as PlatformIO does), if it then still fits. */
+export async function compile(src: string, tc: Toolchain, debug = false): Promise<Result> {
+  if (!debug) return build(src, tc, CXXFLAGS);
+  const flags = [...CXXFLAGS, '-g', '-gdwarf-2'];
+  // Without any optimization every variable lasts as long as its function. Libraries count on some (their exact delays).
+  for (const level of /^\s*#\s*include/m.test(src) ? ['-Og'] : ['-O0', '-Og']) {
+    const r = await build(src, tc, [...flags, level]);
+    if (r.hex !== null || !r.diagnostics.some((d) => !d.line)) return r;
+  }
+  return build(src, tc, flags);
+}
+async function build(src: string, tc: Toolchain, flags: string[]): Promise<Result> {
   const log: string[] = [];
   const headers = [...tc.files].filter(([p]) => !/^\/(objects|libs|ldscripts)\//.test(p));
-  const asm = await run(tc, 'cc1plus', ['-quiet', '-imultilib', 'avr5', ...DEFINES, ...INCLUDES, '/b/sketch.cpp', ...CXXFLAGS, '-o', '/b/sketch.s'], [...headers, ['/b/sketch.cpp', toCpp(src)]], '/b/sketch.s', log);
+  const asm = await run(tc, 'cc1plus', ['-quiet', '-imultilib', 'avr5', ...DEFINES, ...INCLUDES, '/b/sketch.cpp', ...flags, '-o', '/b/sketch.s'], [...headers, ['/b/sketch.cpp', toCpp(src)]], '/b/sketch.s', log);
   const fail = () => {
     const d = diagnostics(log);
     if (!d.some((x) => x.kind === 'error')) d.push({ line: 0, col: 0, kind: 'error', text: log.filter(Boolean).slice(-3).join(' ') || 'The compiler stopped without a message.' });
@@ -148,7 +160,7 @@ export async function compile(src: string, tc: Toolchain): Promise<Result> {
   const diags = diagnostics(log);
   if (flash > FLASH) return { hex: null, diagnostics: [...diags, { line: 0, col: 0, kind: 'error', text: `The program needs ${flash} bytes of program memory; the Nano has ${FLASH}.` }] };
   if (ram > RAM) return { hex: null, diagnostics: [...diags, { line: 0, col: 0, kind: 'error', text: `Global variables need ${ram} bytes of RAM; the Nano has ${RAM}.` }] };
-  return { hex, flash, ram, diagnostics: diags };
+  return { hex, flash, ram, diagnostics: diags, ...(flags !== CXXFLAGS && { elf }) };
 }
 
 /** RAM taken by global variables: the sizes of the ELF's .data and .bss sections. */

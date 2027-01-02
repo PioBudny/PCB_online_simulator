@@ -1313,13 +1313,15 @@ export class Scene3D {
   }
 
   /** Turns the camera to look at a part or a wire (problems list), keeping its distance and angle. */
-  focus(id: string, at?: Pt) {
+  focus(id: string, at?: Pt, close = false) {
     const obj = this.built.get(id)?.obj;
     if (!obj && !at) return;
-    const center = at ? V(at.x, at.y, 0) : new THREE.Box3().setFromObject(obj!).getCenter(new THREE.Vector3());
+    const box = new THREE.Box3();
+    const center = at ? V(at.x, at.y, 0) : box.setFromObject(obj!).getCenter(new THREE.Vector3());
     const shift = center.clone().sub(this.controls.target);
     this.controls.target.add(shift);
     this.camera.position.add(shift);
+    if (close && !at) this.camera.position.sub(center).setLength(box.getSize(new THREE.Vector3()).length() * 2.6).add(center);
     this.controls.update();
   }
 
