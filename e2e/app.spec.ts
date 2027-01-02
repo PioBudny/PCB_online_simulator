@@ -4,28 +4,52 @@ import lz from 'lz-string';
 import { PART } from '../src/lib/parts';
 import type { PartInst } from '../src/lib/circuit';
 import { bodyBox, footprintOf } from '../src/lib/pcb/footprints';
-import { addPart, at, cable, clickPad, drag, menu, openDoc, panel, panelClick, tracks } from './helpers';
+import { addPart, at, cable, clickPad, copiedLink, drag, menu, openDoc, panel, panelClick, tracks } from './helpers';
 
 test('link restores the circuit', async ({ page, context }) => {
   await page.goto('/');
   await menu(page, 'Circuits', 'Potentiometer dimmer');
   await expect(page.locator('[data-part="RV1"]')).toBeVisible();
-  await page.waitForTimeout(600); // the link updates with a delay
+  const link = await copiedLink(page);
+  await menu(page, 'File', 'New');
+  await expect(page.locator('[data-part]')).toHaveCount(0);
   const other = await context.newPage();
-  await other.goto(page.url());
+  await other.goto(link);
+  await expect(other.locator('[data-part="RV1"]')).toBeVisible();
+  // The address is short again, and the project stays after a reload.
+  expect(new URL(other.url()).hash).toBe('');
+  await other.reload();
   await expect(other.locator('[data-part="RV1"]')).toBeVisible();
 });
 
 test('pasting another link into the same tab loads it', async ({ page }) => {
   await page.goto('/');
   await menu(page, 'Circuits', 'Transistor switch');
-  await page.waitForTimeout(600);
-  const url = page.url();
+  const url = await copiedLink(page);
   await menu(page, 'File', 'New');
   await expect(page.locator('[data-part]')).toHaveCount(0);
-  await page.waitForTimeout(600);
   await page.goto(url);
   await expect(page.locator('[data-part="Q1"]')).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+});
+
+test('a link cut short says so and keeps the open or the last project', async ({ page, context }) => {
+  await page.goto('/');
+  await menu(page, 'Circuits', 'Transistor switch');
+  await page.waitForTimeout(700); // the autosave follows with a delay
+  const url = await copiedLink(page), told = (p: typeof page) => expect(p.getByText('This link is damaged or incomplete')).toBeVisible();
+  await page.goto(url.slice(0, -40));
+  await told(page);
+  await expect(page.locator('[data-part="Q1"]')).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+  const other = await context.newPage();
+  await other.goto(url.slice(0, -40));
+  await told(other);
+  await expect(other.locator('[data-part="Q1"]')).toBeVisible();
+  await other.waitForTimeout(700);
+  await other.goto('about:blank');
+  await other.goto('/');
+  await expect(other.locator('[data-part="Q1"]')).toBeVisible();
 });
 
 test('holding the button lights the LED in the transistor example', async ({ page }) => {
@@ -101,7 +125,7 @@ test('components panel: slides out and in, remembers it, drag a part onto the bo
   await page.goto('/');
   const svg = page.getByRole('application', { name: 'Board' });
   const open = (await svg.boundingBox())!.width;
-  const handle = panel(page).getByRole('button', { name: /Components/ });
+  const handle = page.getByRole('button', { name: /^(Show|Hide) components$/ });
   await handle.click();
   await expect(handle).toHaveAttribute('aria-expanded', 'false');
   await expect.poll(async () => (await svg.boundingBox())!.width).toBeGreaterThan(open + 100);
@@ -224,7 +248,7 @@ test('scopes: view a part and a net in scope panes, combine them, keep them in t
   await expect(scope(1)).toContainText('R1.b');
   // The board gets less room, the page does not scroll.
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
-  // The link keeps the scopes.
+  // A reload keeps the scopes.
   await page.waitForTimeout(600);
   await page.goto(page.url());
   await expect(scope(1)).toContainText('R1.b');

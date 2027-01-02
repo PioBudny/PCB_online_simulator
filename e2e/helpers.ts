@@ -61,6 +61,12 @@ export const menu = async (page: Page, top: string, item: string) => {
   for (let k = 0; !(await target.isVisible()) && k < (await groups.count()); k++) await groups.nth(k).hover();
   await target.click();
 };
+/** The link that File → Copy link to this project puts on the clipboard. */
+export const copiedLink = async (page: Page) => {
+  await page.evaluate(() => (navigator.clipboard.writeText = async (text) => void (document.documentElement.dataset.copied = text)));
+  await menu(page, 'File', 'Copy link');
+  return (await page.locator('html').getAttribute('data-copied'))!;
+};
 export const panel = (page: Page) => page.getByRole('complementary', { name: 'Components' });
 export const addPart = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true }).click();
 /** Clicks a panel point (panel units: x from the left edge, y up from the bottom) of an instrument `width` wide. */

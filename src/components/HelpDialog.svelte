@@ -21,7 +21,9 @@
         <li>{@html tr('<b>Turn, turn over, delete:</b> select and press R, F (the other side of the board) or Del.')}</li>
         <li>{@html tr('<b>Buttons and switches:</b> hold the mouse on a push button; click a slide switch or a lever of a DIP switch (also in 3D and in the schematic).')}</li>
         <li>{@html tr('<b>Circuits menu:</b> ready-made boards to start from, in groups; point at a group to open it. In the schematic it lists the circuits that have a drawn schematic.')}</li>
+        <li>{@html tr('<b>Lessons</b> lead step by step from a schematic through the board and its rules to the files for the maker. The steps tick themselves off; a hint and a solution are at hand.')}</li>
         <li>{@html tr('<b>Board and schematic</b> are two circuits of one project, each running on its own. Board → Schematic and board shows how they differ and carries the parts, values and connections of the schematic over to the board.')}</li>
+        <li>{@html tr('<b>Check of the schematic:</b> the problems button also says which pins were forgotten, which supplies or outputs are joined, and which labels lead nowhere. ✕ Not connected marks the pins that stay free on purpose. What you change on the board can be carried back: Board → Schematic and board → The board is right.')}</li>
       </ul>
     </details>
     <details>
@@ -66,6 +68,7 @@
         <li>{@html tr('<b>Signal generator:</b> waveform, frequency, amplitude, offset and phase with the softkeys, the knob or the keypad; the duty cycle of a square wave in its window (right-click).')}</li>
         <li>{@html tr('<b>Front panels work:</b> click a button (waveform, Output, ON, RUN/STOP, AUTOSET…). Turn a knob with the mouse wheel over it (up turns it clockwise); potentiometers turn the same way by their rotor. The power supply and the generator have keypads: type a value (also on your keyboard while the instrument is selected), then V, A, k or ↵.')}</li>
         <li>{@html tr('<b>Property windows:</b> right-click a part, a track, a wire or the board. Drag a window by its title; the pin keeps it open while you work.')}</li>
+        <li>{@html tr('<b>Phone or tablet:</b> touch and hold a part, a track or a wire to open its window (a push button is pressed instead). Pinch with two fingers to zoom and move the view.')}</li>
       </ul>
     </details>
     <details>
@@ -113,23 +116,26 @@
         <li>{@html tr('<b>Problems:</b> the ⚠ counter in the menu bar lists errors, warnings and notes (a missing resistor, a circuit that is not closed, a chip without power, a floating input, a short circuit…): what is wrong and how to fix it; click one to select the part it is about.')}</li>
         <li>{@html tr('<b>Burnt parts:</b> an LED with too much current, or a resistor far over its rating, burns out: it gets a smoke mark with the reason. Once the circuit is fixed, the part works again.')}</li>
         <li>{@html tr('<b>Scopes:</b> right-click a part, a track or a wire and choose View in scope: a pane at the bottom plots its voltage (solid) and current (dashed). For a chip, pick one of its pins. The ⋯ menu of a pane sets the time span, the scale, combines panes and removes them; drag the bar above the panes to resize them.')}</li>
+        <li>{@html tr('<b>Measuring:</b> the ⋯ menu of a pane also shows measured values (mean, RMS, frequency, phase, distortion) and the spectrum (FFT), and saves a picture or the data. Auto fits the time span to the signal. Click the plot to leave a cursor there, a second time for another one and the difference between them.')}</li>
+        <li>{@html tr('<b>Analyses</b> (Board menu): the frequency response (Bode), a signal from power-on or a settled value, once, for several values of a part, or with random tolerances (Monte Carlo).')}</li>
         <li>{@html tr("<b>Logic channels:</b> in a scope's ⋯ menu, Logic channels shows each trace as a digital channel (1, 0, undefined X, floating Z), with the thresholds of the chips on its net. Move the mouse over it to read every channel at that moment.")}</li>
       </ul>
     </details>
     <details>
       <summary>{tr('Files, sharing and your own parts')}</summary>
       <ul>
-        <li>{@html tr('<b>Share:</b> the whole project is in the page address. File → Copy link.')}</li>
+        <li>{@html tr('<b>Share:</b> File → Copy link. The link holds the whole project.')}</li>
         <li>{@html tr('<b>Offline:</b> after one visit with internet the page works without it. Options → Offline version… installs it as an app with its own window and icon.')}</li>
         <li>{@html tr('<b>Save:</b> the project stays in the browser for next time. File → Save (Ctrl+S) writes a <code>.pcb.json</code> file, a PNG or SVG picture, a SPICE netlist or the bill of materials; File → Open file (Ctrl+O) or dropping a file on the page loads it.')}</li>
         <li>{@html tr('<b>Version history:</b> File → Version history… lists older versions of the projects you changed in this browser: one every few minutes and one whenever you open another project. Open one to go back to it.')}</li>
         <li>{@html tr('<b>Insert a saved project:</b> File → Insert saved project… adds a <code>.pcb.json</code> file to the open one, to the right, with its tracks and instruments. Undo takes it out again.')}</li>
-        <li>{@html tr('<b>Boards from KiCad and Altium:</b> File → Import board (KiCad, Altium)… opens a <code>.kicad_pcb</code> or a binary <code>.PcbDoc</code> file with its outline, up to eight copper layers, areas, texts and parts. Parts the simulator knows by their value or number work; the others have only their pads. A window lists what was left out.')}</li>
+        <li>{@html tr('<b>Boards from KiCad and Altium:</b> File → Import board or schematic (KiCad, Altium)… opens a <code>.kicad_pcb</code> or a binary <code>.PcbDoc</code> file with its outline, up to eight copper layers, areas, texts and parts. Parts the simulator knows by their value or number work; the others have only their pads. A window lists what was left out.')}</li>
+        <li>{@html tr('<b>Schematics from KiCad:</b> the same window opens <code>.kicad_sch</code> files. Choose all sheets of the project at once, or a ZIP of it; with the <code>.kicad_pcb</code> file among them the board comes too. Parts keep their values and places, and the wires are drawn again. Sources of KiCad’s simulator become power supplies and generators.')}</li>
         <li>{@html tr('<b>Having it made:</b> File → Files for production… makes the Gerber, drill and position files and a parts list in one ZIP, ready for a board maker.')}</li>
         <li>{@html tr('<b>Checking the files:</b> File → Look at Gerber files… reads the production files back and draws them layer by layer, also files and ZIPs of other programs.')}</li>
         <li>{@html tr('<b>Sheets:</b> on the schematic, <i>Selection to a sheet</i> moves the selected symbols to a sheet of their own; what stays is a block with a pin for each net that crosses. Double-click opens it, right-click names it, adds ports or unpacks it. Grounds and supply labels are the same net on every sheet.')}</li>
         <li>{@html tr('<b>3D model:</b> File → Export a 3D model (STEP) makes the board with its parts as solids for mechanical programs such as FreeCAD or Fusion.')}</li>
-        <li>{@html tr('<b>On to KiCad:</b> File → Export a KiCad project makes a ZIP with the board, its rules and the schematic, for KiCad 8 or newer.')}</li>
+        <li>{@html tr('<b>On to KiCad:</b> File → Export a KiCad project makes a ZIP with the board, its rules (those of classes, layers and rooms too), the schematic and a library of the symbols and footprints KiCad does not have, for KiCad 8 or newer.')}</li>
         <li>{@html tr('<b>Bill of materials:</b> File → Bill of materials… lists every part to buy, the board, wires and instruments, as CSV, text or print.')}</li>
         <li>{@html tr('<b>Finding parts:</b> type in the search box at the top of the components panel: a kind (diode, transistor, amplifier) or a part number (1N4148, BC547, TL072). Right-click a part for its window: <b>Model</b> picks the real part (or Generic, with its own settings), the badge says how close the model is, and <i>Not simulated</i> lists what it leaves out.')}</li>
         <li>{@html tr('<b>Models and cases:</b> the panel has one entry for a kind of part. A click places a general one; right-click it to choose the model and the case first. The window of a placed part (right-click) changes both later, and says when the pins are different.')}</li>
@@ -165,6 +171,7 @@
         <dt>G</dt><dd>{tr('next grid')}</dd>
         <dt>Shift+Z</dt><dd>{tr('3D models of the parts on or off (in 2D: their outlines)')}</dd>
         <dt>Shift+F</dt><dd>{tr('look at the board from below')}</dd>
+        <dt>Shift+Alt</dt><dd>{tr('and a drag: a lasso round what is selected (a plain Shift: a box)')}</dd>
         <dt>{tr('Arrows')}</dt><dd>{tr('move the selected parts')}</dd>
         <dt>{tr('Ctrl+A')}</dt><dd>{tr('select everything')}</dd>
         <dt>0–9 . V A k ↵</dt><dd>{tr('keypad of the selected power supply or generator')}</dd>

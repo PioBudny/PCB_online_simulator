@@ -6,6 +6,7 @@ import { toBoard } from '../circuit';
 import { footprintOf, offBoard, type Pad } from './footprints';
 import { Index, at, boxOf, dist, gap, inside, midway, segSeg, toSeg, type Box, type Shape } from './geom';
 import { edgeOf } from './edge';
+import { Network } from './raster';
 import { textLines } from './strokes';
 import { squares } from './stack';
 import { dropsOf, type Drop } from './teardrop';
@@ -272,7 +273,7 @@ export const covers = (f: Fill, p: Pt) => inside(p, f.outer) && !f.holes.some((h
 // ---- currents in the tracks ----
 
 /** One node with tracks: its joints, the track pieces between them and the solved network. */
-type Mesh = { pieces: Piece[]; n: number; pads: Map<string, number>; inv: Float64Array | null; m: number };
+type Mesh = { pieces: Piece[]; n: number; pads: Map<string, number>; net: Network; /** The last potentials: the next ones are near them. */ v: Float64Array };
 export type Flow = Piece & { i: number };
 
 function meshesOf(cu: Copper): Mesh[] {
@@ -339,34 +340,17 @@ function meshesOf(cu: Copper): Mesh[] {
     for (const x of pieces as (Piece & { p: number; q: number })[]) (x.u = id(x.p)), (x.v = id(x.q));
     const pads = new Map([...firstPad].map(([ref, k]) => [ref, id(k)]));
     const live = pieces.filter((x) => x.u !== x.v);
-    out.push({ pieces: live, n: num.size, m: num.size - 1, pads, inv: solve(num.size, live) });
+    out.push({ pieces: live, n: num.size, pads, net: network(num.size, live), v: new Float64Array(num.size) });
   }
   return out;
 }
 
-/** Inverse of the conductance matrix with the last joint as reference (null when there is nothing to solve). */
-function solve(n: number, pieces: Piece[]): Float64Array | null {
-  const m = n - 1;
-  if (m < 1 || m > 900) return null;
-  const a = new Float64Array(m * m), inv = new Float64Array(m * m);
-  for (let i = 0; i < m; i++) inv[i * m + i] = 1;
-  for (const p of pieces) {
-    const g = p.w / (p.sq * dist(p.a, p.b));
-    for (const [x, y] of [[p.u, p.v], [p.v, p.u]]) if (x < m) { a[x * m + x] += g; if (y < m) a[x * m + y] -= g; }
-  }
-  // Gauss–Jordan; a joint nothing leads to (all its pieces short-circuited) gets a small leak instead of a zero pivot.
-  for (let k = 0; k < m; k++) {
-    if (a[k * m + k] < 1e-9) a[k * m + k] += 1;
-    const d = 1 / a[k * m + k];
-    for (let j = 0; j < m; j++) (a[k * m + j] *= d), (inv[k * m + j] *= d);
-    for (let i = 0; i < m; i++) {
-      const f = a[i * m + k];
-      if (i === k || !f) continue;
-      for (let j = k; j < m; j++) a[i * m + j] -= f * a[k * m + j];
-      for (let j = 0; j < m; j++) if (inv[k * m + j]) inv[i * m + j] -= f * inv[k * m + j];
-    }
-  }
-  return inv;
+/** The conductances between the joints; what does not add up to nothing leaves at the last joint. */
+function network(n: number, pieces: Piece[]): Network {
+  const net = new Network(n);
+  for (const p of pieces) net.join(p.u, p.v, p.w / (p.sq * dist(p.a, p.b)));
+  net.leak[n - 1] = 1 / SQUARE;
+  return net;
 }
 
 /** The shortest way along the middle of the tracks of a node from one pad to another (mm), its changes of layer counted with
@@ -418,13 +402,12 @@ function walk(cu: Copper, list: Item[], from: string, to: string, deep: (mask: n
 export function trackFlows(cu: Copper, into: Record<string, number>): Flow[] {
   cu.meshes ??= meshesOf(cu);
   const out: Flow[] = [];
-  for (const { pieces, n, m, pads, inv } of cu.meshes) {
+  for (const { pieces, n, pads, net, v } of cu.meshes) {
     const src = new Float64Array(n);
     let most = 0;
     for (const [ref, j] of pads) { src[j] += into[ref] ?? 0; most = Math.max(most, Math.abs(into[ref] ?? 0)); }
-    if (!inv || most < 1e-9) { for (const p of pieces) out.push({ ...p, i: 0 }); continue; }
-    const v = new Float64Array(n);
-    for (let j = 0; j < m; j++) if (src[j]) for (let i = 0; i < m; i++) v[i] += inv[i * m + j] * src[j];
+    if (most < 1e-9) { for (const p of pieces) out.push({ ...p, i: 0 }); continue; }
+    net.solve(src, v);
     // What is left of the solver's rounding is no current.
     const tiny = Math.max(1e-7, most * 1e-4);
     for (const p of pieces) {

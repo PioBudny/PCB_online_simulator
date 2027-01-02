@@ -40,7 +40,7 @@ export function validateFootprint(data: unknown): FpFile {
   };
 }
 
-const hash = (s: string) => { let [a, b] = [0x811c9dc5, 0x1b873593]; for (let k = 0; k < s.length; k++) { const c = s.charCodeAt(k); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995); } return ((a >>> 0).toString(36) + (b >>> 0).toString(36)).slice(0, 12); };
+export const hash = (s: string) => { let [a, b] = [0x811c9dc5, 0x1b873593]; for (let k = 0; k < s.length; k++) { const c = s.charCodeAt(k); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995); } return ((a >>> 0).toString(36) + (b >>> 0).toString(36)).slice(0, 12); };
 export const idOf = (f: FpFile) => `own-${hash(JSON.stringify(f))}`;
 
 const known = new Map<string, FpFile>(), listeners = new Set<() => void>();

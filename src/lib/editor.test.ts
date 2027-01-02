@@ -51,4 +51,12 @@ describe('History', () => {
     expect([h.undo('6'), h.undo('5'), h.undo('4'), h.undo('3')]).toEqual(['5', '4', '3', undefined]);
     expect([h.redo('3'), h.redo('4'), h.redo('5'), h.redo('6')]).toEqual(['4', '5', '6', undefined]);
   });
+
+  it('keeps fewer steps of a large circuit, but always the last one', () => {
+    const h = new History(50, 5);
+    for (const s of ['aa', 'bb', 'cc', 'dddddddd']) h.push(s);
+    expect([h.undo('e'), h.undo('d')]).toEqual(['dddddddd', undefined]);
+    for (const s of ['aa', 'bb', 'cc']) h.push(s);
+    expect([h.undo('e'), h.undo('d'), h.undo('c')]).toEqual(['cc', 'bb', undefined]);
+  });
 });

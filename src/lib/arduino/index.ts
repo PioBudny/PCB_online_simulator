@@ -13,6 +13,13 @@ export function compileSketch(src: string): Promise<Result | { failed: string }>
       waiting.get(e.data.id)?.(e.data.failed ? { failed: e.data.failed } : e.data.result);
       waiting.delete(e.data.id);
     };
+    // Its file did not come (no internet, or an old page after a new version): the next compile starts another one.
+    worker.onerror = (e) => {
+      for (const done of waiting.values()) done({ failed: e.message || 'worker' });
+      waiting.clear();
+      worker?.terminate();
+      worker = null;
+    };
   }
   const id = ++next;
   worker.postMessage({ id, src });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { autoIndent } from '../lib/indent';
   import { floating } from '../lib/windows';
   import { tr } from '../lib/i18n';
   import { nameOf } from '../lib/parts/names';
@@ -12,8 +13,8 @@
 
   // The Program window of a microcontroller board: its program (a MicroPython editor for the Picos and the STM32, an Arduino sketch
   // compiled here in the browser for the Nano, or a .hex file from the Arduino IDE) and the serial monitor.
-  type Props = { circuit: Circuit; sim: Sim; id: string; snapshot: () => void; close: () => void };
-  let { circuit, sim, id, snapshot, close }: Props = $props();
+  type Props = { circuit: Circuit; sim: Sim; id: string; snapshot: () => void; close: () => void; docked: boolean; dock: () => void };
+  let { circuit, sim, id, snapshot, close, docked, dock }: Props = $props();
 
   const inst = $derived(circuit.parts.find((p) => p.id === id));
   const def = $derived(inst && PART[inst.type]);
@@ -172,11 +173,12 @@
   }
   const keydown = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') (e.preventDefault(), run());
+    else autoIndent(e, '    ');
   };
 </script>
 
 {#if inst && def}
-  <section class="program" use:floating={{ key: 'program' }} class:wide={tab === 'blocks'} aria-label={tr`Program of ${inst.id}`}>
+  <section class="program" use:floating={{ key: 'program', docked }} class:docked class:wide={tab === 'blocks'} aria-label={tr`Program of ${inst.id}`}>
     <header>
       <h2>{nameOf(def)} <small>{inst.id}</small></h2>
       <div class="tabs" role="group" aria-label={tr('Program as')}>
@@ -187,7 +189,8 @@
         <option value="" disabled>{tr('Examples…')}</option>
         {#each examples as ex, k}<option value={k}>{tr(ex.name)}</option>{/each}
       </select>
-      <button class="icon" data-min title={tr('Minimize')} aria-label={tr('Minimize')}>−</button>
+      <button class="icon" title={docked ? tr('Make it a window again') : tr('Dock to the side')} aria-label={docked ? tr('Make it a window again') : tr('Dock to the side')} onclick={dock}>{docked ? '❐' : '◧'}</button>
+      {#if !docked}<button class="icon" data-min title={tr('Minimize')} aria-label={tr('Minimize')}>−</button>{/if}
       <button class="icon" title={tr('Close')} aria-label={tr('Close')} onclick={close}>×</button>
     </header>
 
@@ -214,9 +217,11 @@
       {:else}
         <button class="primary" onclick={run} disabled={busy || !draft.trim()} title={tr('Compile the sketch and upload it to the board (Ctrl+Enter)')}>{busy ? tr('Compiling…') : tr('▶ Compile and upload')}</button>
         <label class="file">{tr('Load .hex…')}<input type="file" accept=".hex,.ihx" onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) loadHex(f); }} /></label>
-        <span class="note">{status || (changed ? tr('Changed: not on the board yet.') : tr`Running: ${inst.p.program}.`)} {tr('C++ as in the Arduino IDE, or plain C with its own main(); libraries: Servo, Wire, SPI, LiquidCrystal, LiquidCrystal_I2C, Adafruit_GFX, Adafruit_SSD1306, Adafruit_SH110X, Adafruit_SSD1351, Adafruit_ST7735, OneWire, DallasTemperature, DHT, Adafruit_BMP280, Adafruit_BME280, Adafruit_INA219, RTClib, SD, Keypad, Stepper, Adafruit_NeoPixel, LedControl, HX711, IRremote.')}</span>
+        <span class="note">{status || (changed ? tr('Changed: not on the board yet.') : tr`Running: ${inst.p.program}.`)}</span>
+        
       {/if}
     </div>
+    {#if !python}<details class="about note"><summary>{tr('Language and libraries')}</summary>{tr('C++ as in the Arduino IDE, or plain C with its own main(); libraries: Servo, Wire, SPI, LiquidCrystal, LiquidCrystal_I2C, Adafruit_GFX, Adafruit_SSD1306, Adafruit_SH110X, Adafruit_SSD1351, Adafruit_ST7735, OneWire, DallasTemperature, DHT, Adafruit_BMP280, Adafruit_BME280, Adafruit_INA219, RTClib, SD, Keypad, Stepper, Adafruit_NeoPixel, LedControl, HX711, IRremote.')}</details>{/if}
     {#if diags.length}
       <ul class="diags" aria-label={tr('Compiler messages')}>
         {#each diags as d}<li class={d.kind}><button onclick={() => goTo(d.line)} disabled={!d.line}>{d.line ? tr`Line ${d.line}: ` : ''}{d.kind === 'error' ? '' : tr(d.kind) + ': '}{tr(d.text)}</button></li>{/each}
@@ -242,6 +247,10 @@
 
 <style>
   .program { position: fixed; z-index: 14; right: 0.8rem; bottom: 0.8rem; width: min(34rem, calc(100vw - 1.6rem)); height: min(36rem, calc(100vh - 6rem)); display: flex; flex-direction: column; gap: 0.4rem; box-sizing: border-box; padding: 0.5rem 0.7rem 0.7rem; background: var(--surface); border: 1px solid var(--control-line); border-radius: 8px; box-shadow: 0 6px 20px var(--shadow); font-size: 0.9rem; }
+  /* In the panel at a side: no frame of its own, the rows wrap rather than being cut. */
+  .program.docked { position: static; flex: 1; min-height: 0; width: auto; height: auto; overflow: auto; border: none; border-radius: 0; box-shadow: none; }
+  .docked header, .docked .bar, .docked .pins-head { flex-wrap: wrap; }
+  .docked header h2 { flex-basis: 8rem; }
   header { display: flex; align-items: center; gap: 0.4rem; margin: -0.5rem -0.7rem 0; padding: 0.35rem 0.4rem 0.3rem 0.7rem; border-bottom: 1px solid var(--line); }
   h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.95rem; }
   small { color: var(--faint); font-weight: normal; }
@@ -261,6 +270,7 @@
   .bar { display: flex; align-items: center; gap: 0.6rem; }
   .primary { padding: 0.25rem 0.7rem; font-weight: 600; white-space: nowrap; }
   .note { font-size: 0.78rem; color: var(--muted); }
+  .about summary { cursor: pointer; }
   .file { position: relative; padding: 0.25rem 0.7rem; border: 1px solid var(--control-line); border-radius: 4px; font-weight: 600; white-space: nowrap; cursor: pointer; }
   .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .error { margin: 0; font-size: 0.8rem; color: var(--error); }

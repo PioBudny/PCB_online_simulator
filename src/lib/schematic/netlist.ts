@@ -42,6 +42,3 @@ export function groups(n: Nets): string[][] {
   for (const [pin, net] of n) by.set(net, [...(by.get(net) ?? []), pin]);
   return [...by.values()].map((g) => g.sort()).sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
-
-/** Same partition of pins into nets. */
-export const sameNets = (a: Nets, b: Nets) => JSON.stringify(groups(a)) === JSON.stringify(groups(b));

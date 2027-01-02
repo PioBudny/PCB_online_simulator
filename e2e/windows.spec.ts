@@ -10,6 +10,51 @@ async function drag(page: Page, handle: Locator, x: number, y: number) {
   await page.mouse.up();
 }
 
+test('a window is resized by its edge', async ({ page }) => {
+  await page.goto('/');
+  await addPart(page, 'Arduino Nano');
+  await page.locator('[data-part="A1"]').click({ button: 'right' });
+  await page.getByRole('button', { name: 'Program…' }).click();
+  const program = page.getByRole('region', { name: 'Program of A1' });
+  const a = (await program.boundingBox())!;
+  await page.mouse.move(a.x + 2, a.y + 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x - 98, a.y - 48, { steps: 4 });
+  await page.mouse.up();
+  const b = (await program.boundingBox())!;
+  expect(Math.round(b.width - a.width)).toBe(100);
+  expect(Math.round(b.height - a.height)).toBe(50);
+});
+
+test('the program window docks beside the board, keeps what was typed, widens and floats again', async ({ page }) => {
+  await page.goto('/');
+  await addPart(page, 'Arduino Nano');
+  await page.locator('[data-part="A1"]').click({ button: 'right' });
+  await page.getByRole('button', { name: 'Program…' }).click();
+  const win = page.locator('section.program');
+  const code = win.getByRole('textbox', { name: 'Arduino sketch' });
+  await code.fill('// not uploaded yet');
+  await win.getByRole('button', { name: 'Dock to the side' }).click();
+  const panel = page.getByRole('complementary', { name: 'Program' });
+  await expect(panel.locator('section.program')).toBeVisible();
+  await expect(code).toHaveValue('// not uploaded yet');
+  const width = async () => (await panel.boundingBox())!.width;
+  await page.waitForTimeout(400); // slides in
+  const before = await width();
+  await page.getByRole('separator', { name: 'Panel width' }).press('ArrowLeft');
+  await expect.poll(width).toBeGreaterThan(before);
+  // Nothing is cut off at the side.
+  expect(await win.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: 'Hide program' }).click();
+  await expect(win).toBeHidden();
+  await page.getByRole('button', { name: 'Show program' }).click();
+  await expect(code).toHaveValue('// not uploaded yet');
+  await win.getByRole('button', { name: 'Make it a window again' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(win).toHaveClass(/floating/);
+  await expect(code).toHaveValue('// not uploaded yet');
+});
+
 test('the Program window moves by its title, and a part window joins it as a tab', async ({ page }) => {
   await page.goto('/');
   await addPart(page, 'Raspberry Pi Pico');
@@ -76,7 +121,8 @@ test('minimized windows become bars in the bottom right corner and come back whe
   const [a, b] = [(await bars.nth(0).boundingBox())!, (await bars.nth(1).boundingBox())!];
   expect(a.x + a.width).toBeLessThanOrEqual(b.x);
   const stage = (await page.locator('.stage').boundingBox())!;
-  expect(stage.x + stage.width - (b.x + b.width)).toBeLessThan(20);
+  const layers = (await page.getByRole('group', { name: 'Layers' }).boundingBox())!;
+  expect(b.x + b.width).toBeLessThanOrEqual(layers.x); // beside the box of layers, not over it
   expect(stage.y + stage.height - (b.y + b.height)).toBeLessThan(20);
 
   await page.locator('.stage').click({ position: { x: 20, y: 200 } });

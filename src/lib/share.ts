@@ -48,8 +48,14 @@ function cleanPart(p: PartInst): PartInst {
   return {
     id: name(p.id), type: p.type, ...pt(p), rot: int(p.rot) & 3, p: params,
     ...(board && p.side === 'b' && { side: 'b' as const }),
-    ...(fp && { fp }), ...(pads && { pads }),
+    ...(fp && { fp }), ...(pads && { pads }), ...cleanBuy(p),
   };
+}
+/** Numbers to buy by, and the versions of the board without the part. */
+function cleanBuy(p: PartInst): Partial<PartInst> {
+  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\p{C}/gu, '').trim().slice(0, max) : ''), mpn = text(p.buy?.mpn, 60), lcsc = /^C\d{1,12}$/.test(text(p.buy?.lcsc, 20)) ? p.buy!.lcsc! : '';
+  const out = (Array.isArray(p.out) ? p.out : []).filter((v) => typeof v === 'string' && /^(e\d{1,3})?$/.test(v)).slice(0, 20);
+  return { ...((mpn || lcsc) && { buy: { ...(mpn && { mpn }), ...(lcsc && { lcsc }), of: text(p.buy?.of, 160) } }), ...(out.length && { out }) };
 }
 /** Pads changed by hand: sizes up to 30 pitches, holes smaller than the pad's larger side. */
 function cleanPads(raw: unknown, count: number): Record<number, PadEdit> | undefined {
@@ -69,13 +75,15 @@ function cleanPads(raw: unknown, count: number): Record<number, PadEdit> | undef
 const end = (e: End): End => ({ ...pt(e), on: typeof e?.on === 'string' ? e.on.slice(0, 50) : '', ...(e?.pad === true && { pad: true as const }) });
 const cleanWire = (w: Wire): Wire => ({ id: name(w.id), a: end(w.a), b: end(w.b), color: WIRE_COLORS.includes(w.color) ? w.color : 'green' });
 
-export function decode(hash: string): Doc {
+/** The document of a link; null when the link is damaged (cut short by a messenger, for example). */
+export function fromLink(hash: string): Doc | null {
   try {
     return clean(JSON.parse(unpack(hash.replace(/^#/, '')) ?? ''));
   } catch {
-    return emptyDoc();
+    return null;
   }
 }
+export const decode = (hash: string): Doc => fromLink(hash) ?? emptyDoc();
 
 /** Checks a document from outside: unknown parts, bad values and dangling wires are dropped. Throws when it is not a
  *  document at all. */
@@ -165,6 +173,7 @@ export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
   const names = Object.fromEntries(on.flatMap((l) => { const n = word(b.names?.[l], 24).trim(); return n ? [[l, n]] : []; }));
   const rooms = listOf<Room>(b.rooms, 100).map((r) => ({ id: id(r.id, 'r'), name: word(r.name, 24) || 'Area', pts: listOf<Pt>(r.pts, 500).filter(real).map(pt), ...(LAYERS.includes(r.layer!) && { layer: r.layer }), ...(within(r.clear, 0.02, 20, 0) && { clear: r.clear }), ...(within(r.track, 0.02, 20, 0) && { track: r.track }) })).filter((r) => r.pts.length > 2);
   const viaTypes = listOf<ViaType>(b.viaTypes, 30).map((t) => { const d = within(t.d, 0.1, 10, rules.via); return { id: id(t.id, 'y'), name: word(t.name, 24) || 'Via', d, h: Math.min(within(t.h, 0.05, 9, rules.drill), +(d * 0.9).toFixed(3)), ...cleanSpan({ layers }, t), ...(t.auto === true && { auto: true }) }; });
+  const variants = listOf<{ id: string; name: string }>(b.variants, 20).map((v) => ({ id: id(v.id, 'e'), name: word(v.name, 24) || 'Version' }));
   const board: Pcb = {
     w, h, layers,
     tracks: listOf<Pcb['tracks'][0]>(b.tracks, 20000).filter((t) => LAYERS.includes(t.layer) && real(t.a) && real(t.b)).map((t) => ({ id: id(t.id, 't'), layer: layer(t.layer), w: width(t.w, 0.1), a: pt(t.a), b: pt(t.b) })).filter((t) => t.a.x !== t.b.x || t.a.y !== t.b.y),
@@ -172,7 +181,7 @@ export function cleanPcb(raw: unknown, parts: PartInst[]): Pcb {
     zones: listOf<Pcb['zones'][0]>(b.zones, 200).map((z) => ({ id: id(z.id, 'z'), layer: layer(z.layer), pts: listOf<Pt>(z.pts, 500).filter(real).map(pt), net: String(z.net ?? '').slice(0, 20), ...(int(z.top) && { top: int(z.top) }),
       ...Object.fromEntries(([['clear', 0.02, 20], ['min', 0.02, 10], ['gap', 0.02, 10], ['spoke', 0.02, 10]] as const).flatMap(([f, lo, hi]) => (within(z[f], lo, hi, 0) ? [[f, z[f]]] : []))),
       ...((z.join === 'solid' || z.join === 'none') && { join: z.join }), ...((z.keep === 'all' || within(z.keep, 0.01, 1e5, 0)) && { keep: z.keep }) })).filter((z) => z.pts.length > 2 && (kept.has(z.net) || (z.net = '', true))),
-    nets, rules, ...(rooms.length && { rooms }), ...(match.length && { match }), ...(b.origin && real(b.origin) && { origin: pt(b.origin) }), ...(shape && { shape }), ...(round && { round }), ...(cuts.length && { cuts }), ...(texts.length && { texts }), ...(classes.length && { classes }), ...(between.length && { between }), ...(Object.keys(checks).length && { checks }), ...(waived.length && { waived }), ...(stack && { stack }), ...(Object.keys(names).length && { names }), ...(viaTypes.length && { viaTypes }), ...(b.tear && typeof b.tear === 'object' && { tear: asTear(b.tear) }), ...(b.pair && typeof b.pair === 'object' && { pair: { w: within(b.pair.w, 0.05, 5, rules.track), gap: within(b.pair.gap, 0.05, 5, Math.max(rules.clear, 0.2)) } }),
+    nets, rules, ...(variants.length && { variants, ...(variants.some((v) => v.id === b.variant) && { variant: b.variant }) }), ...(rooms.length && { rooms }), ...(match.length && { match }), ...(b.origin && real(b.origin) && { origin: pt(b.origin) }), ...(shape && { shape }), ...(round && { round }), ...(cuts.length && { cuts }), ...(texts.length && { texts }), ...(classes.length && { classes }), ...(between.length && { between }), ...(Object.keys(checks).length && { checks }), ...(waived.length && { waived }), ...(stack && { stack }), ...(Object.keys(names).length && { names }), ...(viaTypes.length && { viaTypes }), ...(b.tear && typeof b.tear === 'object' && { tear: asTear(b.tear) }), ...(b.pair && typeof b.pair === 'object' && { pair: { w: within(b.pair.w, 0.05, 5, rules.track), gap: within(b.pair.gap, 0.05, 5, Math.max(rules.clear, 0.2)) } }),
   };
   // An outline that crosses itself into nothing is no board.
   if (edgeOf(board).ring.length < 3) delete board.shape;
@@ -190,10 +199,10 @@ export function cleanSchematic(raw: unknown, parts: PartInst[]): Schematic | und
   const at: Record<string, Place> = {};
   for (const p of parts) if (s.at && typeof s.at === 'object' && Object.hasOwn(s.at, p.id)) at[p.id] = place(s.at[p.id]);
   const power: Power[] = [];
-  for (const p of Array.isArray(s.power) ? s.power.slice(0, 500) : []) {
+  for (const p of Array.isArray(s.power) ? s.power.slice(0, 3000) : []) {
     if (typeof p?.id !== 'string' || !/^\$\d{1,4}$/.test(p.id) || power.some((q) => q.id === p.id)) continue;
     if (p.kind !== 'gnd' && p.kind !== 'vcc' && p.kind !== 'port') continue;
-    const name = String(p.name ?? '').replace(/[^\w+\-.]/g, '').slice(0, p.kind === 'port' ? 16 : 8).replace(/\./g, p.kind === 'port' ? '_' : '.') || (p.kind === 'gnd' ? 'GND' : p.kind === 'vcc' ? 'VCC' : 'IN');
+    const name = String(p.name ?? '').replace(/[^\w+\-.]/g, '').slice(0, 16).replace(/\./g, p.kind === 'port' ? '_' : '.') || (p.kind === 'gnd' ? 'GND' : p.kind === 'vcc' ? 'VCC' : 'IN');
     power.push({ id: p.id, kind: p.kind, name, ...place(p) });
   }
   // Sheets, each on one that leads back to the first.
@@ -204,10 +213,11 @@ export function cleanSchematic(raw: unknown, parts: PartInst[]): Schematic | und
   for (const id of known) { const seen = new Set([id]); for (let at = on[id]; at; at = on[at]) if (seen.has(at)) { delete on[id]; break; } else seen.add(at); }
   const more = sheets.length ? { sheets, ...(Object.keys(on).length && { on }) } : {}, blocks = sheets.flatMap((t) => { const { l, r } = portsOf({ at, power, wires: [], ...more }, t.id); return [...l, ...r].map((p) => `${t.id}.${p}`); });
   const pins = new Set([...parts.flatMap((p) => schPins(p.type).map((pin) => `${p.id}.${pin}`)), ...power.map((p) => `${p.id}.p`), ...blocks]);
-  const wires: SchWire[] = (Array.isArray(s.wires) ? s.wires.slice(0, 2000) : [])
+  const wires: SchWire[] = (Array.isArray(s.wires) ? s.wires.slice(0, 8000) : [])
     .filter((w): w is SchWire => Array.isArray(w) && w.length === 2 && w.every((r) => typeof r === 'string' && pins.has(r)) && w[0] !== w[1])
     .map(([a, b]) => [a, b]);
   const joined = new Set(wires.flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]));
   const bends = (Array.isArray(s.bends) ? s.bends.slice(0, 2000) : []).filter((b) => Array.isArray(b?.wire) && Array.isArray(b.pts) && joined.has(`${b.wire[0]}|${b.wire[1]}`)).map((b): Bend => ({ wire: [b.wire[0], b.wire[1]], pts: b.pts.slice(0, 40).map((p) => ({ x: int(p?.x), y: int(p?.y) })) }));
-  return { at, power, wires, ...more, ...(bends.length && { bends }) };
+  const used = new Set(wires.flat()), nc = [...new Set(Array.isArray(s.nc) ? s.nc.slice(0, 5000) : [])].filter((r) => pins.has(r) && !r.startsWith('$') && !used.has(r));
+  return { at, power, wires, ...more, ...(bends.length && { bends }), ...(nc.length && { nc }) };
 }

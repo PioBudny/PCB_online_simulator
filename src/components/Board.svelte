@@ -5,12 +5,13 @@
   import { onMount, untrack } from 'svelte';
   import { PLATE_EDGE, PLATE_PX, type Plate } from '../lib/plate';
   import { tr } from '../lib/i18n';
+  import { pinched, touch, type TouchOptions } from '../lib/touch';
   import { nameOf, pinText } from '../lib/parts/names';
-  import { pinPositions, syncEnds, transformOf, wireBows, wireMid, wirePath, type Circuit, type End, type PartInst, type Pt, type Wire } from '../lib/circuit';
+  import { fitted, pinPositions, syncEnds, transformOf, wireBows, wireMid, wirePath, type Circuit, type End, type PartInst, type Pt, type Wire } from '../lib/circuit';
   import { PART } from '../lib/parts';
   import { viewOf, type Result } from '../lib/simulate';
   import type { Settings } from '../lib/settings';
-  import { addWire, wireTip, readout, steadyCurrent, pressDown, pressUp, partTip, notesFor, Flow, flowKeys, dotGaps, MIN_FLOW, sameEnd, terminalTip } from '../lib/editor';
+  import { addWire, wireTip, readout, steadyCurrent, pressDown, pressUp, partTip, notesFor, Flow, flowKeys, dotGaps, MIN_FLOW, sameEnd, terminalTip, holdable } from '../lib/editor';
   import { area, badgeSpot, badgeSvg, deskRects } from '../lib/place';
   import { burnReason, burnt, type Msg } from '../lib/messages';
   import Tip from './Tip.svelte';
@@ -153,7 +154,7 @@
     const [x0, y0, x1, y1] = [Math.min(...rs.map((r) => r.x0)), Math.min(...rs.map((r) => r.y0)), Math.max(...rs.map((r) => r.x1)), Math.max(...rs.map((r) => r.y1))];
     // Clear of what lies over the view (pixels): the tools on the left, the layers on the right, the bars above and below.
     const box = svg?.getBoundingClientRect(), [w, h] = [box?.width || innerWidth - 240, box?.height || innerHeight - 40], wide = w > 700;
-    const [l, r, t, b] = wide ? [62, settings.layerBox ? 218 : 62, 50, 52] : [20, 20, 50, 52];
+    const [l, r, t, b] = wide ? [62, settings.layerBox ? 250 : 62, 50, 52] : [20, 20, 50, 52];
     const s = Math.max(1, Math.min((w - l - r) / (x1 - x0), (h - t - b) / (y1 - y0)));
     return { x: (x0 + x1) / 2 - (l + (w - l - r) / 2) / s, y: (y0 + y1) / 2 - (t + (h - t - b) / 2) / s, w: w / s, h: h / s };
   }
@@ -183,7 +184,7 @@
   let pressed: { id: string; at: Pt; cx: number; cy: number } | null = null;
   let pan: { cx: number; cy: number; x: number; y: number; scale: number; moved: boolean } | null = null;
   /** A box drawn with Shift to select several things. */
-  let box = $state<{ a: Pt; b: Pt } | null>(null);
+  let box = $state<{ a: Pt; b: Pt; ring?: Pt[] } | null>(null);
   /** What was selected when Shift was pressed on something, and that thing: a click without a move adds it (or takes it out). */
   let adding: { was: string[]; id: string | null } | null = null;
   /** Where the press that started a wire was: let go on another pad, it is that wire's end. */
@@ -340,6 +341,33 @@
     vb = { x: p.x - (p.x - vb.x) * k, y: p.y - (p.y - vb.y) * k, w, h: vb.h * k };
   }
 
+  /** A finger came down: what gives its gesture up when it turns out to be a hold or a pinch (the 3D view uses it too). */
+  export function hold() {
+    const was = selected, group = tool.group;
+    return () => {
+      const inst = pressed && partOf(pressed.id);
+      if (inst) pressUp(inst, true, snapshot);
+      if (pan) plate?.pan('end', null);
+      pan = pressed = box = endDrag = null;
+      if (tool.drag && !tool.carrying) tool.drop();
+      (selected = was), (tool.group = group), (hover = null);
+    };
+  }
+  // Fingers: hold for a window (with a tool in the hand: stop), two to zoom (see lib/touch.ts). In 3D the view does it.
+  const fingers: TouchOptions = {
+    begin: () => hold(),
+    find(e) {
+      const at = e.target as Element, inst = partOf(at.closest('[data-part]')?.getAttribute('data-part') ?? ''), { clientX, clientY } = e;
+      if (inst && !holdable(PART[inst.type])) return;
+      return () => void at.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY, button: 2 }));
+    },
+    zoom(factor, from, to) {
+      const m = svg.getScreenCTM()!;
+      vb = pinched(vb, new DOMPoint(from.x, from.y).matrixTransform(m.inverse()), m.a, factor, from, to, 2, 260);
+    },
+  };
+  const byFinger = (node: SVGElement) => (plate ? undefined : touch(node, fingers));
+
   function startPan(e: PointerEvent) {
     plate?.pan('start', e);
     pan = { cx: e.clientX, cy: e.clientY, x: vb.x, y: vb.y, scale: svg.getScreenCTM()!.a, moved: false };
@@ -347,6 +375,7 @@
   }
   /** A press on the background: a drawing tool acts there; with Select it takes a track, or moves the view. */
   function down(e: PointerEvent) {
+    if (!e.isPrimary) return; // a second finger zooms
     if (plate && (e.button !== 0 || !plate.takes(e))) return;
     if (e.button === 1) return startPan(e);
     if (e.button !== 0) return;
@@ -357,10 +386,10 @@
       tool.move(cursor, { join: e.shiftKey });
       return startPan(e);
     }
-    if (e.shiftKey) {
+    if (e.shiftKey || tool.lasso) {
       const on = (e.target as Element).closest?.('[data-part]')?.getAttribute('data-part');
       adding = { was: tool.group.length ? [...tool.group] : selected && selected !== 'board' ? [selected] : [], id: on ?? tool.under(cursor) ?? null };
-      box = { a: cursor, b: cursor };
+      box = { a: cursor, b: cursor, ...((e.altKey || tool.lasso) && { ring: [cursor] }) };
       svg.setPointerCapture(e.pointerId);
       return;
     }
@@ -377,7 +406,7 @@
 
   function partDown(e: PointerEvent, id: string) {
     if (e.button !== 0 || wireStart || tool.picking || (tool.tool !== 'select' && !(offBoard(partOf(id)!.type) && tool.tool !== 'cable'))) return; // the tool or the pan takes it
-    if (e.shiftKey) return; // a box
+    if (e.shiftKey || tool.lasso) return; // a box
     e.stopPropagation();
     const inst = partOf(id)!, g = toGrid(e);
     const ctl = controlAt(inst, localPoint(inst, g));
@@ -399,7 +428,7 @@
     if (plate && !plate.takes(e)) return;
     cursor = toGrid(e);
     if (endDrag) return dragEnd();
-    if (box) return void (box = { ...box, b: cursor });
+    if (box) return void (box = { ...box, b: cursor, ...(box.ring && { ring: [...box.ring, cursor] }) });
     if (pan) {
       // A few pixels of wobble is still a click.
       if (Math.hypot(e.clientX - pan.cx, e.clientY - pan.cy) > 4) pan.moved = true;
@@ -466,13 +495,13 @@
       if (at && !sameEnd(wireStart, at)) return joinWire(at);
     }
     if (box) {
-      const { a, b } = box;
-      box = null;
+      const { a, b, ring } = box;
+      box = null, (tool.lasso = false);
       if (adding?.id && Math.hypot(a.x - b.x, a.y - b.y) < 0.15) {
         const { was, id } = adding, list = was.includes(id) ? was.filter((x) => x !== id) : [...was, id];
         selected = list.length === 1 ? list[0] : null;
         tool.group = list.length > 1 ? list : [];
-      } else tool.box(a, b);
+      } else tool.box(a, b, ring);
       return;
     }
     if (pan && !pan.moved) {
@@ -592,6 +621,7 @@
 <div class="wrap" class:plate>
   <svg
     bind:this={svg}
+    use:byFinger
     viewBox={plate ? `${-PLATE_EDGE} ${-PLATE_EDGE} ${pcb.w + 2 * PLATE_EDGE} ${pcb.h + 2 * PLATE_EDGE}` : `${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
     style:width={plate ? `${(pcb.w + 2 * PLATE_EDGE) * PLATE_PX}px` : undefined}
     style:height={plate ? `${(pcb.h + 2 * PLATE_EDGE) * PLATE_PX}px` : undefined}
@@ -746,6 +776,7 @@
         class:blocked={tool.drag?.kind === 'parts' && tool.drag.blocked && tool.drag.ids.has(inst.id)}
         class:instrument={def.place === 'top'}
         class:far={onb && !near(inst)}
+        class:unfitted={!fitted(circuit, inst)}
         class:pins-only={settings.showPinsOnly && pinsOnlyHides(def)}
         class:idle={onb && (drawing || !!wireStart || tool.tool === 'cable')}
         transform={transformOf(inst)}
@@ -768,6 +799,7 @@
       >
         {#if onb}<rect class="court" class:thin={alpha === 1} x={b[0]} y={b[1]} width={b[2] - b[0]} height={b[3] - b[1]} />{/if}
         {#if !plate}<g class="body" class:burnt={scorched.has(inst.id)} style:opacity={alpha < 1 ? alpha : undefined}>{@html art2d(inst, { ...viewOf(result, inst), printed: settings.resistorMarking === 'printed', ...useGlow(settings.ledGlow ?? 1) })}</g>{/if}
+        {#if onb && !fitted(circuit, inst)}<path class="gone" d="M{b[0]} {b[1]}L{b[2]} {b[3]}M{b[2]} {b[1]}L{b[0]} {b[3]}" />{/if}
       </g>
       {/if}
       <!-- Legs under the body: their labels while the part is hovered or selected. -->
@@ -886,7 +918,7 @@
         {#if tool.measured}<text class="tag" x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 0.4}>{len(toMm(Math.hypot(a.x - b.x, a.y - b.y)))}</text>{/if}
       {/if}
       {#if wireStart}<line class="rubber" x1={wireStart.x} y1={wireStart.y} x2={cursor.x} y2={cursor.y} />{/if}
-      {#if box}<rect class="lasso" x={Math.min(box.a.x, box.b.x)} y={Math.min(box.a.y, box.b.y)} width={Math.abs(box.a.x - box.b.x)} height={Math.abs(box.a.y - box.b.y)} />{/if}
+      {#if box?.ring}<path class="lasso" d="M{box.ring.map((p) => `${p.x} ${p.y}`).join('L')}Z" />{:else if box}<rect class="lasso" x={Math.min(box.a.x, box.b.x)} y={Math.min(box.a.y, box.b.y)} width={Math.abs(box.a.x - box.b.x)} height={Math.abs(box.a.y - box.b.y)} />{/if}
     </g>
 
     <!-- Overlays drawn over parts and wires (they do not take the mouse). -->
@@ -959,7 +991,7 @@
           {@const l = logic.level(cp.key)}
           {#if at && l}
             <g class="badge-lv" data-logic={l} data-pin-level={cp.key} transform="translate({at.x} {at.y})">
-              <title>{cp.key} ({cp.role === 'in' ? 'input' : 'output'}): {LEVEL_NAMES[l]}</title>
+              <title>{cp.key} ({cp.role === 'in' ? tr('input') : tr('output')}): {tr(LEVEL_NAMES[l])}</title>
               <rect x="-0.27" y="-0.27" width="0.54" height="0.54" rx="0.12" />
               <text y="0.15">{l === 'X' ? '?' : l}</text>
             </g>
@@ -1190,6 +1222,8 @@
   .part.pins-only > .body { opacity: 0.08 !important; }
   /* While a tool draws, parts let the mouse through. */
   .part.idle { pointer-events: none; }
+  .unfitted .body { opacity: 0.25; }
+  .gone { stroke: #d6336c; stroke-width: 0.12; opacity: 0.8; pointer-events: none; }
   .part.blocked { filter: url(#bad); }
   /* Burnt parts: scorched (dark, brownish) with a badge; the badge's smoke drifts a little. */
   .burnt { filter: brightness(0.5) sepia(0.7) saturate(1.3) contrast(1.1); }

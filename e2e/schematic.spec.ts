@@ -30,7 +30,7 @@ test('schematic view: draws the example, wires join and part symbols, the board 
   await led.click({ button: 'right' });
   await expect(page.locator('.inspector')).toContainText(/2\d\.\d mA/);
   await page.keyboard.press('Escape');
-  // A part added here is on the schematic only; the link keeps both circuits.
+  // A part added here is on the schematic only; a reload keeps both circuits.
   await addPart(page, 'Resistor');
   await expect(sch.locator('[data-sym="R2"]')).toBeVisible();
   await page.getByRole('tab', { name: '2D' }).click();

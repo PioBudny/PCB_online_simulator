@@ -8,7 +8,8 @@ import { tr } from '../i18n';
 import { PART } from '../parts';
 import { area, collides, nearestFree } from '../place';
 import type { Settings } from '../settings';
-import { autoroute } from './autoroute';
+import { placeInside, type Mend } from '../mend';
+import { autoroute, layAgain } from './autoroute';
 import { copperOf, covers, type Item } from './copper';
 import { cornersOf, cutRing, edgeOf } from './edge';
 import { offBoard } from './footprints';
@@ -128,6 +129,8 @@ export class BoardTool {
   group = $state.raw<string[]>([]);
   /** What the selection box takes. */
   only = $state({ parts: true, copper: true, areas: false, prints: true });
+  /** The next drag on the board draws a line round what is selected. */
+  lasso = $state(false);
   /** A copy hangs on the mouse until the next click (it is on the board already, `drag` moves it). */
   carrying = $state(false);
   /** One step of undo for many changes. */
@@ -1033,9 +1036,9 @@ export class BoardTool {
   }
 
   /** Everything whose middle is in a box. */
-  box(a: Pt, b: Pt) {
+  box(a: Pt, b: Pt, ring?: Pt[]) {
     const [x0, x1, y0, y1] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y)], c = this.host.plain();
-    const has = (p: Pt) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+    const has = (p: Pt) => (ring ? inside(p, ring) : p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1);
     const on = this.only;
     this.group = [
       ...c.parts.filter((p) => { if (!on.parts || offBoard(p.type)) return false; const r = area(p); return has({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 }); }).map((p) => p.id),
@@ -1079,6 +1082,27 @@ export class BoardTool {
     c.pcb = b;
     syncEnds(c);
     this.group = [];
+  }
+  /** The "Fix it" button of a finding on the board. */
+  mend(m: Mend) {
+    if (m.kind === 'route') return void this.autorun();
+    if (m.kind === 'erase') return this.remove([m.id]);
+    if (m.kind === 'inside' || m.kind === 'aside') {
+      const c = this.host.plain(), now = c.parts.find((p) => p.id === m.part), to = now && (m.kind === 'inside' ? placeInside(c, now) : nearestFree(c, now, 15));
+      if (!to || !this.change(m.part, { x: to.x, y: to.y })) this.host.tell(tr('There is no free place for it: make the board larger.'), true);
+      return;
+    }
+    if (m.kind === 'again') {
+      const next = layAgain(this.host.plain(), m.ids);
+      if (!next) return this.host.tell(tr('No better way was found: make room for it, or lay it by hand.'), true);
+      this.keepUndo();
+      return void (this.host.circuit().pcb = next);
+    }
+    if (m.kind !== 'width' && m.kind !== 'via') return;
+    this.keepUndo();
+    const b = this.host.circuit().pcb!;
+    if (m.kind === 'width') { const t = b.tracks.find((x) => x.id === m.track); if (t) t.w = mm(m.w); }
+    else { const v = b.vias.find((x) => x.id === m.via); if (v) (v.d = mm(m.d)), (v.h = mm(m.h)); }
   }
   /** All tracks and vias, or those of some nets. */
   unroute() {

@@ -9,7 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutlinePass } from 'three/addons/postprocessing/OutlinePass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { pinPositions, stackLift, terminal, type Circuit, type End, type PartInst, type Pt } from './circuit';
+import { fitted, pinPositions, stackLift, terminal, type Circuit, type End, type PartInst, type Pt } from './circuit';
 import { PART } from './parts';
 import { METAL, type Solid, type Vec } from './parts/types';
 import { lightLook } from './parts/light';
@@ -114,7 +114,22 @@ function lookParams(s: LookOf, map?: THREE.Texture) {
 }
 
 function material(s: LookOf, map?: THREE.Texture) {
-  return new THREE.MeshStandardMaterial(lookParams(s, map));
+  const m = new THREE.MeshStandardMaterial(lookParams(s, map));
+  if (s.opacity !== undefined) m.onBeforeCompile = roundGlow;
+  return m;
+}
+
+/** How dark the room is (0–1), for `roundGlow`. */
+const nightness = { value: 0 };
+/** In the dark a lit lens shines most where it faces the eye and less toward its edge: an even glow is a flat blot. */
+function roundGlow(shader: { fragmentShader: string; uniforms: Record<string, { value: unknown }> }) {
+  shader.uniforms.nightness = nightness;
+  shader.fragmentShader =
+    'uniform float nightness;\n' +
+    shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= mix(1.0, 0.35 + 0.95 * pow(saturate(dot(normal, normalize(vViewPosition))), 2.0), nightness);',
+    );
 }
 
 /** Materials shared by everything of the same look, by look, counted. Switching materials is most of the work of
@@ -282,7 +297,7 @@ function pinMarks(inst: PartInst) {
   return g;
 }
 
-/** A ring and a label at every pin of the parts (the pins only overlay). Over 300 pins: rings only (labels for so
+/** A ring and a label at every pin of the parts (the pin labels overlay). Over 300 pins: rings only (labels for so
  *  many would only be in each other's way, and slow). */
 function allPinMarks(c: Circuit, list: PartInst[]) {
   const g = new THREE.Group();
@@ -311,11 +326,40 @@ function allPinMarks(c: Circuit, list: PartInst[]) {
   return g;
 }
 
+/** A current to show: of a wire (its place and direction come from the wire), or at a point of the board along
+ *  (dx, dy). `dir` 0: it alternates. */
+export type CurrentMark = { text: string; dir: -1 | 0 | 1 } & ({ wire: string } | { wire?: undefined; x: number; y: number; z: number; dx: number; dy: number });
+/** Labels of more currents than this would only be in each other's way. */
+export const MAX_AMPS = 200;
+
+/** Camera layers: what is seen only with the lamp over the desk dimmed (lamps' own light), and only with it on. */
+const NIGHT = 1;
+const DAY = 2;
+const WHITE = new THREE.Color('#fff');
+
 /** The light of a lit lamp: a soft glow in the air around it and a colored spot on the board under it. Neither is
  *  picked by the mouse nor casts shadows. The board is dark, so its spot is added light: a tint
  *  (which multiplies by the lamp's color) would leave a burnt-looking stain on it.
  *  `userData.restyle` changes its color, brightness and place in place. */
 let haloTexture: THREE.CanvasTexture | undefined;
+let softTexture: THREE.CanvasTexture | undefined;
+/** A glow with no edge to see: a bell curve down to nothing. The alpha is the curve squared, because the screen's
+ *  gamma lifts the faint end. */
+function soft() {
+  if (softTexture) return softTexture;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const g = cv.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  const bell = (r: number) => Math.exp(-4.5 * r * r);
+  for (let k = 0; k <= 16; k++) grad.addColorStop(k / 16, `rgba(255,255,255,${((bell(k / 16) - bell(1)) / (1 - bell(1))) ** 2})`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  return (softTexture = new THREE.CanvasTexture(cv));
+}
+/** The most real lights given to lit lamps in the dark, to light the board and the parts round them. Each one costs
+ *  in every pixel; past this many lamps the brightest, spread over the boards, get them. */
+const LAMP_LIGHTS = 24;
 type Halo = Extract<Solid, { halo: number }>;
 function halo(s: Halo) {
   haloTexture ??= spot();
@@ -323,32 +367,37 @@ function halo(s: Halo) {
   const base = { map: haloTexture, transparent: true, depthWrite: false, toneMapped: false };
   const tint = { ...base, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneMinusSrcAlphaFactor, premultipliedAlpha: true };
   const add = { ...base, blending: THREE.AdditiveBlending };
-  // In the air: over what is in front of the lamp too, like the glare of a bright light.
-  const air = [new THREE.SpriteMaterial({ ...tint, depthTest: false }), new THREE.SpriteMaterial({ ...add, depthTest: false })].map((m) => {
-    const o = new THREE.Sprite(m);
+  // In the air: over what is in front of the lamp too, like the glare of a bright light. A wide faint one, and a
+  // small bright one at the middle of the lens.
+  const [bloom, core] = [0, 1].map(() => {
+    const o = new THREE.Sprite(new THREE.SpriteMaterial({ ...add, map: soft(), depthTest: false }));
     o.renderOrder = 6;
     return o;
   });
   const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const floor = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ ...add, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
   floor.renderOrder = -1; // under the lamp: drawn before the see-through lens over it
+  // In the dark there is nothing to tint: the glare is added, and the brightest lamps light the board (see lightLamps).
+  const night = [[bloom, 0.35], [core, 0.85]] as const;
+  // As bright as the room is dark (`userData.night`, 0–1).
+  for (const [o, full] of night) (o.layers.set(NIGHT), (o.onBeforeRender = (_r: unknown, scene: THREE.Scene) => (o.material.opacity = full * o.userData.glow * scene.userData.night)));
   const restyle = ([s]: Solid[]) => {
     const h = s as Halo;
     const glow = h.glow ?? 1;
-    for (const [o, opacity] of [[air[0], 0.1], [air[1], 0.18]] as const) {
-      o.material.color.set(h.color);
-      o.material.opacity = opacity * glow;
-      o.scale.setScalar(h.halo * 2 * (0.7 + 0.3 * glow));
-      o.position.copy(V(...h.at));
-    }
+    for (const [o] of night) (o.userData.glow = glow), o.position.copy(V(...h.at));
+    bloom.material.color.set(h.color);
+    core.material.color.set(h.color).lerp(WHITE, 0.25);
+    bloom.scale.setScalar(h.halo * 4 * (0.7 + 0.3 * glow));
+    core.scale.setScalar(h.halo * 1.1);
     floor.material.color.set(h.color);
     floor.material.opacity = 0.6 * glow;
     floor.scale.setScalar(h.halo * 2.8);
     floor.position.copy(V(h.at[0], h.at[1], 0.03));
+    g.userData.lamp = { color: h.color, glow, at: core };
   };
   restyle([s]);
-  // (The glare sprites in the air washed the lens out to pink: only the light on the board is shown.)
-  for (const o of [floor]) (o.raycast = () => {}), (o.userData.halo = true), g.add(o);
+  // (The glare sprites in the air washed the lens out to pink in daylight: they are shown only in the dark.)
+  for (const o of [floor, bloom, core]) (o.raycast = () => {}), (o.userData.halo = true), g.add(o);
   g.userData.halo = true;
   g.userData.restyle = restyle;
   return g;
@@ -551,8 +600,12 @@ function makePiece(p: Plan): Piece {
     const m = material(...look(s));
     Object.assign(m, { transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     mesh = new THREE.Mesh(geo, m);
+    // A display's text shines in its own colors as the room gets dark (nothing in daylight).
+    const selfLit = () => s.lit && (m.emissive.set('#fff'), (m.emissiveMap = m.map));
+    selfLit();
+    if (s.lit) mesh.onBeforeRender = (_r, scene) => (m.emissiveIntensity = (scene as THREE.Scene).userData.night ?? 0);
     if (s.paint) mesh.renderOrder = -1; // under the labels printed on it, from whatever side it is seen
-    restyleAll = ([n]) => restyle(m, ...look(n as typeof s), { transparent: true });
+    restyleAll = ([n]) => (restyle(m, ...look(n as typeof s), { transparent: true }), selfLit());
   } else {
     mesh = new THREE.Mesh(geo, sharedMaterial(s));
     restyleAll = ([n]) => restyle(ownMaterial(mesh), n as LookOf);
@@ -628,6 +681,7 @@ export class Scene3D {
   /** A dark rim around each dot (its back faces, a little larger): the dots stay readable on yellow and white wires. */
   rims: THREE.InstancedMesh;
   glows: THREE.InstancedMesh;
+  private auras: THREE.Points;
   ghost: THREE.Line;
   tracks: Track[] = [];
   speed = 1;
@@ -804,9 +858,24 @@ export class Scene3D {
     const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this.glows = new THREE.InstancedMesh(flat, new THREE.MeshBasicMaterial({ color: '#ffb300', map: spot(), transparent: true, depthWrite: false, toneMapped: false }), MAX_DOTS);
     for (const m of [this.dots, this.rims, this.glows]) (m.count = 0), (m.frustumCulled = false);
+    this.rims.layers.set(DAY); // a dark rim means nothing in the dark
+    // In the dark each dot on a wire or leg has a soft glow round it.
+    const auras = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_DOTS * 3), 3));
+    auras.setDrawRange(0, 0);
+    this.auras = new THREE.Points(auras, new THREE.PointsMaterial({ color: '#ffb300', map: soft(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    this.auras.frustumCulled = false;
+    // A dot sits in the middle of its wire, so the glow is tested for being hidden as if a little nearer.
+    (this.auras.material as THREE.PointsMaterial).onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
+        vec4 nearer = projectionMatrix * (mvPosition + vec4(0.0, 0.0, 0.5, 0.0));
+        gl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
+    };
+    this.auras.raycast = () => {};
+    this.auras.layers.set(NIGHT);
+    this.camera.layers.enable(DAY);
     this.ghost = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: '#888', dashSize: 0.3, gapSize: 0.2 }));
     this.ghost.visible = false;
-    this.scene.add(this.dots, this.rims, this.glows, this.ghost);
+    this.scene.add(this.dots, this.rims, this.glows, this.auras, this.ghost);
 
     // The selected part gets an outline (no tint).
     this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
@@ -827,6 +896,7 @@ export class Scene3D {
     this.controls = new OrbitControls(this.camera, stage);
     // Left button edits the circuit; right button orbits, middle pans, wheel zooms.
     this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+    this.controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE }; // one finger edits and moves the desk, as the left button
     this.controls.maxPolarAngle = Math.PI - 0.05; // the desk is not seen from below: the bottom of the board is
     this.controls.minDistance = 4;
     this.controls.maxDistance = 120;
@@ -845,7 +915,7 @@ export class Scene3D {
    *  current dots: the shadow map is then reused). */
   invalidate(shadows = true) {
     this.dirty = true;
-    if (shadows) this.renderer.shadowMap.needsUpdate = true;
+    if (shadows) this.renderer.shadowMap.needsUpdate = this.lampsMoved = true;
     if (!this.frame && !this.disposed) this.ask();
   }
 
@@ -872,6 +942,38 @@ export class Scene3D {
     if (moving) this.invalidate(false);
   };
 
+  /** The real lights of the lit lamps, made when the room first goes dark. */
+  private lampLights: THREE.PointLight[] = [];
+  private lampsMoved = false;
+  /** In the dark, puts the real lights at the brightest lit lamps. In daylight they are out of the scene, so they
+   *  cost nothing. */
+  private lightLamps() {
+    this.lampsMoved = false;
+    const night: number = this.scene.userData.night ?? 0;
+    if (!night) {
+      for (const l of this.lampLights) l.removeFromParent();
+      return;
+    }
+    const lamps: { color: string; glow: number; at: THREE.Object3D }[] = [];
+    this.parts.traverseVisible((o) => o.userData.lamp && lamps.push(o.userData.lamp));
+    this.parts.updateMatrixWorld();
+    lamps.sort((a, b) => b.glow - a.glow);
+    // First the brightest of each neighborhood, so that the lights do not all end up side by side; then the rest.
+    const spots = lamps.map((l) => ({ ...l, pos: l.at.getWorldPosition(new THREE.Vector3()) }));
+    const apart: typeof spots = [];
+    for (const l of spots) if (apart.every((q) => q.pos.distanceTo(l.pos) > 12)) apart.push(l);
+    const picked = [...apart, ...spots.filter((l) => !apart.includes(l))];
+    // Made in fours and never fewer again: a change of their number rebuilds every shader (a blinking lamp must not).
+    const count = Math.min(LAMP_LIGHTS, 4 * Math.max(1, Math.ceil(lamps.length / 4)));
+    while (this.lampLights.length < count) this.lampLights.push(new THREE.PointLight('#000', 0, 16, 1.6));
+    this.lampLights.forEach((l, i) => {
+      const lamp = picked[i];
+      l.intensity = lamp ? 14 * lamp.glow * night : 0;
+      if (lamp) l.color.set(lamp.color), l.position.copy(lamp.pos);
+      if (!l.parent) this.scene.add(l);
+    });
+  }
+
   private draw() {
     const t0 = performance.now();
     this.frame3d();
@@ -880,6 +982,7 @@ export class Scene3D {
   }
 
   private frame3d() {
+    if (this.lampsMoved) this.lightLamps();
     if (this.plate) this.drawFront(), this.layPlate();
     // Bodies that are not solid are left out here: they are only on `front`, seen through.
     const hide = this.plateOn && this.solid < 1 ? this.bodiesOfBoard().filter((o) => o.visible) : [];
@@ -1038,6 +1141,7 @@ export class Scene3D {
     if (angle === this.light.angle && height === this.light.height && power === this.light.power) return;
     this.light = { angle, height, power };
     this.placeSun();
+    this.dimRoom();
     this.invalidate();
   }
   private placeSun() {
@@ -1079,21 +1183,23 @@ export class Scene3D {
   /** Pins only (overlay): the bodies of the parts on the boards are hidden, their legs and a labeled ring at each
    *  pin are shown. Instruments stay as they are. */
   private pinsOnly = false;
+  private allLabels = false;
   private pinGroup: THREE.Group | null = null;
   private pinKey = '';
-  setPinsOnly(on: boolean) {
-    if (on === this.pinsOnly) return;
-    this.pinsOnly = on;
-    this.applyPinsOnly(this.c);
+  setPinLabels(all: boolean, hideParts: boolean) {
+    if (all === this.allLabels && hideParts === this.pinsOnly) return;
+    this.allLabels = all;
+    this.pinsOnly = hideParts;
+    this.applyPinLabels(this.c);
   }
-  private applyPinsOnly(c: Circuit) {
-    const on = this.pinsOnly;
+  private applyPinLabels(c: Circuit) {
     for (const o of this.parts.children) {
       const inst = o.userData.part && c.parts.find((p) => p.id === o.userData.part);
       if (!inst || !pinsOnlyHides(PART[inst.type])) continue;
-      o.traverse((m) => m instanceof THREE.Mesh && !m.userData.lead && (m.visible = !on));
+      o.traverse((m) => m instanceof THREE.Mesh && !m.userData.lead && (m.visible = !this.pinsOnly));
     }
-    const key = on ? JSON.stringify(c.parts.map((p) => [p.id, p.type, p.x, p.y, p.rot])) : '';
+    const on = this.allLabels || this.pinsOnly;
+    const key = on ? JSON.stringify([this.allLabels, c.parts.map((p) => [p.id, p.type, p.x, p.y, p.rot])]) : '';
     if (key !== this.pinKey) {
       this.pinKey = key;
       if (this.pinGroup) {
@@ -1101,9 +1207,61 @@ export class Scene3D {
         this.pinGroup.traverse((o) => (o instanceof THREE.Mesh || o instanceof THREE.Sprite) && (o instanceof THREE.Mesh && o.geometry.dispose(), o.material.map?.dispose(), o.material.dispose()));
         this.pinGroup = null;
       }
-      if (on) this.scene.add((this.pinGroup = allPinMarks(c, c.parts.filter((p) => pinsOnlyHides(PART[p.type])))));
+      if (on) this.scene.add((this.pinGroup = allPinMarks(c, c.parts.filter((p) => this.allLabels || pinsOnlyHides(PART[p.type])))));
     }
     this.invalidate();
+  }
+
+  /** Current values (overlay): the current of each wire and two-pin part in a label, and a cone pointing the way it
+   *  flows (two, both ways, for one that alternates). A wire's sit at the middle of its insulation. */
+  private amps?: { tags: THREE.Group; cones: THREE.InstancedMesh };
+  private ampKey = '';
+  setCurrents(list: CurrentMark[]) {
+    const marks = list.flatMap((m): { at: THREE.Vector3; along: THREE.Vector3; text: string; dir: -1 | 0 | 1 }[] => {
+      if ('x' in m) return [{ ...m, at: V(m.x, m.y, m.z), along: V(m.dx, m.dy, 0).normalize() }];
+      const curve = this.built.get(m.wire)?.obj.userData.curve as THREE.Curve<THREE.Vector3> | undefined;
+      return curve ? [{ ...m, at: curve.getPointAt(0.5), along: curve.getTangentAt(0.5) }] : [];
+    });
+    const key = JSON.stringify(marks.map((m) => [m.at.toArray().map((x) => +x.toFixed(2)), m.dir, m.text]));
+    if (key === this.ampKey) return;
+    this.ampKey = key;
+    if (!this.amps) {
+      const cones = new THREE.InstancedMesh(new THREE.ConeGeometry(0.22, 0.5, 10), new THREE.MeshBasicMaterial({ color: '#ff9f1c', transparent: true, depthTest: false, depthWrite: false, toneMapped: false }), MAX_AMPS * 2);
+      cones.frustumCulled = false;
+      cones.renderOrder = 10;
+      cones.raycast = () => {};
+      this.amps = { tags: new THREE.Group(), cones };
+      this.scene.add(this.amps.tags, cones);
+    }
+    const { tags, cones } = this.amps;
+    const up = new THREE.Vector3(0, 1, 0);
+    const matrix = new THREE.Matrix4();
+    const turn = new THREE.Quaternion();
+    const one = new THREE.Vector3(1, 1, 1);
+    let n = 0;
+    marks.forEach((m, i) => {
+      for (const d of m.dir ? [m.dir] : [1, -1]) {
+        turn.setFromUnitVectors(up, m.along.clone().multiplyScalar(d));
+        const at = m.dir ? m.at : m.at.clone().addScaledVector(m.along, d * 0.35);
+        cones.setMatrixAt(n++, matrix.compose(at, turn, one));
+      }
+      let tag = tags.children[i] as THREE.Sprite | undefined;
+      if (!tag) {
+        tag = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, toneMapped: false }));
+        tag.center.set(0.5, 0);
+        tag.renderOrder = 13;
+        tag.raycast = () => {};
+        tags.add(tag);
+      }
+      const w = 0.3 + 0.24 * m.text.length;
+      tag.material.map = printed(m.text, '#1b1f24', 'rgba(255,209,102,0.95)', w * 2, 0.9);
+      tag.scale.set(w, 0.46, 1);
+      tag.position.copy(m.at).y += 0.35;
+    });
+    for (const tag of tags.children.splice(marks.length)) (tag as THREE.Sprite).material.dispose();
+    cones.count = n;
+    cones.instanceMatrix.needsUpdate = true;
+    this.invalidate(false);
   }
 
   /** A ring round the wire end a press would grab (null: none). */
@@ -1267,6 +1425,7 @@ export class Scene3D {
     clearTimeout(this.later);
     let waited = false;
     for (const inst of c.parts) {
+      if (!fitted(c, inst)) continue; // its bare pads show
       const bad = scorched.has(inst.id);
       // Instruments (screens, displays) are redrawn at most about 8 times a second: they are big.
       const lift = stackLift(c, inst);
@@ -1351,7 +1510,7 @@ export class Scene3D {
       }
     // A rebuilt hovered part (its look changed) is made see-through again.
     if (this.peeked) this.peek(this.peeked.id);
-    if (this.pinsOnly) this.applyPinsOnly(c);
+    if (this.pinsOnly || this.allLabels) this.applyPinLabels(c);
     // New meshes get their world matrices at the next render; picking may happen before that.
     if (changed) this.parts.updateMatrixWorld(true), this.wires.updateMatrixWorld(true);
     const sel = selected && this.built.get(selected);
@@ -1364,6 +1523,8 @@ export class Scene3D {
     this.trackCache = cache;
     // Fewer dots in big circuits (the same spacing rule as in 2D).
     dotGaps(this.tracks).forEach((gap, k) => (this.tracks[k].gap = gap));
+    // A lamp lit or gone out changes no shape, but its light has to follow.
+    this.lampsMoved ||= redraw;
     if (changed || redraw || had || this.tracks.length) this.invalidate(changed);
     // An instrument left waiting is brought up to date a moment later (the simulation may have been paused).
     if (waited) this.later = setTimeout(() => this.update(c, r, selected, showCurrent, blocked), 130);
@@ -1409,9 +1570,6 @@ export class Scene3D {
   /** Dark theme: dark desk and background, a little less light. */
   setTheme(dark: boolean) {
     this.dark = dark;
-    // Most light from the sun, which casts shadows; the room's reflections (not shadowed) only fill in.
-    this.hemi.intensity = dark ? 0.55 : 0.7;
-    this.scene.environmentIntensity = dark ? 0.3 : 0.35;
     this.paintBackdrop();
   }
 
@@ -1424,10 +1582,27 @@ export class Scene3D {
     this.paintBackdrop();
   }
 
+  /** The room's light and the space round the desk go out with the lamp (below brightness 1): at 0 only what shines by
+   *  itself is seen. */
+  private dimRoom() {
+    const lit = Math.min(1, this.light.power);
+    // Most light from the sun, which casts shadows; the room's reflections (not shadowed) only fill in.
+    this.hemi.intensity = (this.dark ? 0.55 : 0.7) * lit;
+    this.scene.environmentIntensity = (this.dark ? 0.3 : 0.35) * lit;
+    (this.scene.background as THREE.Color).set(backdrop(this.backdropId).sky[this.dark ? 1 : 0]).multiplyScalar(lit);
+    this.scene.userData.night = nightness.value = 1 - lit;
+    if (lit < 1) this.camera.layers.enable(NIGHT);
+    else this.camera.layers.disable(NIGHT);
+    (this.auras.material as THREE.PointsMaterial).opacity = 0.9 * (1 - lit);
+    this.lampsMoved = true;
+    if (lit > 0) this.camera.layers.enable(DAY);
+    else this.camera.layers.disable(DAY);
+  }
+
   private paintBackdrop() {
     const b = backdrop(this.backdropId);
     const k = this.dark ? 1 : 0;
-    (this.scene.background as THREE.Color).set(b.sky[k]);
+    this.dimRoom();
     this.desk.color.set(b.desk[k]);
     if (b.pattern !== 'none' && !this.desk.map) {
       const size = 512;
@@ -1594,11 +1769,14 @@ export class Scene3D {
       for (let d = phase.get(tr.key) ?? 0; d < tr.length - 1e-6 && n[k] < MAX_DOTS; d += tr.gap) {
         tr.at(d, p);
         mesh.setMatrixAt(n[k], m.compose(p, q, scale));
-        if (!tr.strip) this.rims.setMatrixAt(n[k], m.scale(RIM));
+        if (!tr.strip) (this.rims.setMatrixAt(n[k], m.scale(RIM)), this.auras.geometry.attributes.position.setXYZ(n[k], p.x, p.y, p.z));
         n[k]++;
       }
     }
     this.dots.count = this.rims.count = n[0];
+    this.auras.geometry.setDrawRange(0, n[0]);
+    this.auras.geometry.attributes.position.needsUpdate = true;
+    (this.auras.material as THREE.PointsMaterial).size = 1.5 * this.dotSize;
     this.glows.count = n[1];
     this.dots.instanceMatrix.needsUpdate = this.rims.instanceMatrix.needsUpdate = this.glows.instanceMatrix.needsUpdate = true;
   }

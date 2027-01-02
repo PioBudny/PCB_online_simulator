@@ -1,17 +1,17 @@
 // What the File menu does with the open circuit: new and opened files, saving and exporting, importing parts, the link
-// in the address, autosave and version history. The page (App.svelte) gives it the circuit and draws its windows.
+// to the project, autosave and version history. The page (App.svelte) gives it the project and draws its windows.
 import { isLibraryName } from './library-names';
 import { tick } from 'svelte';
 import { bom, bomCsv } from './bom';
-import { isBoardName, openBoard } from './boards';
+import { isBoardName, isSchematicName, openBoard, openProject } from './boards';
 import type { Circuit, Doc } from './circuit';
-import { FileError, MergeError, SAVE_FORMATS, autosave, baseName, blobOf, download, markOldLink, mergeDocs, readFile, saveAs, serialize } from './files';
+import { FileError, MergeError, SAVE_FORMATS, autosave, baseName, blobOf, download, mergeDocs, readFile, saveAs, serialize } from './files';
 import { tr } from './i18n';
 import { PART } from './parts';
 import { importFiles, isPartFileName, looksLikePartFile, removePart, type ImportReport } from './partfile';
 import { deskRects } from './place';
 import type { SaveFormat } from './settings';
-import { decode, encode, packed } from './share';
+import { fromLink, encode, packed } from './share';
 import { spice } from './spice';
 import { Recorder } from './versions';
 
@@ -33,6 +33,8 @@ export type Page = {
   /** The current view's name in the names of exported pictures. */
   viewName(): string;
   /** Opens the components panel at the imported parts. */
+  /** The schematic is shown. */
+  showSchematic(): void;
   showImported(): void;
   /** Opens library files (Altium's, or single ones of KiCad) in the library window. */
   openLibraries(files: File[]): void;
@@ -52,39 +54,32 @@ export class FileActions {
   report = $state<ImportReport | null>(null);
   reportOpen = $state(false);
 
-  /** The project does not fit in a link. */
-  private large = false;
   private page: Page;
   private recorder = new Recorder();
   private noticeTimer?: ReturnType<typeof setTimeout>;
-  private linkTimer?: ReturnType<typeof setTimeout>;
   private saveTimer?: ReturnType<typeof setTimeout>;
 
-  /** Made while the page's component starts: the link and autosave follow the circuit as long as it lives. */
+  /** Made while the page's component starts: autosave follows the circuit as long as it lives. */
   constructor(page: Page) {
     this.page = page;
     this.recorder.begin(page.doc(), 'board');
-    this.followLink();
+    this.takeLinks();
     this.followChanges();
   }
 
-  private followLink() {
-    // The link is updated with a delay because browsers limit how often the address may change.
-    $effect(() => {
-      const d = this.page.doc();
-      // A board this large (an imported one, usually) makes a link no browser takes: there is none then.
-      this.large = JSON.stringify(packed(d)).length > MAX_LINK;
-      const hash = this.large ? '' : '#' + encode(d);
-      clearTimeout(this.linkTimer);
-      this.linkTimer = setTimeout(() => {
-        try {
-          if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
-        } catch {}
-      }, 300);
-    });
+  /** The project of an opened link is on the board: the address goes back to the short one. */
+  private takeLinks() {
+    const shorten = () => history.replaceState(null, '', location.pathname + location.search);
+    if (location.hash) shorten();
     // Another link pasted into the same tab.
     $effect(() => {
-      const onHash = () => this.load(decode(location.hash), 'board');
+      const onHash = () => {
+        if (location.hash.length < 2) return;
+        const d = fromLink(location.hash);
+        shorten();
+        if (d) this.load(d, 'board');
+        else this.badLink();
+      };
       addEventListener('hashchange', onHash);
       return () => removeEventListener('hashchange', onHash);
     });
@@ -100,25 +95,20 @@ export class FileActions {
     });
     $effect(() => {
       const onHide = () => document.visibilityState === 'hidden' && this.saveNow();
-      const onLeave = () => {
-        this.saveNow();
-        // Only a page whose link lags behind: another tab may have saved something newer meanwhile.
-        if (this.linkLags()) this.keep();
-      };
-      addEventListener('pagehide', onLeave);
+      addEventListener('pagehide', this.saveNow);
       document.addEventListener('visibilitychange', onHide);
       return () => {
-        removeEventListener('pagehide', onLeave);
+        removeEventListener('pagehide', this.saveNow);
         document.removeEventListener('visibilitychange', onHide);
       };
     });
   }
-  /** Loaded again now, the page would open the link, which follows changes later than the autosave. */
-  private linkLags = () => location.hash.length > 1 && location.hash !== '#' + encode(this.page.doc());
-  /** Autosaves at once, and notes when the link is older. */
-  private keep() {
-    autosave(this.page.doc());
-    if (this.linkLags()) markOldLink();
+  private unsaved = false;
+  /** Autosaves; told once when the browser does not keep it. */
+  private store(d: Doc) {
+    const failed = !autosave(d);
+    if (failed && !this.unsaved) this.tell(tr('The browser cannot keep this project: save it to a file (Ctrl+S).'), true);
+    this.unsaved = failed;
   }
   /** Autosaves a change that still waits for it. */
   saveNow = () => {
@@ -126,7 +116,7 @@ export class FileActions {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     const c = this.page.doc();
-    autosave(c);
+    this.store(c);
     this.recorder.record(c, this.name);
   };
 
@@ -137,6 +127,10 @@ export class FileActions {
     this.noticeTimer = setTimeout(() => (this.notice = null), error ? 6000 : 2500);
   };
 
+  /** A part of the page did not come (no internet, or an old page after a new version). */
+  notLoaded() { this.tell(tr('This could not be loaded. Check the internet connection, or reload the page.'), true); }
+  badLink() { this.tell(tr('This link is damaged or incomplete, so it was not opened. Ask for it again or for the project file.'), true); }
+
   /** Opens another circuit named `name`, or (without a name) a changed version of the open one. Undo brings back what was there. */
   load(c: Doc, name?: string) {
     const desk = () => JSON.stringify(deskRects(this.page.doc().pcb));
@@ -144,7 +138,7 @@ export class FileActions {
     this.saveNow();
     this.page.replace(c);
     // Not left to the closing of the page: a browser may start the next one before this one gets to it.
-    this.keep();
+    this.store(this.page.doc());
     if (name !== undefined) {
       this.name = name;
       this.recorder.begin(this.page.doc(), name);
@@ -154,14 +148,17 @@ export class FileActions {
   }
 
   async copyLink() {
-    if (this.large) return this.tell(tr('This board is too large for a link: save it as a file.'), true);
+    const d = this.page.doc();
+    // A board this large (an imported one, usually) makes a link no browser takes.
+    if (JSON.stringify(packed(d)).length > MAX_LINK) return this.tell(tr('This board is too large for a link: save it as a file.'), true);
+    const link = new URL('#' + encode(d), location.href).href;
     try {
-      await navigator.clipboard.writeText(location.href);
+      await navigator.clipboard.writeText(link);
       this.copied = true;
       this.tell(tr('Link copied.'));
       setTimeout(() => (this.copied = false), 1500);
     } catch {
-      prompt(tr('Copy this link:'), location.href);
+      prompt(tr('Copy this link:'), link);
     }
   }
 
@@ -186,9 +183,11 @@ export class FileActions {
     }
   }
 
-  async open(file?: File | null) {
+  async open(file?: File | null, all: File[] = file ? [file] : []) {
     if (!file) return;
-    if (isBoardName(file.name)) return this.openBoard(file);
+    const kicad = all.filter((f) => isBoardName(f.name) || isSchematicName(f.name));
+    if (kicad.some((f) => isSchematicName(f.name))) return this.openBoard(kicad);
+    if (isBoardName(file.name)) return this.openBoard([file]);
     if (isLibraryName(file.name)) return this.page.openLibraries([file]);
     // A part file or a SPICE library opened like a circuit is imported instead.
     if (isPartFileName(file.name) || (file.size < 1e6 && looksLikePartFile(await file.text()))) return this.importParts([file]);
@@ -203,15 +202,17 @@ export class FileActions {
   }
 
   /** Opens a board of KiCad or Altium and tells what became of it. */
-  async openBoard(file: File) {
+  async openBoard(files: File[]) {
+    const file = files[0];
     this.tell(tr`Reading ${file.name}…`);
     // The message is drawn before the work starts: a large board takes some seconds.
     await new Promise((r) => setTimeout(r, 30));
     try {
-      const { doc, report } = await openBoard(file);
-      this.load(doc, baseName(file.name.replace(/\.(kicad_pcb|pcbdoc)$/i, '')));
+      const { doc, board, schematic } = files.some((f) => isSchematicName(f.name)) ? await openProject(files) : await openBoard(file).then((r) => ({ doc: r.doc, board: r.report, schematic: undefined }));
+      this.load(doc, baseName((schematic ?? board)!.name.replace(/^.*\//, '').replace(/\.(kicad_pcb|kicad_sch|pcbdoc)$/i, '')));
+      if (schematic && !board) this.page.showSchematic();
       tick().then(() => this.page.resetView());
-      this.report = { parts: [], notes: [], errors: [], board: report };
+      this.report = { parts: [], notes: [], errors: [], board, schematic };
       this.reportOpen = true;
       this.notice = null;
     } catch (e) {
@@ -223,7 +224,7 @@ export class FileActions {
   /** Adds a saved project to the open one, to the right (undo takes it out again). */
   async insert(file?: File | null) {
     if (!file) return;
-    if (isBoardName(file.name)) return this.openBoard(file);
+    if (isBoardName(file.name)) return this.openBoard([file]);
     try {
       const extra = await readFile(file);
       this.load(mergeDocs(this.page.doc(), extra));
@@ -246,7 +247,7 @@ export class FileActions {
     if (libs.length) return this.page.openLibraries(libs);
     const parts = files.filter((f) => isPartFileName(f.name) || /\.cir$/i.test(f.name));
     if (parts.length) this.importParts(parts);
-    else this.open(files[0]);
+    else this.open(files[0], files);
   };
 
   /** Imported parts (File → Import part…, or dropping part files / SPICE libraries on the page). */
@@ -279,9 +280,15 @@ export class FileActions {
   }
   /** The board, its rules and the schematic as a KiCad project in one ZIP. */
   async exportKicad() {
-    const { pcb, sch } = this.page.doc(), name = this.name, [{ kicadPcb, kicadProject }, { kicadSheets }, { zip }] = await Promise.all([import('./boards/kicad-out'), import('./boards/kicad-sch'), import('./zip')]);
+    const { pcb, sch } = this.page.doc(), name = this.name, got = await Promise.all([import('./boards/kicad-out'), import('./boards/kicad-sch'), import('./zip')]).catch(() => null);
+    if (!got) return this.notLoaded();
+    const [{ kicadFootprints, kicadPcb, kicadProject, kicadRules }, { kicadSheets, kicadSymbols }, { zip }] = got, book: Parameters<typeof kicadSymbols>[0] = { lib: new Map(), known: new Map() };
     const file = name.replace(/[\\/:*?"<>|]/g, '_');
-    const files = [{ name: `${file}/${file}.kicad_pro`, data: kicadProject(pcb, file) }, { name: `${file}/${file}.kicad_pcb`, data: kicadPcb(pcb, name) }, ...(sch.parts.length ? kicadSheets(sch, file, pcb).map((f) => ({ ...f, name: `${file}/${f.name}` })) : [])];
+    const files = [{ name: `${file}/${file}.kicad_pro`, data: kicadProject(pcb, file) }, { name: `${file}/${file}.kicad_pcb`, data: kicadPcb(pcb, name) }, ...(sch.parts.length ? kicadSheets(sch, file, pcb, book).map((f) => ({ ...f, name: `${file}/${f.name}` })) : [])];
+    const rules = kicadRules(pcb), feet = kicadFootprints(pcb, sch), table = (kind: string, uri: string) => ({ name: `${file}/${kind}-lib-table`, data: `(${kind}_lib_table\n  (version 7)\n  (lib (name "PCB_simulator")(type "KiCad")(uri "\${KIPRJMOD}/${uri}")(options "")(descr ""))\n)\n` });
+    if (rules) files.push({ name: `${file}/${file}.kicad_dru`, data: rules });
+    if (feet.length) files.push(...feet.map((f) => ({ ...f, name: `${file}/PCB_simulator.pretty/${f.name}` })), table('fp', 'PCB_simulator.pretty'));
+    if (book.lib.size) files.push({ name: `${file}/PCB_simulator.kicad_sym`, data: kicadSymbols(book) }, table('sym', 'PCB_simulator.kicad_sym'));
     download(`${file}-kicad.zip`, new Blob([zip(files)], { type: 'application/zip' }), 'application/zip');
   }
   exportSpice() {

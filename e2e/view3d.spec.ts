@@ -105,6 +105,17 @@ test.describe('low quality', () => {
     await expect.poll(frames, { timeout: 20_000 }).toBeGreaterThan(idle);
   });
 
+  test('the values of currents stand on the parts; the light goes out completely, and a lit LED lights the board', async ({ page }) => {
+    await menu(page, 'Circuits', 'LED with resistor');
+    await page.keyboard.press('Shift+Digit3');
+    await to3d(page);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { scene3d: { amps?: { tags: { children: unknown[] } } } }).scene3d.amps?.tags.children.length ?? 0)).toBeGreaterThan(1);
+    await page.getByRole('button', { name: '☀ Light' }).click();
+    await page.getByLabel('Light brightness').fill('0');
+    type Dark = { scene: { background: { getHex(): number } }; lampLights: { intensity: number }[] };
+    await expect.poll(() => page.evaluate(() => { const s = (window as unknown as { scene3d: Dark }).scene3d; return [s.scene.background.getHex(), s.lampLights.filter((l) => l.intensity > 0).length]; })).toEqual([0, 1]);
+  });
+
   test('the board can be seen from below', async ({ page }) => {
     await menu(page, 'Circuits', 'LED with resistor');
     await to3d(page);
@@ -153,7 +164,8 @@ test('1, 2 and 3 show the schematic, the board and the board in 3D; Shift with a
   await page.keyboard.press('1');
   await expect(page.getByRole('tab', { name: 'Schematic' })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('3');
-  await expect(page.locator('canvas').first()).toBeVisible();
+  // The scene takes long to start with software WebGL.
+  await expect(page.getByLabel('Board in 3D')).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press('2');
   await expect(page.locator('[data-board]')).toBeVisible();
   const on = page.locator('.bar').getByRole('button', { name: /Overlays/ });

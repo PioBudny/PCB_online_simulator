@@ -185,6 +185,12 @@
   const place = (to: Partial<PartInst>) => { tool!.place(inst!.id, to); };
 </script>
 
+{#snippet pinList(d: NonNullable<typeof def>)}
+  <ul>
+    {#each d.pins as p}<li>{pinText(d, p.name)}</li>{/each}
+  </ul>
+{/snippet}
+
 {#snippet param(k: string, spec: Param)}
   {#if 'options' in spec}
     <label class="field">
@@ -407,9 +413,12 @@
         <span>{tr('Current')}</span><b>{partCurrent(result, inst.id)}</b>
       {/if}
     </p>
-    <ul>
-      {#each def.pins as p}<li>{pinText(def, p.name)}</li>{/each}
-    </ul>
+    <!-- The long lists of chips and boards fold away: they would push the rest of the window off the screen. -->
+    {#if def.pins.length > 8}
+      <details class="pins"><summary>{tr('Pins')} ({def.pins.length})</summary>{@render pinList(def)}</details>
+    {:else}
+      {@render pinList(def)}
+    {/if}
     {@render scope()}
   {:else if wire}
     {@render title(tr('Wire'))}
@@ -484,7 +493,10 @@
   .more[aria-expanded='true'] span { transform: rotate(90deg); }
   p { margin: 0.4rem 0; }
   .readout { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.6rem; }
+  .readout > b { white-space: nowrap; }
   .readout > span { color: var(--muted); }
+  .pins summary { cursor: pointer; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.4rem; }
+  .pins ul { columns: 2; }
   ul { margin: 0.25rem 0 0.5rem; padding-left: 1.1rem; font-size: 0.8rem; color: var(--muted); }
   .scope { display: flex; gap: 0.4rem; margin: 0.4rem 0 0.2rem; }
   .scope button { flex: 1; padding: 0.2rem 0.5rem; font-size: 0.85rem; }

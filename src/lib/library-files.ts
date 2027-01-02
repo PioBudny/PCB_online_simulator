@@ -1,6 +1,6 @@
 // Libraries the user opens from the disk, searched in the library window beside KiCad's: Altium's (.SchLib, .PcbLib, .IntLib) and
 // single files of KiCad (.kicad_sym, .kicad_mod). They stay in this browser (IndexedDB) and are not sent anywhere.
-import { modelOfSymbol } from './library-models';
+import { kindOf, modelOfSymbol } from './library-models';
 import { partFile, plainFootprint } from './library-part';
 import { readAltiumLib } from './boards/altium-lib';
 import { readFootprint, readSymbol, symbolNames, type KiSymbol } from './boards/kicad-lib';
@@ -9,25 +9,6 @@ import type { FpFile } from './pcb/ownfp';
 
 export type OwnLib = { name: string; symbols: (LibSymbol & { read: KiSymbol })[]; feet: (LibFoot & { file: FpFile })[] };
 export { isLibraryName, LIB_FILES } from './library-names';
-
-/** The library of KiCad a symbol would be in, from its letters and its words: the models are looked for by it. */
-export function kindOf(s: KiSymbol): string {
-  const w = `${s.name} ${s.description} ${s.words}`;
-  if (/^(J|P|CN|CON|X|H|MH|TP|JP)/.test(s.ref)) return 'Connector';
-  if (/^(R|C|L|RN|FB|F|Y)$/.test(s.ref)) return 'Device';
-  if (/^(D|LED|Z|ZD|VD)/.test(s.ref)) return /\bLED\b/i.test(w) ? 'LED' : 'Diode';
-  if (/^(Q|T|VT)$/.test(s.ref)) return /MOS|FET/i.test(w) ? 'Transistor_FET' : 'Transistor_BJT';
-  if (/^K/.test(s.ref)) return 'Relay';
-  if (/\bLDO\b|linear.{0,20}regulator|voltage regulator/i.test(w)) return 'Regulator_Linear';
-  if (/voltage reference/i.test(w)) return 'Reference_Voltage';
-  if (/comparator/i.test(w)) return 'Comparator';
-  if (/op(erational)?[- ]?amp/i.test(w)) return 'Amplifier_Operational';
-  if (/current[- ]sense/i.test(w)) return 'Amplifier_Current';
-  if (/^(SN|CD|MC|HEF)?74/i.test(s.name)) return /74[A-Z]+[1-4]G/i.test(s.name) ? '74xGxx' : '74xx';
-  if (/^(CD|HEF|MC1)4\d{3}/i.test(s.name)) return '4xxx';
-  if (/opto|isolat/i.test(w)) return 'Isolator';
-  return 'Other';
-}
 
 export async function readLibrary(name: string, bytes: Uint8Array): Promise<OwnLib> {
   let symbols: KiSymbol[] = [], feet: FpFile[] = [];

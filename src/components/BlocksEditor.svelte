@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { onMount } from 'svelte';
+  import { uiScale } from '../lib/windows';
   import { Blockly, toolbox, generate, starter, useBoard, useLanguage, type Lang } from '../lib/blocks';
 
   // The Blocks tab of the Program window: a Blockly workspace. Every change gives the program as JSON (kept in the
@@ -27,7 +28,7 @@
     useLanguage();
     useBoard(lang);
     const ws = Blockly.inject(host, { toolbox: toolbox(), trashcan: true, sounds: false, media: new URL('blockly/', document.baseURI).href, // served by the site (vite.config.ts), not Blockly's server
-      zoom: { controls: true, wheel: true, startScale: 0.85 }, move: { scrollbars: true, drag: true, wheel: false }, renderer: 'thrasos', theme: themeNow() });
+      zoom: { controls: true, wheel: true, startScale: 0.85 * uiScale() }, move: { scrollbars: true, drag: true, wheel: false }, renderer: 'thrasos', theme: themeNow() });
     // The page's theme can change while the window is open (Options, the Light box of the 3D view).
     const themes = new MutationObserver(() => ws.setTheme(themeNow()));
     themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });

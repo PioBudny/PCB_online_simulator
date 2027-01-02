@@ -284,7 +284,7 @@ export function partsFromSpice(text: string, others: Files = new Map()): ImportR
 }
 
 /** What an import brought: the names of the parts, what the simulation leaves out, and the files that could not be read. */
-export type ImportReport = { parts: string[]; notes: string[]; errors: string[]; /** a whole board from another program */ board?: import('../boards').BoardReport };
+export type ImportReport = { parts: string[]; notes: string[]; errors: string[]; /** a whole board from another program */ board?: import('../boards').BoardReport; schematic?: import('../boards').BoardReport };
 
 /** Reads part files and SPICE libraries chosen together and adds their parts to the components. */
 export async function importFiles(files: File[]): Promise<ImportReport> {

@@ -42,12 +42,17 @@ test('version history: the autosave comes back, and an older version can be open
   await expect(part('R1')).toBeHidden();
 });
 
-test('a page loaded again before its link has followed the last change keeps the change', async ({ page }) => {
+test('two tabs: each opens its own project again after a reload', async ({ page, context }) => {
   await page.goto('/');
-  await expect(page).toHaveURL(/#./);
-  await page.evaluate(() => (history.replaceState = () => {})); // (the link stays behind)
   await addPart(page, 'LED');
   await expect(page.locator('[data-part="D1"]')).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/');
+  await menu(other, 'Circuits', 'Transistor switch');
+  await expect(other.locator('[data-part="Q1"]')).toBeVisible();
+  await other.reload();
+  await expect(other.locator('[data-part="Q1"]')).toBeVisible();
   await page.reload();
   await expect(page.locator('[data-part="D1"]')).toBeVisible();
+  await expect(page.locator('[data-part="Q1"]')).toHaveCount(0);
 });

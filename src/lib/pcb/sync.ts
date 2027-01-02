@@ -10,6 +10,9 @@ import { specOn } from '../bom';
 import { PART } from '../parts';
 import { area, nearestFree, placeNew } from '../place';
 import { schNets, Joint } from '../schematic/netlist';
+import { connect, disconnect, removeSymbol, syncSchematic } from '../schematic/layout';
+import { tidySheet } from '../schematic/sheets';
+import { schPins } from '../schematic/symbols';
 import { formatSI } from '../units';
 import { autoplace } from './autoplace';
 import { caseName, dressed, fits, footprintOf, offBoard } from './footprints';
@@ -77,6 +80,9 @@ function namesOf(sch: Circuit) {
   return { nets, names: out };
 }
 
+/** Parts from files of another program: the schematic's has a symbol, the board's only its pads. They are one when the pins fit. */
+const alike = (p: PartInst, q: PartInst) => p.type !== q.type && !!PART[p.type].imported && !!PART[q.type]?.imported && PART[p.type].pins.every((a) => a.does === 'not in the symbol' || PART[q.type].pins.some((b) => b.id === a.id));
+
 /** What differs. An empty list: the board is the schematic's. */
 export function compare(sch: Circuit, pcb: Circuit): Difference[] {
   const out: Difference[] = [], board = new Map(pcb.parts.map((p) => [p.id, p])), plan = sch.parts.filter(inSch), ids = new Set(plan.map((p) => p.id));
@@ -84,6 +90,7 @@ export function compare(sch: Circuit, pcb: Circuit): Difference[] {
   for (const p of plan) {
     const q = board.get(p.id);
     if (!q || (q.type !== p.type && boardOnly(q.type) && !boardOnly(p.type))) { out.push({ kind: 'missing', part: p.id }); continue; }
+    if (alike(p, q)) { both.add(p.id); continue; }
     if (q.type !== p.type) { out.push({ kind: 'type', part: p.id, sch: PART[p.type].name, pcb: PART[q.type].name }); continue; }
     both.add(p.id);
     for (const s of settings(p, q)) out.push({ kind: 'value', part: p.id, key: s.key, label: s.label, sch: s.sch, pcb: s.pcb });
@@ -142,7 +149,7 @@ export function transfer(sch: Circuit, pcb: Circuit, o: { remove?: boolean | Rea
 
   const fresh: PartInst[] = [];
   for (const p of plan) {
-    const k = c.parts.findIndex((q) => q.id === p.id), made: PartInst = { id: p.id, type: p.type, x: 0, y: 0, rot: 0, p: structuredClone(p.p), ...(p.fp && { fp: p.fp }) };
+    const k = c.parts.findIndex((q) => q.id === p.id), made: PartInst = { id: p.id, type: p.type, x: 0, y: 0, rot: 0, p: structuredClone(p.p), ...(p.fp && { fp: p.fp }), ...(p.buy && { buy: { ...p.buy } }) };
     const dress = (q: PartInst) => (o.smd === false || q.fp ? q : dressed(q));
     if (k < 0) { fresh.push(dress(made)); continue; }
     const q = c.parts[k];
@@ -152,7 +159,7 @@ export function transfer(sch: Circuit, pcb: Circuit, o: { remove?: boolean | Rea
       const run = Object.fromEntries(Object.entries(q.p).filter(([key]) => RUNTIME.has(key) || kept.includes(key)));
       q.p = { ...made.p, ...run };
       if (p.fp && !kept.includes('fp') && p.fp !== q.fp) { delete q.pads; c.parts[k] = { ...q, fp: p.fp }; }
-    } else if (skip.has(`type:${p.id}`)) {
+    } else if (alike(p, q) || skip.has(`type:${p.id}`)) {
       continue;
     } else {
       changed.push(p.id);
@@ -245,5 +252,44 @@ export function transfer(sch: Circuit, pcb: Circuit, o: { remove?: boolean | Rea
     if (right > b.w && right + 1 <= 200 && !b.shape) b.w = snap(Math.ceil(right + 1));
   }
   syncEnds(c);
+  return { circuit: c, added, gone, changed };
+}
+
+/** The other way: the schematic with what was changed on the board (values, types, cases, parts, connections). Symbols and wires
+ *  that fit stay as they are. `skip`: as in `transfer`. */
+export function carryBack(sch: Circuit, pcb: Circuit, skip: ReadonlySet<string> = new Set()): Transfer {
+  const c: Circuit = structuredClone(sch), s = c.sch!, added: string[] = [], gone: string[] = [], changed: string[] = [], there = new Map(pcb.parts.map((p) => [p.id, p])), list = compare(sch, pcb).filter((d) => !skip.has(keyOf(d)));
+  const used = new Set(s.wires.flat());
+  for (const d of list) {
+    if ('pins' in d) continue;
+    const q = there.get(d.part), k = c.parts.findIndex((p) => p.id === d.part);
+    if (d.kind === 'extra' && q) c.parts.push({ id: q.id, type: q.type, x: 0, y: 0, rot: 0, p: structuredClone(q.p), ...(q.buy && { buy: { ...q.buy } }) }), added.push(q.id);
+    else if (d.kind === 'missing' && k >= 0) { removeSymbol(s, d.part, schPins(c.parts[k].type)); delete s.on?.[d.part]; c.parts.splice(k, 1), gone.push(d.part); }
+    else if (q && k >= 0) {
+      const p = c.parts[k];
+      if (!changed.includes(d.part)) changed.push(d.part);
+      if (d.kind === 'type') c.parts[k] = { ...p, type: q.type, p: structuredClone(q.p), fp: undefined };
+      else if (d.kind === 'value') { if (d.key === 'fp') p.fp = q.fp; else p.p = { ...p.p, [d.key]: q.p[d.key] }; }
+      if (!c.parts[k].fp) delete c.parts[k].fp;
+    }
+  }
+  // Wires of pins another type does not have go.
+  c.sch = syncSchematic(c);
+  // The connections, as they differ now: new parts are joined with the rest.
+  const mine = new Set(c.parts.flatMap((p) => schPins(p.type).map((pin) => `${p.id}.${pin}`)));
+  for (let again = 0; again < 3; again++) {
+    const left = compare(c, pcb).filter((d): d is Extract<Difference, { pins: string[][] }> => 'pins' in d && !skip.has(keyOf(d)));
+    if (!left.length) break;
+    for (const d of left.filter((x) => x.kind === 'open')) for (const g of d.pins.slice(1)) {
+      const pins = g.filter((r) => mine.has(r));
+      for (const r of pins) disconnect(c.sch, r);
+      for (const r of pins.slice(1)) connect(c.sch, pins[0], r);
+    }
+    for (const d of left.filter((x) => x.kind === 'joined')) for (const g of d.pins.slice(1)) if (mine.has(g[0]) && mine.has(d.pins[0][0])) connect(c.sch, d.pins[0][0], g[0]);
+  }
+  // Grounds and labels that lost their wire.
+  const now = new Set(c.sch.wires.flat());
+  c.sch.power = c.sch.power.filter((p) => now.has(`${p.id}.p`) || !used.has(`${p.id}.p`));
+  if (!sch.parts.length) c.sch = tidySheet(c, '');
   return { circuit: c, added, gone, changed };
 }

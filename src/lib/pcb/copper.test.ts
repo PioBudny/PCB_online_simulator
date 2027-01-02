@@ -57,6 +57,21 @@ test('current splits between parallel tracks by their resistance', () => {
   expect(i(ids[2])).toBeCloseTo(0.1, 4);
 });
 
+test('the current is known on a net with very many joints, and quickly', () => {
+  const c = board(), [a, b] = [at(c, 'R1.a'), at(c, 'R2.a')], n = 800;
+  for (const { y } of [a, b]) for (let k = 0; k < n; k++) track(c.pcb!, 'F', a.x - k / 2, y, a.x - (k + 1) / 2, y);
+  track(c.pcb!, 'F', a.x - n / 2, a.y, a.x - n / 2, b.y);
+  const cu = copperOf(c), into = (i: number) => ({ 'R1.a': i, 'R2.a': -i });
+  trackFlows(cu, into(0));
+  const t = performance.now(), f = trackFlows(cu, into(2)).filter((p) => Math.hypot(p.a.x - p.b.x, p.a.y - p.b.y) > 0.4);
+  const ms = performance.now() - t;
+  expect(ms).toBeLessThan(200);
+  expect(f.length).toBeGreaterThan(1500);
+  for (const p of f) expect(Math.abs(p.i)).toBeCloseTo(2, 3);
+  const g = trackFlows(cu, into(0.5));
+  expect(Math.abs(g[700].i)).toBeCloseTo(0.5, 3);
+});
+
 test('a copper area joins the pads of its net and keeps clear of the others', () => {
   const c = board();
   c.pcb!.nets = [{ id: 'n1', name: 'GND', pins: ['R1.a', 'R2.b'] }];

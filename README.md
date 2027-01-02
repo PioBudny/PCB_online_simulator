@@ -1,18 +1,19 @@
 # PCB – circuit board simulator
 
 Design a printed circuit board in the browser and watch it work while you draw it: tracks, vias and copper areas carry
-real current in a live simulation. No backend and no accounts: the whole project is stored in the page address. It is the
+real current in a live simulation. No backend and no accounts: the project stays in the browser, and a copied link holds all of it. It is the
 sister of a breadboard simulator and shares its parts, its engine and its overlays; the drawing tools follow KiCad and Altium.
 
 - **Board**: 1, 2, 4, 6 or 8 copper layers with their thickness and materials, through, blind and buried vias with own presets, teardrops, tracks with 45° bends that push others aside or go around them, vias as you change the
   layer, filled copper areas, an autorouter, automatic placement, missing connections, design rule check with a list to go through, limits for classes of nets, grids of vias.
 - Any outline, holes, slots and cut-outs, own texts, pads changed by hand, net classes, differential pairs, meanders,
   impedance, maps of the board's temperature, of voltage drops and of the current density, field lines (magnetic and electric), hints against interference (EMC).
-- **Files**: imports KiCad (`.kicad_pcb`) and Altium (`.PcbDoc`) boards; makes Gerber, drill, position (pos) and parts list files; exports the board, rules and schematic as a KiCad 8 project, and the board with its parts as solids (STEP).
+- **Files**: imports KiCad (`.kicad_pcb`) and Altium (`.PcbDoc`) boards and KiCad schematics (`.kicad_sch`, all sheets or a ZIP of the project); makes Gerber, drill, position (pos) and parts list files; exports the board, rules and schematic as a KiCad 8 project, and the board with its parts as solids (STEP).
 - **Parts**: one entry for a kind (right-click: model and case); a search over KiCad's libraries (22 thousand symbols, 15 thousand footprints) and Altium
   library files (`.SchLib`, `.PcbLib`, `.IntLib`), own footprints, symbols and parts with a SPICE model.
 - **Schematic**: a circuit of its own beside the board, with its own simulation; compared with the board and carried over to it; sheets under sheets, with ports.
 - **3D view** of the finished board, both sides.
+- **Lessons**: seven of them, from a schematic to the files for the maker; the steps tick themselves off.
 - **Overlays**: voltage, current, power, logic levels, nets, load of the tracks and more.
 - About 290 parts, among them an Arduino Nano, Raspberry Pi Pico and Pico 2, an STM32 Nucleo and an FPGA board that run
   real programs; 112 ready circuits.

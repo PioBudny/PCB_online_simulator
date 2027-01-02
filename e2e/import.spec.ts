@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { at, inspector, menu, openDoc, panel, track } from './helpers';
+import { at, copiedLink, inspector, menu, openDoc, panel, track } from './helpers';
 import type { PartInst } from '../src/lib/circuit';
 import { addParts, typeOf, validatePart } from '../src/lib/partfile';
 import { bodyBox, footprintOf } from '../src/lib/pcb/footprints';
@@ -77,7 +77,7 @@ test('import a part file, place it, it conducts; the saved circuit carries the p
   await page.keyboard.press('Escape');
 
   // The link has the part too. Right click → Remove part type: out of the panel, the part on the board stays.
-  await expect.poll(() => page.evaluate(() => location.hash.length)).toBeGreaterThan(100);
+  expect(new URL(await copiedLink(page)).hash.length).toBeGreaterThan(100);
   await page.reload();
   await expect(page.locator('[data-part]')).toHaveCount(4);
   await panel(page).getByRole('button', { name: '1N5819 (SPICE model)', exact: true }).click({ button: 'right' });

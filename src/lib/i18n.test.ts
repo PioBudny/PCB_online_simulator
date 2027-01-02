@@ -14,6 +14,7 @@ import { OVERLAYS } from './overlays';
 import { PARTS, VARIANTS } from './parts';
 import { FAMILIES } from './parts/families';
 import { HDL_EXAMPLES } from './hdl/examples';
+import { LESSONS } from './lessons';
 import { ARDUINO_EXAMPLES, NUCLEO_EXAMPLES, PICO_EXAMPLES } from './parts/mcu';
 import { FIDELITY } from './parts/models';
 import { GROUPS } from './parts/types';
@@ -76,6 +77,7 @@ function tables(): Map<string, string> {
   add('examples', ...EXAMPLES.flatMap((e) => [e.name, e.group]));
   add('programs', ...[...ARDUINO_EXAMPLES, ...PICO_EXAMPLES, ...NUCLEO_EXAMPLES].map((e) => e.name));
   add('designs', ...HDL_EXAMPLES.map((e) => e.name));
+  add('lessons', ...LESSONS.flatMap((l) => [l.title, l.goal, l.learned, ...l.steps.flatMap((s) => [s.text, s.hint])]));
   add('backdrops', ...BACKDROPS.map((b) => b.label));
   add('overlays', ...OVERLAYS.flatMap((o) => [o.name, o.hint]));
   add('models', ...Object.values(FIDELITY).flatMap((f) => [f.label, f.tip]));

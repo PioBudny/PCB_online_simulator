@@ -7,8 +7,9 @@
   import { PanelInput, controlTip, controlAt, controlCursor, panelPoint } from '../lib/controls';
   import type { Vec } from '../lib/parts/types';
   import type { Settings } from '../lib/settings';
-  import { Scene3D } from '../lib/scene3d';
-  import { addWire, wireTip, readout, pressDown, pressUp, partTip, notesFor, sameEnd, terminalTip } from '../lib/editor';
+  import { MAX_AMPS, Scene3D, type CurrentMark } from '../lib/scene3d';
+  import { addWire, wireTip, readout, pressDown, pressUp, partTip, notesFor, sameEnd, terminalTip, holdable, steadyCurrent } from '../lib/editor';
+  import { touch, type TouchOptions } from '../lib/touch';
   import type { Msg } from '../lib/messages';
   import { endAt, type BoardTool } from '../lib/pcb/tool.svelte';
   import { copperOf } from '../lib/pcb/copper';
@@ -19,7 +20,7 @@
   import { airwires } from '../lib/pcb/ratsnest';
   import { drc } from '../lib/pcb/drc';
   import type { Levels } from '../lib/levels';
-  import { heatAlpha, heatColor, heatOf, heatSpot, pinWarnings, voltColor, voltRange } from '../lib/overlays';
+  import { heatAlpha, heatColor, heatOf, heatSpot, partCurrent, pinWarnings, voltColor, voltRange } from '../lib/overlays';
 
   // Same props as the 2D board, so App can swap them.
   type Props = {
@@ -134,7 +135,7 @@
     scene.update(shown, result, selected, settings.showCurrent && settings.running, blocked);
   });
   $effect(() => scene?.setTheme(dark));
-  $effect(() => scene?.setPinsOnly(!!settings.showPinsOnly));
+  $effect(() => scene?.setPinLabels(!!settings.showPinLabels, !!settings.showPinsOnly));
   $effect(() => scene?.setBackdrop(settings.backdrop));
   $effect(() => scene?.setQuality(settings.quality3d));
   $effect(() => scene?.setLight(settings.lightAngle ?? 207, settings.lightHeight ?? 67, settings.lightPower ?? 1));
@@ -166,9 +167,9 @@
       if (hit.terminal || hit.wire) return drawing && !!hit.wire;
       return !inst || ((drawing || tool.tool === 'measure') && !offBoard(inst.type));
     },
-    pan(step, e) {
-      if (step === 'start') scene?.grabView(e);
-      else if (step === 'move') scene?.dragView(e);
+    pan(step: 'start' | 'move' | 'end', e: PointerEvent | null) {
+      if (step === 'start') scene?.grabView(e!);
+      else if (step === 'move') scene?.dragView(e!);
       else scene?.releaseView();
     },
     lit: (node) => (lit = node),
@@ -217,6 +218,25 @@
       return inst ? [{ ...heatSpot(inst), color: heatColor(h.load), alpha: heatAlpha(h.load) }] : [];
     }));
   });
+  $effect(() => {
+    if (!scene) return;
+    const marks: (CurrentMark & { size: number })[] = [];
+    if (settings.showWireCurrent) {
+      for (const w of circuit.wires) {
+        const now = steadyCurrent(result, `i:w:${w.id}`, result.wireI[w.id] ?? 0);
+        marks.push({ wire: w.id, ...now });
+      }
+      for (const inst of circuit.parts) {
+        const i = partCurrent(result, inst);
+        if (i === undefined) continue;
+        const [a, b] = pinPositions(inst);
+        const { x, y, z } = heatSpot(inst);
+        marks.push({ x, y, z: z + 0.2, dx: b.x - a.x, dy: b.y - a.y, ...steadyCurrent(result, `i:${inst.id}#0`, i) });
+      }
+    }
+    // The same threshold as in 2D; in a huge circuit the largest currents.
+    scene.setCurrents(marks.filter((m) => m.size >= 1e-5).sort((a, b) => b.size - a.size).slice(0, MAX_AMPS));
+  });
   // Wire ends on instrument terminals follow the instrument (moved, rotated, deleted).
   $effect(() => syncEnds(circuit));
   $effect(() => scene?.litTerminals([litTerm, wireStart?.on]));
@@ -237,9 +257,35 @@
     if (scene) (scene.speed = settings.currentSpeed), (scene.dotSize = settings.dotSize ?? 1), scene.setLook({ glow: settings.ledGlow ?? 1, shadows: settings.shadows ?? true });
   });
 
+  // Fingers: hold for a window, as a right click (see lib/touch.ts); two fingers are the camera's.
+  const fingers: TouchOptions = {
+    begin() {
+      const [was, wire, board] = [selected, wireStart, sheet?.hold()];
+      return () => {
+        below = false;
+        if (drag) drag.moved = true;
+        if (grab) grab.moved = true;
+        up({ button: 0 } as PointerEvent);
+        board?.();
+        (selected = was), (wireStart = wire), (hover = null), (cursor = undefined);
+        scene?.showGhost(null, null);
+      };
+    },
+    find(e) {
+      if (!scene) return;
+      const { clientX, clientY } = e, hit = pick(e), id = drawing || tool.tool === 'measure' ? undefined : hit.part ?? hit.wire;
+      const type = id && circuit.parts.find((p) => p.id === id)?.type;
+      if (type && !holdable(PART[type])) return;
+      const at = new MouseEvent('contextmenu', { clientX, clientY });
+      if (id) return () => edit(at, id);
+      if (hit.board || drawing) return () => ((wireStart = null), sheet?.openMenu(new MouseEvent('click', at)));
+    },
+  };
+
   /** A click on a pad of the part that was selected already starts a track there. */
   let chosenBefore = false;
   function down(e: PointerEvent) {
+    if (!e.isPrimary) return; // a second finger zooms, it presses nothing
     if (e.button === 2) right = { x: e.clientX, y: e.clientY };
     if (e.button !== 0 || !scene) return;
     if (plate.takes(e)) return void ((below = true), (hover = null));
@@ -391,6 +437,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="view"
     bind:this={view}
+    use:touch={fingers}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
@@ -414,7 +461,7 @@
       <div class="box" role="group" aria-label={tr('Light')}>
         <label>{tr('Direction')} <input type="range" min="0" max="359" step="1" bind:value={settings.lightAngle} aria-label={tr('Light direction')} /></label>
         <label>{tr('Height')} <input type="range" min="10" max="90" step="1" bind:value={settings.lightHeight} aria-label={tr('Light height')} /></label>
-        <label>{tr('Brightness')} <input type="range" min="0.2" max="2" step="0.05" bind:value={settings.lightPower} aria-label={tr('Light brightness')} /></label>
+        <label>{tr('Brightness')} <input type="range" min="0" max="2" step="0.05" bind:value={settings.lightPower} aria-label={tr('Light brightness')} /></label>
         <div class="mode" role="radiogroup" aria-label={tr('Light or dark mode')}>
           <span>{tr('Mode')}</span>
           {#each [['light', '☀ ' + tr('Light|theme')], ['dark', '☾ ' + tr('Dark')], ['system', tr('System')]] as [v, label] (v)}
@@ -432,7 +479,7 @@
   .view { position: absolute; inset: 0; touch-action: none; user-select: none; }
   canvas { width: 100%; height: 100%; display: block; }
   .front { position: absolute; inset: 0; pointer-events: none; }
-  .light { position: absolute; z-index: 1; right: 0.6rem; top: 0.6rem; display: flex; flex-direction: column; align-items: flex-end; gap: 0.3rem; font-size: 0.78rem; }
+  .light { position: absolute; z-index: 1; right: calc(0.6rem + var(--tab-right, 0px)); top: 0.6rem; display: flex; flex-direction: column; align-items: flex-end; gap: 0.3rem; font-size: 0.78rem; }
   .light > button { padding: 0.2rem 0.55rem; border-radius: 5px; border: 1px solid var(--line); background: var(--bar); color: var(--fg); opacity: 0.85; }
   .light > button.on, .light > button:hover { opacity: 1; border-color: var(--accent); }
   .box { display: grid; gap: 0.3rem; padding: 0.5rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bar); color: var(--fg); box-shadow: 0 4px 16px var(--shadow); }

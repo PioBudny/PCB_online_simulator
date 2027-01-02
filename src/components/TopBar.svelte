@@ -47,4 +47,9 @@
   .back button:disabled { opacity: 0.35; cursor: default; }
   .back svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .tools { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; }
+  /* Phones: the drawing tools have rows of their own under the rest. */
+  @media (max-width: 600px) {
+    .bar { flex-wrap: wrap; gap: 0.2rem 0.4rem; }
+    .tools { order: 1; flex: 1 0 100%; }
+  }
 </style>

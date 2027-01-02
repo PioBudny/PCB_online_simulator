@@ -69,6 +69,9 @@ export type Settings = {
   firstSteps: boolean;
   /** Components panel open. */
   panel: boolean;
+  /** The Program window is docked beside the board, and how wide it is then (rem). */
+  programDocked: boolean;
+  programWidth: number;
   /** New parts come in their surface-mount case, where there is one. */
   smd: boolean;
   /** Typed resistor and capacitor values snap to this series of preferred values. */
@@ -113,7 +116,12 @@ export type Quality3d = 'high' | 'balanced' | 'low';
 /** What the Save window writes: the circuit file, a picture of the view or the SPICE netlist. */
 export type SaveFormat = 'circuit' | 'png' | 'svg' | 'cir' | 'bom';
 
-export const DEFAULTS: Settings = { lang: browserLang(), running: true, showCurrent: true, currentSpeed: 1, showVoltage: false, showWireCurrent: false, showHeat: false, showWarnings: false, showPinLabels: false, showPinsOnly: false, showMissing: true, showRules: true, showLoad: false, showTemp: false, showDrop: false, showDensity: false, showEmc: false, showField: false, field: 'magnetic', fieldHeight: 1, fieldFast: false, ambient: 25, look: 'layers', look3d: 'real', otherLayers: 'normal', zoneFill: true, routeMode: 'push', removeLoops: true, dragTracks: true, grid: 1.27, units: 'mm', logicDefault: 'ttl', view: '2d', layer: '2d', speed: 0.1, nav: false, layerBox: false, firstSteps: true, panel: true, closedGroups: [], advanced: false, smd: true, series: 'any', theme: 'system', sound: true, resistorMarking: 'bands', quality3d: 'high', saveFormat: 'circuit', highlight: 'net', ledGlow: 1, dotSize: 1, shadows: true, speedBar: true, backdrop: 'plain', lightAngle: 207, lightHeight: 67, lightPower: 1 };
+/** A phone held upright: the components panel would cover most of the board, so it starts closed. */
+function narrow() {
+  return typeof innerWidth === 'number' && innerWidth < 600;
+}
+
+export const DEFAULTS: Settings = { lang: browserLang(), running: true, showCurrent: true, currentSpeed: 1, showVoltage: false, showWireCurrent: false, showHeat: false, showWarnings: false, showPinLabels: false, showPinsOnly: false, showMissing: true, showRules: true, showLoad: false, showTemp: false, showDrop: false, showDensity: false, showEmc: false, showField: false, field: 'magnetic', fieldHeight: 1, fieldFast: false, ambient: 25, look: 'layers', look3d: 'real', otherLayers: 'normal', zoneFill: true, routeMode: 'push', removeLoops: true, dragTracks: true, grid: 1.27, units: 'mm', logicDefault: 'ttl', view: '2d', layer: '2d', speed: 0.1, nav: false, layerBox: false, firstSteps: true, panel: !narrow(), programDocked: false, programWidth: 30, closedGroups: [], advanced: false, smd: true, series: 'any', theme: 'system', sound: true, resistorMarking: 'bands', quality3d: 'high', saveFormat: 'circuit', highlight: 'net', ledGlow: 1, dotSize: 1, shadows: true, speedBar: true, backdrop: 'plain', lightAngle: 207, lightHeight: 67, lightPower: 1 };
 const KEY = 'pcb-settings';
 
 export function loadSettings(): Settings {

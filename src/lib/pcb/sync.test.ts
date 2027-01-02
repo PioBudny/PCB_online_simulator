@@ -3,7 +3,7 @@ import data from '../examples-data.json';
 import type { Circuit } from '../circuit';
 import { emptyDoc } from '../circuit';
 import { clean } from '../share';
-import { compare, remarks, transfer } from './sync';
+import { carryBack, compare, keyOf, remarks, transfer } from './sync';
 import { routeAll } from './autoroute';
 import { drc } from './drc';
 
@@ -69,4 +69,31 @@ test('a connector only on the board and another case are remarks, not difference
   pcb.parts.push({ id: 'J9', type: 'header2', x: 5, y: 5, rot: 0, p: {} });
   expect(compare(sch, pcb).filter((d) => 'part' in d && d.part === 'J9')).toEqual([]);
   expect(remarks(sch, pcb).own).toContain('J9');
+});
+
+test('changes made on the board are carried back to every ready schematic', () => {
+  for (const e of list.filter((x) => x.sch)) {
+    const d = doc(e), c = d.pcb, b = c.pcb!, r = c.parts.find((p) => p.type === 'resistor'), n = b.nets.find((q) => q.pins.length > 2 && q.pins.every((p) => d.sch.parts.some((s) => s.id === p.split('.')[0])));
+    if (!r || !n) continue;
+    // Another value, a new part on two nets, and a pin that leaves its net (copper and cables do not matter here).
+    r.p = { ...r.p, resistance: 12345 };
+    c.parts.push({ id: 'R99', type: 'resistor', x: 500, y: 500, rot: 0, p: { resistance: 220 } });
+    b.tracks = [], b.vias = [], b.zones = [], c.wires = c.wires.filter(() => false);
+    const off = n.pins.pop()!;
+    n.pins.push('R99.a'), b.nets.push({ id: 'n998', name: 'NEW', pins: ['R99.b', off] });
+    const before = compare(d.sch, c).map((x) => x.kind), t = carryBack(d.sch, c, new Set(compare(d.sch, c).filter((x) => x.kind === 'missing').map(keyOf)));
+    expect([e.name, before.includes('value'), before.includes('extra'), before.includes('open')]).toEqual([e.name, true, true, true]);
+    expect([e.name, compare(t.circuit, c).filter((x) => x.kind !== 'missing')]).toEqual([e.name, []]);
+    expect(t.circuit.sch!.at.R99).toBeDefined();
+    // Symbols that were there keep their places.
+    for (const p of d.sch.parts) expect([e.name, t.circuit.sch!.at[p.id]]).toEqual([e.name, d.sch.sch!.at[p.id]]);
+  }
+});
+
+test('an empty schematic is drawn from the board', () => {
+  for (const e of list.filter((x) => x.sch)) {
+    const d = doc(e), t = carryBack(emptyDoc().sch, d.pcb);
+    expect([e.name, compare(t.circuit, d.pcb)]).toEqual([e.name, []]);
+    expect(Object.keys(t.circuit.sch!.at).length).toBeGreaterThanOrEqual(t.circuit.parts.length);
+  }
 });

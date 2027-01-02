@@ -5,15 +5,15 @@ import type { Circuit, Doc, PartInst, Pt, Wire } from './circuit';
 import { clean, packed } from './share';
 import type { SaveFormat } from './settings';
 import { dropOldest } from './versions';
-import { nextId, type Pcb } from './pcb/types';
+import { addClasses, nextId, type Pcb } from './pcb/types';
 import { symbolOf, extent, powerSym } from './schematic/symbols';
 import { blockType } from './schematic/sheets';
 
 /** Marks our files; `version` goes up when the format changes in a way older versions cannot read. */
 export const FORMAT = 'pcb-project';
 export const VERSION = 1;
-/** Files larger than this are not circuits (the largest realistic circuit is well under 1 MB). */
-export const MAX_FILE = 5_000_000;
+/** Files larger than this are not circuits (as for imported boards; a board at the limits of the import takes about 3 MB). */
+export const MAX_FILE = 80_000_000;
 
 export type CircuitFile = { format: typeof FORMAT; version: number; name: string; saved: string; doc: Doc };
 
@@ -27,11 +27,11 @@ export function baseName(name: string) {
   return n || 'board';
 }
 
-/** The file contents: pretty JSON with the format and version. */
+/** The file contents: JSON with the format and version. */
 export function serialize(d: Doc, name = 'board', now = new Date()): string {
   // Imported parts travel with the file (`doc.lib`), so it opens anywhere.
   const file: CircuitFile = { format: FORMAT, version: VERSION, name: baseName(name), saved: now.toISOString(), doc: packed(d) };
-  return JSON.stringify(file, null, 2) + '\n';
+  return JSON.stringify(file) + '\n';
 }
 
 /** A file that is not a circuit, with a message for the user. */
@@ -68,43 +68,32 @@ export async function readFile(file: Blob): Promise<Doc> {
 // Autosave: the circuit is kept in localStorage after every change (the app delays it a little).
 const AUTOSAVE = 'pcb-autosave';
 
-export function autosave(d: Doc) {
+/** False when the browser has no room for it or keeps nothing. */
+export function autosave(d: Doc): boolean {
   const text = JSON.stringify(packed(d));
+  // Also for this tab alone: loaded again, it opens its own project, not the one of another tab.
+  try {
+    sessionStorage.removeItem(AUTOSAVE);
+    sessionStorage.setItem(AUTOSAVE, text);
+  } catch {}
   // No room left in the browser: older versions make way for it.
   do
     try {
-      return localStorage.setItem(AUTOSAVE, text);
+      localStorage.setItem(AUTOSAVE, text);
+      return true;
     } catch {}
   while (dropOldest());
+  return false;
 }
 
-/** The last autosaved circuit (also an empty one); null when nothing was saved in this browser yet. */
+/** The last project autosaved in this tab, or else in this browser (also an empty one); null when nothing was saved in this browser yet. */
 export function restoreAutosave(): Doc | null {
-  try {
-    const text = localStorage.getItem(AUTOSAVE);
-    if (!text) return null;
-    return clean(JSON.parse(text));
-  } catch {
-    return null;
-  }
-}
-
-/** Tells the next start of this tab that the link in the address is older than the autosave (see `linkIsOld`). */
-const OLD_LINK = 'pcb-old-link';
-export function markOldLink() {
-  try {
-    sessionStorage.setItem(OLD_LINK, location.hash);
-  } catch {}
-}
-/** The page was left before its link followed the last change: the autosave has it, the link does not. */
-export function linkIsOld() {
-  try {
-    const old = sessionStorage.getItem(OLD_LINK);
-    sessionStorage.removeItem(OLD_LINK);
-    return !!old && old === location.hash;
-  } catch {
-    return false;
-  }
+  for (const store of [() => sessionStorage, () => localStorage])
+    try {
+      const text = store().getItem(AUTOSAVE);
+      if (text) return clean(JSON.parse(text));
+    } catch {}
+  return null;
 }
 
 /** Offers a download: text, a Blob or a data URL. */
@@ -202,10 +191,11 @@ export function mergeBoard(base: Circuit, extra: Circuit): Circuit {
   const parts = n.parts.map((p) => ({ ...p, x: p.x + dx }));
   const nets = new Map<string, string>();
   const pcb: Pcb = { ...b, w: b.w + e.w, h: Math.max(b.h, e.h), layers: Math.max(b.layers, e.layers) as Pcb['layers'] };
+  const cls = addClasses(pcb, e, [...(e.classes ?? []).map((k) => k.id), ...e.nets.map((x) => x.cls ?? '')]);
   for (const x of e.nets) {
     const id = nextId(pcb.nets, 'n'), names = new Set(pcb.nets.map((o) => o.name));
     nets.set(x.id, id);
-    pcb.nets.push({ ...x, id, name: freeName(x.name, names), pins: x.pins.map(n.ref) });
+    pcb.nets.push({ ...x, id, name: freeName(x.name, names), pins: x.pins.map(n.ref), cls: cls(x.cls) });
   }
   for (const t of e.tracks) pcb.tracks.push({ ...t, id: nextId(pcb.tracks, 't'), a: move(t.a), b: move(t.b) });
   for (const v of e.vias) pcb.vias.push({ ...v, id: nextId(pcb.vias, 'v'), x: v.x + dx, ...(v.net && { net: nets.get(v.net) }) });
@@ -213,8 +203,6 @@ export function mergeBoard(base: Circuit, extra: Circuit): Circuit {
   delete pcb.shape, delete pcb.round;
   for (const k of e.cuts ?? []) (pcb.cuts ??= []).push({ ...k, id: nextId(pcb.cuts, 'c'), pts: k.pts.map(move) });
   for (const t of e.texts ?? []) (pcb.texts ??= []).push({ ...t, id: nextId(pcb.texts, 's'), x: t.x + dx });
-  for (const k of e.classes ?? []) if (!pcb.classes?.some((q) => q.id === k.id)) (pcb.classes ??= []).push({ ...k });
-  for (const k of e.between ?? []) if (!pcb.between?.some((q) => (q.a === k.a && q.b === k.b) || (q.a === k.b && q.b === k.a))) (pcb.between ??= []).push({ ...k });
   for (const r of e.rooms ?? []) (pcb.rooms ??= []).push({ ...r, id: nextId(pcb.rooms, 'r'), pts: r.pts.map(move) });
   for (const m of e.match ?? []) (pcb.match ??= []).push({ ...m, id: nextId(pcb.match, 'm'), nets: m.nets.flatMap((n) => nets.get(n) ?? []) });
   for (const z of e.zones) pcb.zones.push({ ...z, id: nextId(pcb.zones, 'z'), pts: z.pts.map(move), net: nets.get(z.net) ?? '' });

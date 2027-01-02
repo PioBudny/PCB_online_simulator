@@ -22,10 +22,13 @@
   import ScopeDock from './components/ScopeDock.svelte';
   import HdlPane from './components/HdlPane.svelte';
   import ProgramPane from './components/ProgramPane.svelte';
+  import Dock, { type Panel } from './components/Dock.svelte';
   import Problems from './components/Problems.svelte';
   import SaveDialog from './components/SaveDialog.svelte';
   import BomDialog from './components/BomDialog.svelte';
   import FabDialog from './components/FabDialog.svelte';
+  import Lessons from './components/Lessons.svelte';
+  import { LESSONS, loadLessons, saveLessons, type Lesson } from './lib/lessons';
   import StepDialog from './components/StepDialog.svelte';
   import LibraryDialog from './components/LibraryDialog.svelte';
   import FootprintEditor from './components/FootprintEditor.svelte';
@@ -39,6 +42,7 @@
   import { pinoutNote } from './lib/pcb/variants';
   import GerberDialog from './components/GerberDialog.svelte';
   import SyncDialog from './components/SyncDialog.svelte';
+  import AnalysisDialog from './components/AnalysisDialog.svelte';
   import ImpedanceDialog from './components/ImpedanceDialog.svelte';
   import StackDialog from './components/StackDialog.svelte';
   import HistoryDialog from './components/HistoryDialog.svelte';
@@ -48,7 +52,7 @@
   import Start from './components/Start.svelte';
   import Palette, { type Command } from './components/Palette.svelte';
   import ZoomBox from './components/ZoomBox.svelte';
-  import { placeInside, type Mend } from './lib/mend';
+  import { type Mend } from './lib/mend';
   import { OVERLAYS } from './lib/overlays';
   import { TOOLS } from './lib/pcb/tool.svelte';
   import TopBar from './components/TopBar.svelte';
@@ -62,14 +66,15 @@
   import { NAME, numbered, renameBoth } from './lib/rename';
   import PartsTable from './components/PartsTable.svelte';
   import { wiringHints } from './lib/hints';
+  import { ercMessages, toggleNc } from './lib/schematic/erc';
   import { diagnose, type Msg } from './lib/messages';
-  import { decode, WIRE_COLORS } from './lib/share';
+  import { fromLink, WIRE_COLORS } from './lib/share';
   import { emptyDoc, type Circuit, type PartInst, type Doc, type Pt } from './lib/circuit';
   import { placeNew, nearestFree } from './lib/place';
   import { swapLegs } from './lib/swap';
   import { EXAMPLES, example, isExample } from './lib/examples';
   import { BOARD_FILES } from './lib/boards';
-  import { linkIsOld, restoreAutosave } from './lib/files';
+  import { restoreAutosave } from './lib/files';
   import { FileActions, hasFiles } from './lib/file-actions.svelte';
   import { si } from './lib/parts/format';
   import { backdrop } from './lib/backdrops';
@@ -81,9 +86,10 @@
 
   /** What the first visit starts with (fetched in main.ts before the page shows). */
   let { first }: { first: Doc } = $props();
-  // A project in the link wins (unless the page was left before the link followed the last change); without one the last
-  // autosaved project comes back; the first visit gets a working example.
-  let doc = $state<Doc>(location.hash.length > 1 && !linkIsOld() ? decode(location.hash) : (restoreAutosave() ?? untrack(() => first)));
+  // A project in the link wins; without one the last autosaved project comes back (also when the link is damaged); the
+  // first visit gets a working example.
+  const byLink = location.hash.length > 1, linked = byLink ? fromLink(location.hash) : null;
+  let doc = $state<Doc>(linked ?? (restoreAutosave() ?? untrack(() => first)));
   let settings = $state(loadSettings());
   /** The board and the schematic are two circuits of their own: the one that is shown is what the page works on. */
   const schematic = $derived(settings.view === 'sch');
@@ -185,6 +191,7 @@
     return true;
   }
   let ohmsOpen = $state(false);
+  let analysisOpen = $state(false);
   let stackOpen = $state(false);
   let stackTab = $state<'stack' | 'vias'>('stack');
   let historyOpen = $state(false);
@@ -211,7 +218,22 @@
   /** The microcontroller board whose Program window is open. */
   let programFor = $state<string | null>(null);
   /** Also brings back a Program window that was minimized. */
-  const openProgram = (id: string) => ((programFor = id), raise('program'));
+  const openProgram = (id: string) => ((programFor = id), (programOpen = true), raise('program'));
+  /** The docked Program panel is folded out. */
+  let programOpen = $state(true);
+  /** The Program window stays one element, so that unsent text is not lost: it moves into the dock's place for it. */
+  let programBox = $state<HTMLElement>();
+  function adopt(slot: HTMLElement) {
+    const home = programBox!.parentElement!;
+    slot.append(programBox!);
+    return { destroy: () => void (programBox?.parentElement === slot && home.append(programBox)) };
+  }
+  const hasProgram = $derived(!!programFor && circuit.parts.some((p) => p.id === programFor));
+  /** The panels docked on the right side of the board. */
+  const docked: Panel[] = $derived([
+    { title: tr('Components'), open: settings.panel, show: tr('Show components'), hide: tr('Hide components'), toggle: () => (settings.panel = !settings.panel), body: parts },
+    ...(settings.programDocked && hasProgram ? [{ title: tr('Program'), open: programOpen, show: tr('Show program'), hide: tr('Hide program'), toggle: () => (programOpen = !programOpen), body: program, wide: true }] : []),
+  ]);
   let result = $state.raw<Result>(emptyResult());
   let failed = $state(false);
   function refresh() {
@@ -290,7 +312,7 @@
   const wiring = $derived(wiringHints(plain));
   /** The board while the schematic is shown (the tools keep pointing at a board). */
   const board0 = $derived($state.snapshot(doc.pcb) as Circuit);
-  const rules = $derived(schematic ? [] : drcMessages(plain));
+  const rules = $derived(schematic ? ercMessages(plain) : drcMessages(plain));
   const messages = $derived([...diagnose(plain, result, wiring), ...rules]);
   /** A problem picked in the list: select its wire (on the board) or part and bring it into view. */
   async function showProblem(m: Msg) {
@@ -419,18 +441,12 @@
   }
   /** The "Fix it" button of a problem. */
   function mend(m: Mend) {
-    const b = doc.pcb.pcb!, inst = 'part' in m ? circuit.parts.find((p) => p.id === m.part) : undefined;
-    if (m.kind === 'route') return void tool.autorun();
-    if (m.kind === 'erase') return tool.remove([m.id]);
-    if (m.kind === 'inside' || m.kind === 'aside') {
-      const now = inst && ($state.snapshot(inst) as PartInst), to = now && (m.kind === 'inside' ? placeInside(plain, now) : nearestFree(plain, now, 15));
-      if (!to || !tool.change(m.part, { x: to.x, y: to.y })) files.tell(tr('There is no free place for it: make the board larger.'), true);
-      return;
-    }
+    if (m.kind !== 'nc' && m.kind !== 'set') return tool.mend(m);
     snapshot();
-    if (m.kind === 'set') { if (inst) Object.assign(inst.p, m.p); if (m.reset) tick().then(resetSim); }
-    else if (m.kind === 'width') { const t = b.tracks.find((t) => t.id === m.track); if (t) t.w = mm(m.w); }
-    else { const v = b.vias.find((v) => v.id === m.via); if (v) (v.d = mm(m.d)), (v.h = mm(m.h)); }
+    if (m.kind === 'nc') return toggleNc(circuit.sch!, m.pins);
+    const inst = circuit.parts.find((p) => p.id === m.part);
+    if (inst) Object.assign(inst.p, m.p);
+    if (m.reset) tick().then(resetSim);
   }
   /** A double click on something: a microcontroller opens its program, anything else its window. */
   const onopen = (id: string, x: number, y: number) => {
@@ -480,11 +496,13 @@
     picture: pictureOf,
     viewName: () => viewName,
     openLibraries: (f) => { libFiles = f; openLibrary('parts'); },
+    showSchematic: () => { settings.view = 'sch'; },
     showImported: () => {
       settings.panel = true;
       settings.closedGroups = settings.closedGroups.filter((g) => g !== 'Imported');
     },
   });
+  if (byLink && !linked) files.badLink();
   /** The drawing tools of the board. */
   const tool = new BoardTool({
     circuit: () => doc.pcb,
@@ -524,7 +542,7 @@
         { label: tr('New (empty)'), action: () => files.load(emptyDoc(), 'board') },
         { label: tr('Open file…'), key: 'Ctrl+O', action: () => picker.click() },
         { label: tr('Insert saved project…'), action: () => insertPicker.click() },
-        { label: tr('Import board (KiCad, Altium)…'), action: () => boardPicker.click() },
+        { label: tr('Import board or schematic (KiCad, Altium)…'), action: () => boardPicker.click() },
         { label: tr('Import part…'), action: () => partPicker.click() },
         { label: tr('Advanced search of parts…'), action: () => openLibrary('parts') },
         { label: tr('Draw a part of my own…'), action: drawPart },
@@ -544,15 +562,15 @@
     {
       label: tr('Edit'),
       items: [
-        { label: tr('Undo'), key: 'Ctrl+Z', action: doUndo },
+        { label: tr('Undo'), key: 'Ctrl+Z', action: doUndo, disabled: !canUndo },
         { label: tr('Redo'), key: 'Ctrl+Y', action: doRedo, disabled: !canRedo },
-        { label: tr('Rotate'), key: 'R', action: rotate, disabled: !circuit.parts.some((p) => p.id === selected) },
+        { sep: true, label: tr('Rotate'), key: 'R', action: rotate, disabled: !circuit.parts.some((p) => p.id === selected) },
         { label: tr('To the other side of the board'), key: 'F', action: () => selected && tool.flip(selected), disabled: schematic || !circuit.parts.some((p) => p.id === selected && !offBoard(p.type)) },
-        { label: tr('Copy'), key: 'Ctrl+C', action: () => void clipboard('copy'), disabled: !selected && !group.length },
+        { sep: true, label: tr('Copy'), key: 'Ctrl+C', action: () => void clipboard('copy'), disabled: !selected && !group.length },
         { label: tr('Cut'), key: 'Ctrl+X', action: () => void clipboard('cut'), disabled: !selected && !group.length },
         { label: tr('Paste'), key: 'Ctrl+V', action: () => void clipboard('paste'), disabled: !clip },
         { label: tr('Duplicate'), key: 'Ctrl+D', action: () => void clipboard('twice'), disabled: !selected && !group.length },
-        { label: tr('Change all that is selected…'), key: 'Enter', action: () => onedit('group', innerWidth / 2 - 120, 90), disabled: group.length < 2 },
+        { sep: true, label: tr('Change all that is selected…'), key: 'Enter', action: () => onedit('group', innerWidth / 2 - 120, 90), disabled: group.length < 2 },
         { label: tr('Table of parts…'), action: () => (tableOpen = true), disabled: !circuit.parts.length },
         { label: tr('Number the parts again'), action: numberAgain, disabled: !circuit.parts.length },
         { label: tr('Delete'), key: 'Del', action: remove, disabled: !selected && !tool.group.length },
@@ -563,6 +581,7 @@
       label: tr('Board'),
       items: [
         { label: tr('Schematic and board: compare, carry over…'), action: () => (syncOpen = true) },
+        { label: tr('Analyses: Bode, sweep, tolerances…'), action: () => (analysisOpen = true) },
         { label: tr('Lay all tracks (autorouter)'), action: () => onBoard(() => tool.autorun()), disabled: !!tool.auto },
         { label: tr('Take all tracks off'), action: () => onBoard(() => tool.unroute()), disabled: !doc.pcb.pcb!.tracks.length },
         { label: tr('Copper area over the whole board'), action: () => onBoard(() => tool.addZone()) },
@@ -577,6 +596,7 @@
       ],
     },
     { label: tr('Circuits'), items: EXAMPLES.filter((ex) => !schematic || ex.sch).map((ex) => ({ label: tr(ex.name), group: tr(ex.group), action: () => openExample(ex.name) })) },
+    { label: tr('Lessons'), items: LESSONS.map((l, k) => ({ label: `${k + 1}. ${tr(l.title)}${lessons.finished.includes(l.id) ? ' ✓' : ''}`, id: l.id, action: () => startLesson(l) })) },
     {
       label: tr('Options'),
       items: [
@@ -585,7 +605,7 @@
         { label: schematic ? tr`Show the board (${settings.layer.toUpperCase()})` : settings.view === '3d' ? tr('Switch to 2D view') : tr('Switch to 3D view'), key: 'V', action: toggleLayer },
         { label: schematic ? tr('Show the board') : tr('Show the schematic'), key: 'P', action: toggleSchematic },
         { label: tr('Reset view'), action: () => board?.resetView() },
-        { label: tr('Offline version…'), action: () => (offlineOpen = true) },
+        { sep: true, label: tr('Offline version…'), action: () => (offlineOpen = true) },
       ],
     },
     { label: tr('Help'), items: [
@@ -611,10 +631,34 @@
    *  only when nothing of the visitor's own is there: it is empty, or a ready circuit that was not changed. */
   async function openExample(name: string) {
     const [view, other] = schematic ? (['sch', 'pcb'] as const) : (['pcb', 'sch'] as const), next = copy();
-    next[view] = await example(name, view);
+    try {
+      next[view] = await example(name, view);
+    } catch {
+      return files.notLoaded();
+    }
     if (!next[other].parts.length || (await isExample(next[other], other))) next[other] = await example(name, other).catch(() => emptyDoc()[other]);
     files.load(next, 'board');
     tick().then(() => board?.resetView());
+  }
+  // Lessons: the open one stands left of the board and checks the project (see lessons.ts).
+  let lessons = $state(loadLessons());
+  /** Counts the starts: the panel begins anew with each. `fabMade`: the files for production were downloaded since. */
+  let lessonRun = $state(0), fabMade = $state(false);
+  const lesson = $derived(LESSONS.find((l) => l.id === lessons.open));
+  const lessonDoc = $derived(lesson && ($state.snapshot(doc) as Doc)), look = $derived(lessonDoc && { doc: lessonDoc, r: result, sch: schematic, made: fabMade });
+  $effect(() => saveLessons($state.snapshot(lessons)));
+  async function putLesson(l: Lesson, which: 'start' | 'done') {
+    const next = await l[which]().catch(() => null);
+    if (!next) return void files.notLoaded();
+    settings.view = l.view;
+    files.load(next, which === 'start' ? tr(l.title) : undefined);
+    selected = editing = null, (settings.running = true), (starting = false);
+    tick().then(() => board?.resetView());
+    return true;
+  }
+  async function startLesson(l: Lesson) {
+    if (!(await putLesson(l, 'start'))) return;
+    (lessons.open = l.id), (fabMade = false), lessonRun++;
   }
   /** Does something on the 2D board, which is shown first. */
   function onBoard(f: () => void) {
@@ -625,7 +669,7 @@
 
   // The first steps show on an empty board or schematic, and stay while the first circuit is being built.
   let starting = $state(false);
-  const bare = $derived(!circuit.parts.length && !circuit.wires.length && !circuit.pcb?.tracks.length);
+  const bare = $derived(!lesson && !circuit.parts.length && !circuit.wires.length && !circuit.pcb?.tracks.length);
   $effect(() => void (bare && settings.firstSteps && (starting = true)));
   $effect(() => void (circuit.parts.length > 8 && (starting = false)));
   const endSteps = () => ((starting = false), (settings.firstSteps = false));
@@ -680,9 +724,12 @@
 
 <svelte:window onkeydown={(e) => shortcut(e, shortcuts)} ondragover={(e) => hasFiles(e) && e.preventDefault()} ondrop={files.drop} />
 <input bind:this={insertPicker} type="file" accept=".json,application/json" hidden data-insert-circuit onchange={(e) => (files.insert(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
-<input bind:this={boardPicker} type="file" accept={BOARD_FILES} hidden data-testid="import-board" onchange={(e) => (files.open(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
-<input bind:this={picker} type="file" accept=".json,application/json,{BOARD_FILES}" hidden onchange={(e) => (files.open(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
+<input bind:this={boardPicker} type="file" accept={BOARD_FILES} multiple hidden data-testid="import-board" onchange={(e) => (files.open(e.currentTarget.files?.[0], [...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
+<input bind:this={picker} type="file" accept=".json,application/json,{BOARD_FILES}" multiple hidden onchange={(e) => (files.open(e.currentTarget.files?.[0], [...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
 <input bind:this={partPicker} type="file" accept=".json,.lib,.cir,.mod,.sub,.sp,.spi,.spice,.txt,{LIB_FILES}" multiple hidden data-testid="import-part" onchange={(e) => (files.importParts([...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
+
+{#snippet program()}<div class="program-slot" use:adopt></div>{/snippet}
+{#snippet parts()}<PartsPanel bind:closed={settings.closedGroups} {add} library={(q) => openLibrary('parts', q)} remove={files.removeType} />{/snippet}
 
 <div class="app">
   <MenuBar {menus}>
@@ -700,7 +747,7 @@
           <span class="val">{si(settings.speed, 's')}/s</span>
         {/if}
       </label>
-      <label class="slider" title={tr('Speed of the current dots')}>
+      <label class="slider dots" title={tr('Speed of the current dots')}>
         <span>{tr('Current')}</span>
         <input type="range" min="0.2" max="4" step="0.1" bind:value={settings.currentSpeed} aria-label={tr('Current dot speed (menu bar)')} />
       </label>
@@ -714,6 +761,12 @@
   </MenuBar>
   <TopBar bind:settings bind:overlaysOpen {panels} undo={doUndo} redo={doRedo} {canUndo} {canRedo} />
   <main>
+    {#if lesson && look}
+      {#key lessonRun}
+        <Lessons {lesson} {look} {messages} finish={() => !lessons.finished.includes(lesson.id) && lessons.finished.push(lesson.id)}
+          open={startLesson} solve={(l) => putLesson(l, 'done')} onpick={showProblem} close={() => (lessons.open = null)} />
+      {/key}
+    {/if}
     {#if settings.nav}<Navigator circuit={plain} {result} {selected} {schematic} {tool} {find} {onedit} close={() => (settings.nav = false)} />{/if}
     <div class="stage" role="presentation" ondragover={(e) => e.preventDefault()} ondrop={drop}>
       {#if schematic}
@@ -733,7 +786,7 @@
         <Start circuit={plain} {result} {schematic} {add} close={endSteps} example={() => ((paletteFirst = `${tr('Circuits')} `), (paletteOpen = true))} importBoard={() => boardPicker.click()} fromSchematic={!schematic && doc.sch.parts.length ? () => (syncOpen = true) : undefined} />
       {/if}
     </div>
-    <PartsPanel bind:open={settings.panel} bind:closed={settings.closedGroups} {add} library={(q) => openLibrary('parts', q)} remove={files.removeType} />
+    <Dock panels={docked} bind:width={settings.programWidth} />
   </main>
   {#key sim}<ScopeDock {circuit} {sim} t={result.t} {dark} {snapshot} {levels} />{/key}
 </div>
@@ -741,10 +794,14 @@
 {#each pinned.filter((w) => w.sch === schematic && editable(w.id)) as w (w.key)}
   <Inspector {circuit} {result} id={w.id} x={w.x} y={w.y} pinned series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (pinned = pinned.filter((o) => o !== w))} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} rename={renameOne} ids={group} choose={pick} onfoot={(id) => openLibrary('feet', '', id)} onpart={editPart} onswap={swap} tell={files.tell} />
 {/each}
-{#if programFor && circuit.parts.some((p) => p.id === programFor)}
-  {@const Pane = PART[circuit.parts.find((p) => p.id === programFor)!.type].program === 'hdl' ? HdlPane : ProgramPane}
-  <Pane {circuit} {sim} id={programFor} {snapshot} close={() => (programFor = null)} />
-{/if}
+<div class="program-home">
+  <div class="program-box" class:docked={settings.programDocked} bind:this={programBox}>
+    {#if hasProgram}
+      {@const Pane = PART[circuit.parts.find((p) => p.id === programFor)!.type].program === 'hdl' ? HdlPane : ProgramPane}
+      <Pane {circuit} {sim} id={programFor!} {snapshot} close={() => (programFor = null)} docked={settings.programDocked} dock={() => ((settings.programDocked = !settings.programDocked), (programOpen = true))} />
+    {/if}
+  </div>
+</div>
 {#if editing && editable(editing.id)}
   {@const e = editing}
   <Inspector {circuit} {result} {...e} series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (editing = null)} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} rename={renameOne} ids={group} choose={pick} onfoot={(id) => ((editing = null), openLibrary('feet', '', id))} onpart={editPart} onswap={swap} tell={files.tell}
@@ -760,13 +817,15 @@
 <FootprintEditor bind:open={fpOpen} file={fpFile} action={partOpen ? tr('Use it in the part') : tr('Use this footprint')} onsave={(f) => (takeFoot(f), partOpen || (libOpen = false))} />
 <GerberDialog bind:open={gerberOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} />
 <StepDialog bind:open={stepOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} />
-<FabDialog bind:open={fabOpen} view={() => ((fabOpen = false), (gerberOpen = true))} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => onBoard(() => (settings.showRules = true))} />
+<FabDialog bind:open={fabOpen} made={() => (fabMade = true)} table={() => onBoard(() => (tableOpen = true))} view={() => ((fabOpen = false), (gerberOpen = true))} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => onBoard(() => (settings.showRules = true))} />
+<AnalysisDialog bind:open={analysisOpen} {circuit} {dark} />
 <ImpedanceDialog bind:open={ohmsOpen} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} onstack={() => ((stackTab = 'stack'), (stackOpen = true))} />
 <StackDialog bind:open={stackOpen} bind:tab={stackTab} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} chosen={tool.viaType} onuse={(id) => ((tool.viaType = id), tool.tool !== 'route' && tool.pick('via'), (stackOpen = false))} onohms={() => (ohmsOpen = true)} />
 <PartsTable bind:open={tableOpen} {circuit} tool={schematic ? undefined : tool} series={settings.series} {snapshot} rename={renameOne} choose={pick} {numberAgain} />
 <SyncDialog bind:open={syncOpen} doc={() => $state.snapshot(doc) as Doc}
   show={(part, where) => (where === 'sch' ? (settings.view = 'sch') : (settings.view = settings.layer), tick().then(() => (selected = part)))}
-  put={(c, route, text) => onBoard(() => (snapshot(), (doc.pcb = c), tick().then(() => board?.resetView()), route ? tool.autorun() : files.tell(text)))} />
+  put={(c, route, text) => onBoard(() => (snapshot(), (doc.pcb = c), tick().then(() => board?.resetView()), route ? tool.autorun() : files.tell(text)))}
+  putBack={(c, text) => { settings.view = 'sch'; tick().then(() => (snapshot(), (doc.sch = c), files.tell(text))); }} />
 <SaveDialog bind:open={saveOpen} name={files.name} bind:format={settings.saveFormat} view={schematic ? tr('schematic') : viewName === '3d' ? tr('3D view') : tr('board')} noSvg={settings.view === '3d'} save={(name, format) => ((settings.saveFormat = format), files.save(name, format))} />
 <ImportDialog bind:open={files.reportOpen} report={files.report} />
 <Palette bind:open={paletteOpen} {commands} first={paletteFirst} />
@@ -775,7 +834,12 @@
 
 <style>
   .app { height: 100vh; display: flex; flex-direction: column; }
-  main { flex: 1; min-height: 0; display: flex; }
+  /* Docked but folded away: the window waits here, unseen. */
+  .program-home > .program-box.docked { display: none; }
+  .program-slot, .program-box.docked { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  main { position: relative; flex: 1; min-height: 0; display: flex; --dock-width: min(14.5rem, 70vw); --tab-width: 1.6rem; }
+  /* The board's corner controls step aside from the panels' tabs. */
+  .stage { --tab-right: var(--tab-width); }
   .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; }
   .failed { color: var(--error); font-size: 0.8rem; }
   .notice { font-size: 0.8rem; color: var(--muted); max-width: 40vw; min-width: 4rem; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -790,4 +854,11 @@
   .sim { white-space: nowrap; border: none; background: none; border-radius: 4px; padding: 0.2rem 0.5rem; font-size: 0.85rem; }
   .sim:hover { background: var(--hover); }
   @media (max-width: 1000px) { .time { display: none; } }
+  /* Phones: one row less in the menu bar (the dots' speed is also under Overlays); the panels lie over the board. */
+  @media (max-width: 600px) {
+    .slider .val, .slider.dots { display: none; }
+    .sim { padding-inline: 0.2rem; }
+    /* An open lesson stands under the board. */
+    main:has(> :global(.lesson)) { flex-direction: column-reverse; }
+  }
 </style>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import { tick, type Snippet } from 'svelte';
-  export type Item = { label: string; key?: string; action: () => void; disabled?: boolean; group?: string };
+  export type Item = { label: string; key?: string; action: () => void; disabled?: boolean; group?: string; /** A line above it: the items after it belong together. */ sep?: boolean };
   export type Menu = { label: string; items: Item[] };
 
   /** `children`: status and buttons on the right end of the bar. */
@@ -109,6 +109,7 @@
             {/each}
           {:else}
             {#each m.items as item}
+              {#if item.sep}<div class="sep" role="separator"></div>{/if}
               <button role="menuitem" disabled={item.disabled} onclick={() => pick(item)}>
                 <span>{item.label}</span>{#if item.key}<kbd>{item.key}</kbd>{/if}
               </button>
@@ -127,8 +128,9 @@
   .right { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: 0.4rem; padding: 0 0.5rem; }
   button { border: none; background: none; border-radius: 0; padding: 0.35rem 0.75rem; }
   .menu > button.active, .menu > button:hover { background: var(--hover); }
+  .sep { flex: none; border-top: 1px solid var(--line); margin: 0.25rem 0; }
   .items { position: absolute; z-index: 20; top: 100%; left: 0; min-width: 13rem; background: var(--surface); border: 1px solid var(--control-line); box-shadow: 0 4px 12px var(--shadow); display: flex; flex-direction: column; }
-  .items button { display: flex; justify-content: space-between; gap: 1.5rem; text-align: left; padding: 0.35rem 0.9rem; }
+  .items button { display: flex; justify-content: space-between; gap: 1.5rem; text-align: left; padding: 0.35rem 0.9rem; white-space: nowrap; }
   .items button:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
   .items button:disabled { color: var(--faint); cursor: default; }
   .items { max-height: calc(100vh - 3rem); overflow-y: auto; }
@@ -136,7 +138,17 @@
   .sub > button.active { background: var(--hover); }
   .arrow { opacity: 0.6; }
   .items:has(> .sub) { overflow: visible; max-height: none; }
-  .flyout { top: -1px; left: 100%; min-width: 22rem; width: max-content; max-width: min(38rem, calc(100vw - 16rem)); max-height: calc(100vh - 8px); overflow-y: auto; }
-  .flyout button { flex: none; }
+  .flyout { top: -1px; left: 100%; min-width: 22rem; width: max-content; max-width: min(38rem, calc(100vw - 29rem)); max-height: calc(100vh - 8px); overflow-y: auto; }
+  .flyout button { flex: none; white-space: normal; }
   kbd { font: inherit; color: inherit; opacity: 0.6; }
+  /* Phones: the status and buttons go on rows of their own, a menu takes the whole width and its groups open downwards. */
+  @media (max-width: 800px) {
+    .menubar { position: relative; flex-wrap: wrap; }
+    .right { flex-wrap: wrap; justify-content: flex-end; }
+    .menu { position: static; }
+    .menu > button { padding-inline: 0.5rem; }
+    .items, .items:has(> .sub) { right: 0; min-width: 0; max-height: 70vh; overflow-y: auto; }
+    .items .flyout { position: static; min-width: 0; width: auto; max-width: none; max-height: none; border: none; box-shadow: none; padding-left: 0.8rem; overflow: visible; }
+    .sub, .items button { flex: none; white-space: normal; }
+  }
 </style>

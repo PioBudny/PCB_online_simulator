@@ -103,3 +103,14 @@ test('all of it is kept in a link and in a file', () => {
   const back = decode('#' + encode({ ...emptyDoc(), pcb: bad })).pcb.pcb!;
   expect([back.between, back.checks, back.waived]).toEqual([undefined, undefined, undefined]);
 });
+
+test('copper over the edge of the board is an error, near it a warning', () => {
+  const c = board();
+  c.pcb!.tracks = [{ id: 't1', layer: 'F', w: 0.1, a: { x: 12, y: 8 }, b: { x: 30, y: 8 } }, { id: 't2', layer: 'F', w: 0.1, a: { x: 5, y: 0.1 }, b: { x: 9, y: 0.1 } }];
+  expect(only(c, 'edge').map((v) => [v.refs[0], v.severity])).toEqual([['t1', 'error'], ['t2', 'warning']]);
+});
+
+test('a part named like a track does not hide that they are too near', () => {
+  const near = (id: string) => { const c = board({}, [R(id, 4, 4)]), p = pads(c)[`${id}.a`]; c.pcb!.nets = []; c.pcb!.tracks = [{ id: 't1', layer: 'F', w: 0.1, a: { x: p.x - 1, y: p.y + 0.45 }, b: { x: p.x + 1, y: p.y + 0.45 } }]; return only(c, 'clearance').length + only(c, 'short').length; };
+  expect(near('t1')).toBe(near('R1'));
+});

@@ -33,6 +33,10 @@ export function pressDown(inst: PartInst) {
   if (press?.mode === 'hold') inst.p[press.param] = 1;
 }
 
+/** Whether holding a finger on the part may open its window: not on a push button, which is pressed for as long as
+ *  the finger stays. */
+export const holdable = (def: { press?: { mode: string } }) => def.press?.mode !== 'hold';
+
 /** Mouse up or the part started moving. A toggle (slide switch) flips only on a click without moving. */
 export function pressUp(inst: PartInst, moved: boolean, snapshot: () => void) {
   const press = PART[inst.type].press;
@@ -174,12 +178,14 @@ export function click() {
 export class History {
   private past: string[] = [];
   private future: string[] = [];
-  constructor(private limit = 50) {}
+  /** `size`: characters kept in all (a board at the limits of the import takes about 3 million). */
+  constructor(private limit = 50, private size = 50_000_000) {}
 
   /** Records the state before an edit. A new edit after an undo drops the undone edits. */
   push(state: string) {
     this.past.push(state);
-    if (this.past.length > this.limit) this.past.shift();
+    let all = this.past.reduce((n, s) => n + s.length, 0);
+    while (this.past.length > this.limit || (all > this.size && this.past.length > 1)) all -= this.past.shift()!.length;
     this.future.length = 0;
   }
 

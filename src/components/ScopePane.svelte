@@ -1,11 +1,17 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { tr } from '../lib/i18n';
+  import { uiScale } from '../lib/windows';
   // One scope pane: a canvas that plots the pane's traces over the last `span` seconds of simulated time (voltage
-  // solid, current dashed, each on its own axis), a legend with the latest value and the range of each trace, and
-  // the pane's menu.
+  // solid, current dashed, each on its own axis) or their spectrum, a legend with the latest value and the range of each
+  // trace, measured values, two cursors and the pane's menu.
   import type { Circuit } from '../lib/circuit';
   import { si } from '../lib/parts/format';
-  import { SCALES, SPANS, autoScale, describe, presetOf, scaleUpTo, exists, fixedScale, keysOf, labelOf, niceStep, type Recorder, type ScopePane } from '../lib/scopes';
+  import { formatSI } from '../lib/units';
+  import { BUCKETS, SCALES, SPANS, autoScale, describe, presetOf, scaleUpTo, exists, fixedScale, keysOf, labelOf, niceStep, type Recorder, type ScopePane } from '../lib/scopes';
+
+  import { measure, phase, scopeCsv, spanFor, spectrum, type Measures } from '../lib/measure';
+  import { download } from '../lib/files';
 
   type Props = {
     circuit: Circuit;
@@ -81,28 +87,178 @@
     });
   });
 
+  const nameOf = (l: Line) => `${labelOf(circuit, traces[l.k])} ${l.unit === 'V' ? 'U' : 'I'}`;
+  /** Measured values, worked out a few times a second (not with every drawing). */
+  let measured = $state.raw<{ l: Line; m: Measures; shift?: number }[]>([]);
+  let measuredAt = 0;
+  $effect(() => {
+    void [t, pane.v, pane.i, pane.span, traces];
+    if (!pane.m) return void ((measured = []), (measuredAt = 0));
+    if (performance.now() - measuredAt < 300) return;
+    measuredAt = performance.now();
+    const all = lines().flatMap((l) => { const m = measure(l.r); return m ? [{ l, m }] : []; });
+    measured = all.map((x, k) => ({ ...x, shift: k ? phase(x.m, all[0].m) : undefined }));
+  });
+  /** A time span with about three periods of the first trace that repeats, and automatic scales. */
+  function auto() {
+    const f = lines().map((l) => measure(l.r)?.f).find((f) => f);
+    change(() => {
+      if (f) pane.span = spanFor(f);
+      delete pane.scale;
+    });
+  }
+
+  // Cursors: places across the plot (0–1). They stay on the screen while the traces go by, as on a real scope.
+  let mouse = $state<number | null>(null);
+  let pins = $state.raw<number[]>([]);
+  /** Where the plot lies on the canvas and what its axis covers (set by `draw`). */
+  let axis = $state.raw({ L: 0, pw: 1, from: 0, to: 1, k: 1 });
+  const placeOf = (e: MouseEvent) => {
+    const x = ((e.clientX - canvas!.getBoundingClientRect().left) / axis.k - axis.L) / axis.pw;
+    return x >= 0 && x <= 1 ? x : null;
+  };
+  const pin = (e: MouseEvent) => {
+    const x = placeOf(e);
+    if (x !== null) pins = pins.length > 1 ? [] : [...pins, x];
+  };
+  /** What the lines read at a place across the plot. */
+  const readAt = (x: number) => {
+    const at = axis.from + x * (axis.to - axis.from);
+    return { at, values: lines().map((l) => {
+      if (pane.fft) return { l, v: dbAt(l.r, at), text: `${dbAt(l.r, at).toFixed(1)} dB${l.unit}` };
+      const c = l.r.at(at), v = c && Number.isFinite(c[0]) ? (c[0] + c[1]) / 2 : NaN;
+      return { l, v, text: Number.isNaN(v) ? '–' : si(v, l.unit) };
+    }) };
+  };
+  const reads = $derived.by(() => {
+    void [t, axis, pane.fft];
+    return [...pins, ...(mouse !== null && pins.length < 2 ? [mouse] : [])].map(readAt);
+  });
+  const axisUnit = $derived(pane.fft ? 'Hz' : 's');
+  /** The spectrum's highest line at a frequency and right beside it (dB against 1 V or 1 A). */
+  let spectra = new Map<Recorder, ReturnType<typeof spectrum>>();
+  function dbAt(r: Recorder, f: number) {
+    const s = spectra.get(r), k = s ? Math.round(f / s.df) : 0;
+    return s ? 20 * Math.log10(Math.max(1e-9, ...s.amp.subarray(Math.max(0, k - 1), k + 2))) : NaN;
+  }
+
+  async function savePicture() {
+    const from = canvas!, out = document.createElement('canvas'), dpr = devicePixelRatio || 1, top = 20 * dpr, css = getComputedStyle(from);
+    (out.width = from.width), (out.height = from.height + top);
+    const c = out.getContext('2d')!;
+    c.fillStyle = css.getPropertyValue('--surface');
+    c.fillRect(0, 0, out.width, out.height);
+    c.drawImage(from, 0, top);
+    c.font = `${11 * dpr}px system-ui, sans-serif`;
+    let x = 8 * dpr;
+    for (const l of lines()) {
+      c.fillStyle = colors[l.k % colors.length];
+      c.fillRect(x, 6 * dpr, 9 * dpr, 9 * dpr);
+      c.fillStyle = css.getPropertyValue('--fg');
+      c.fillText(nameOf(l), x + 13 * dpr, 14 * dpr);
+      x += c.measureText(nameOf(l)).width + 26 * dpr;
+    }
+    const png = await new Promise<Blob | null>((done) => out.toBlob(done));
+    if (png) download(`scope-${index + 1}.png`, png, 'image/png');
+  }
+  const saveData = () => download(`scope-${index + 1}.csv`, scopeCsv(lines().map((l) => ({ name: `${nameOf(l)} [${l.unit}]`, r: l.r }))), 'text/csv');
+
+  /** The spectrum: dB against 1 V (1 A) over frequency, up to twelve times the basic wave or what the recording can tell. */
+  function drawSpectrum(ctx: CanvasRenderingContext2D, list: Line[], cw: number, ch: number, color: (name: string) => string) {
+    const [L, T, pw, ph] = [50, 6, cw - 60, ch - 24];
+    if (pw < 10 || ph < 10) return;
+    spectra = new Map(list.map((l) => [l.r, spectrum(l.r)]));
+    let top = -60, fmax = 0;
+    for (const s of spectra.values()) if (s) {
+      let best = 1;
+      for (let k = 1; k < s.amp.length; k++) if (s.amp[k] > s.amp[best]) best = k;
+      top = Math.max(top, 20 * Math.log10(Math.max(1e-9, s.amp[best], s.amp[0])));
+      fmax = Math.max(fmax, Math.min(s.amp.length, Math.max(60, best * 12)) * s.df);
+    }
+    const hi = Math.ceil((top + 3) / 20) * 20, lo = hi - 100;
+    fmax ||= BUCKETS / 2 / pane.span;
+    axis = { L, pw, from: 0, to: fmax, k: uiScale() };
+    const X = (f: number) => L + (f / fmax) * pw, Y = (db: number) => T + ((hi - db) / (hi - lo)) * ph;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = color('--line');
+    ctx.fillStyle = color('--muted');
+    ctx.strokeRect(L + 0.5, T + 0.5, pw - 1, ph - 1);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    const line = (x0: number, y0: number, x1: number, y1: number) => (ctx.beginPath(), ctx.moveTo(x0, y0), ctx.lineTo(x1, y1), ctx.stroke());
+    for (let db = lo; db <= hi; db += ph < 90 ? 40 : 20) {
+      const y = Math.round(Y(db)) + 0.5;
+      line(L, y, L + pw, y);
+      ctx.fillText(`${db} dB`, L - 4, Math.min(T + ph - 4, Math.max(T + 4, y)));
+    }
+    const step = niceStep(fmax / Math.max(2, Math.floor(pw / 90)));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (let f = 0; f <= fmax * 1.0001; f += step) {
+      const x = Math.round(X(f)) + 0.5;
+      line(x, T, x, T + ph);
+      ctx.fillText(si(f, 'Hz'), Math.min(L + pw - 16, Math.max(L + 16, x)), T + ph + 3);
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(L, T, pw, ph);
+    ctx.clip();
+    for (const l of list) {
+      const s = spectra.get(l.r);
+      if (!s) continue;
+      ctx.strokeStyle = colors[l.k % colors.length];
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash(l.unit === 'A' && pane.v ? [5, 3] : []);
+      ctx.beginPath();
+      for (let k = 0; k < s.amp.length && k * s.df <= fmax * 1.01; k++) {
+        const y = Y(20 * Math.log10(Math.max(1e-9, s.amp[k])));
+        if (k) ctx.lineTo(X(k * s.df), y); else ctx.moveTo(X(0), y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+    drawCursors(ctx, T, ph, color);
+  }
+  function drawCursors(ctx: CanvasRenderingContext2D, T: number, ph: number, color: (name: string) => string) {
+    ctx.strokeStyle = color('--accent');
+    ctx.lineWidth = 1;
+    for (const [x, pinned] of [...pins.map((x) => [x, true] as const), ...(mouse !== null && pins.length < 2 ? [[mouse, false] as const] : [])]) {
+      ctx.setLineDash(pinned ? [] : [3, 3]);
+      const at = Math.round(axis.L + x * axis.pw) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(at, T);
+      ctx.lineTo(at, T + ph);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
   function draw() {
     const ctx = canvas?.getContext('2d');
     if (!ctx || !canvas || w < 10 || h < 10) return;
     const dpr = devicePixelRatio || 1;
+    const k = uiScale(); // drawn in 1/k of the size, then enlarged: the lettering grows with the interface
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+    const [cw, ch] = [w / k, h / k];
     const css = getComputedStyle(canvas);
     const color = (name: string) => css.getPropertyValue(name).trim();
-    ctx.clearRect(0, 0, w, h);
+    ctx.clearRect(0, 0, cw, ch);
     ctx.font = '10px system-ui, sans-serif';
 
     const list = lines();
+    if (pane.fft) return drawSpectrum(ctx, list, cw, ch, color);
     const units = (['V', 'A'] as const).filter((u) => (u === 'V' ? pane.v : pane.i && list.some((l) => l.unit === 'A')));
     const scales = Object.fromEntries(units.map((u) => [u, scaleOf(list, u)]));
     const [L, R, T, B] = [50, units.length > 1 ? 50 : 10, 6, 18];
-    const [pw, ph] = [w - L - R, h - T - B];
+    const [pw, ph] = [cw - L - R, ch - T - B];
     if (pw < 10 || ph < 10) return;
     const end = Math.max(pane.span, ...list.map((l) => l.r.end));
     const start = end - pane.span;
+    axis = { L, pw, from: start, to: end, k };
     const X = (tt: number) => L + ((tt - start) / pane.span) * pw;
     const Y = (u: 'V' | 'A', v: number) => {
       const s = scales[u];
@@ -174,10 +330,11 @@
       ctx.stroke();
     }
     ctx.restore();
+    drawCursors(ctx, T, ph, color);
   }
   $effect(() => {
-    void [t, w, h, dark, colors, pane.span, pane.v, pane.i, pane.scale, traces];
-    draw();
+    void [t, w, h, dark, colors, pane.span, pane.v, pane.i, pane.scale, pane.fft, traces, mouse, pins];
+    untrack(draw);
   });
 
   function change(f: () => void) {
@@ -230,10 +387,38 @@
       {#if !traces.length}<span class="gone">{tr('What this scope showed was removed (Undo brings it back)')}</span>{/if}
     </div>
     <span class="span" title={tr('Time span')}>{si(pane.span, 's')}</span>
+    <button class="auto" title={tr('Sets the time span to about three periods and the scales to fit')} onclick={auto}>{tr('Auto')}</button>
     <button class="more" aria-label={tr`Scope ${index + 1} menu`} aria-expanded={menu} onclick={() => (menu = !menu)}>⋯</button>
   </header>
-  <div class="plot" bind:clientWidth={w} bind:clientHeight={h}>
+  {#if measured.length}
+    <div class="measures" aria-label={tr('Measured values')}>
+      {#each measured as { l, m, shift }}
+        <span style:--c={colors[l.k % colors.length]}><i class="line" class:dash={l.unit === 'A' && pane.v}></i>{nameOf(l)}
+          <span title={tr('Mean value')}>⌀ <b>{si(m.mean, l.unit)}</b></span>
+          <span title={tr('Effective value (RMS)')}>RMS <b>{si(m.rms, l.unit)}</b></span>
+          <span title={tr('From the lowest to the highest value')}>p-p <b>{si(m.hi - m.lo, l.unit)}</b></span>
+          {#if m.f}<span title={tr('Frequency')}>f <b>{si(m.f, 'Hz')}</b></span><span title={tr('Part of the period above the middle')}>{tr('duty')} <b>{Math.round(m.duty! * 100)}%</b></span>{/if}
+          {#if m.thd !== undefined}<span title={tr('Harmonics 2 to 10 against the basic wave')}>THD <b>{(m.thd * 100).toFixed(1)}%</b></span>{/if}
+          {#if shift !== undefined}<span title={tr('Phase against the first line (minus: later)')}>φ <b>{shift.toFixed(0)}°</b></span>{/if}
+        </span>
+      {/each}
+    </div>
+  {/if}
+  <!-- The cursors only repeat what the legend, the measured values and the saved table say. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="plot" bind:clientWidth={w} bind:clientHeight={h}
+    onpointermove={(e) => (mouse = e.pointerType === 'mouse' ? placeOf(e) : null)} onpointerleave={() => (mouse = null)} onclick={pin}>
     <canvas bind:this={canvas} style:width="{w}px" style:height="{h}px"></canvas>
+    {#if reads.length}
+      <div class="reads" class:left={(mouse ?? pins[pins.length - 1]) > 0.5} role="status">
+        {#each reads as r, k}
+          <div><b>{pins.length || k ? 'AB'[k] + ' ' : ''}{formatSI(r.at, axisUnit)}</b>{#each r.values as x}<span style:--c={colors[x.l.k % colors.length]}><i class="line" class:dash={x.l.unit === 'A' && pane.v}></i>{x.text}</span>{/each}</div>
+        {/each}
+        {#if reads.length > 1}
+          <div><b>Δ {formatSI(Math.abs(reads[1].at - reads[0].at), axisUnit)}{#if !pane.fft && reads[1].at !== reads[0].at}{' '}({si(1 / Math.abs(reads[1].at - reads[0].at), 'Hz')}){/if}</b>{#each reads[1].values as x, j}<span style:--c={colors[x.l.k % colors.length]}><i class="line" class:dash={x.l.unit === 'A' && pane.v}></i>{Number.isNaN(x.v - reads[0].values[j]?.v) ? '–' : pane.fft ? `${(x.v - reads[0].values[j].v).toFixed(1)} dB` : si(x.v - reads[0].values[j].v, x.l.unit)}</span>{/each}</div>
+        {/if}
+      </div>
+    {/if}
   </div>
   {#if menu}
     <div class="menu" role="menu" aria-label={tr`Scope ${index + 1} menu`}>
@@ -248,6 +433,8 @@
       </label>
       <label><input type="checkbox" checked={pane.v} disabled={pane.v && !pane.i} onchange={(e) => change(() => (pane.v = e.currentTarget.checked))} /> {tr('Voltage')}</label>
       <label><input type="checkbox" checked={pane.i} disabled={pane.i && !pane.v} onchange={(e) => change(() => (pane.i = e.currentTarget.checked))} /> {tr('Current')} <small>{tr('(dashed)')}</small></label>
+      <label><input type="checkbox" checked={!!pane.m} onchange={(e) => change(() => (e.currentTarget.checked ? (pane.m = true) : delete pane.m))} /> {tr('Measured values')}</label>
+      <label title={tr('What frequencies the signal is made of')}><input type="checkbox" checked={!!pane.fft} onchange={(e) => (change(() => (e.currentTarget.checked ? (pane.fft = true) : delete pane.fft)), (pins = []))} /> {tr('Spectrum (FFT)')}</label>
       <label><input type="checkbox" checked={!pane.scale} onchange={(e) => setAuto(e.currentTarget.checked)} /> {tr('Automatic scale')}</label>
       {#each (['V', 'A'] as const).filter((u) => (u === 'V' ? pane.v : pane.i)) as u}
         {@const fixed = pane.scale?.[u === 'V' ? 'v' : 'i']}
@@ -278,6 +465,11 @@
           </select>
         </label>
       {/if}
+      <small class="hint">{tr('Click the plot to leave a cursor there, twice for the difference, a third time to take them off.')}</small>
+      <div class="row">
+        <button onclick={() => ((menu = false), savePicture())}>{tr('Save picture')}</button>
+        <button onclick={() => ((menu = false), saveData())}>{tr('Save data (CSV)')}</button>
+      </div>
       <div class="row">
         <button onclick={() => ((menu = false), clear())}>{tr('Clear')}</button>
         <button onclick={() => ((menu = false), remove())}>{tr('Remove scope')}</button>
@@ -301,6 +493,15 @@
   @container (max-width: 34rem) { .trace small { display: none; } }
   .gone { color: var(--faint); font-style: italic; }
   .span { color: var(--faint); white-space: nowrap; }
+  .auto { padding: 0 0.45rem; font-size: 0.72rem; line-height: 1.5; }
+  .measures { display: flex; flex-wrap: wrap; gap: 0 1.1rem; max-height: 3.4rem; overflow-y: auto; padding: 0 0.6rem 0.1rem; font-size: 0.72rem; color: var(--muted); }
+  .measures > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 0.45rem; }
+  .measures .line, .reads .line { margin-left: 0; }
+  .measures b { font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
+  .reads { position: absolute; top: 0.6rem; right: 1rem; display: grid; gap: 0.1rem; padding: 0.2rem 0.45rem; font-size: 0.72rem; font-variant-numeric: tabular-nums; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; opacity: 0.95; pointer-events: none; }
+  .reads.left { right: auto; left: 3.8rem; }
+  .reads div { display: flex; flex-wrap: wrap; gap: 0 0.7rem; }
+  .reads span { display: inline-flex; align-items: center; gap: 0.25rem; }
   .more { padding: 0 0.45rem; border: none; background: none; font-size: 1rem; line-height: 1.2; }
   .more:hover, .more[aria-expanded='true'] { background: var(--hover); }
   .plot { position: relative; flex: 1; min-height: 0; overflow: hidden; }
@@ -312,6 +513,7 @@
   .traces { display: grid; gap: 0.2rem; padding: 0.3rem 0; border-block: 1px solid var(--line); }
   .traces span { display: flex; align-items: center; gap: 0.35rem; }
   .traces button { margin-left: auto; padding: 0 0.4rem; font-size: 0.8rem; }
+  .hint { max-width: 14rem; line-height: 1.35; }
   .row { display: flex; gap: 0.4rem; }
   .row button { flex: 1; padding: 0.2rem 0.4rem; font-size: 0.8rem; }
 </style>

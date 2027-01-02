@@ -149,13 +149,13 @@ describe('bill of materials', () => {
     expect(csvField('=1+1')).toBe("'=1+1");
     expect(csvField(3)).toBe('3');
     const csv = bomCsv(bom(example('Transistor switch')));
-    expect(csv.startsWith('\uFEFFSection,Qty,Designators,Description,Type,Value,Package,Notes\r\n')).toBe(true);
-    expect(csv).toContain('Components,1,R1,Resistor 330 Ω 0.25 W 5% (E24),Resistor,330 Ω 0.25 W 5% (E24),"axial, through-hole",\r\n');
+    expect(csv.startsWith('\uFEFFSection,Qty,Designators,Description,Type,Value,Package,Notes,Part number,LCSC\r\n')).toBe(true);
+    expect(csv).toContain('Components,1,R1,Resistor 330 Ω 0.25 W 5% (E24),Resistor,330 Ω 0.25 W 5% (E24),"axial, through-hole",,,\r\n');
     expect(csv.endsWith('\r\n')).toBe(true);
     // Every row has the same number of fields.
     const rows = csv.slice(1).trim().split('\r\n');
     const fields = (r: string) => r.replace(/"([^"]|"")*"/g, 'x').split(',').length;
-    for (const r of rows) expect(fields(r), r).toBe(8);
+    for (const r of rows) expect(fields(r), r).toBe(10);
   });
 
   it('text table and printable page', () => {

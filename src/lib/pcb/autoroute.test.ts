@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { empty, newPart, type Circuit } from '../circuit';
+import { empty, newPart, pinPositions, type Circuit } from '../circuit';
 import { drc } from './drc';
-import { routeAll } from './autoroute';
+import { layAgain, routeAll } from './autoroute';
 import { emptyPcb } from './types';
 
 /** Chips and resistors in a grid with nets between random pins (always the same ones). */
@@ -42,4 +42,17 @@ test('a copper area takes over its net', () => {
   const r = routeAll(c);
   expect(r.left).toBe(0);
   expect(drc({ ...c, pcb: r.pcb }).filter((x) => x.rule !== 'overlap')).toEqual([]);
+});
+
+test('a track that breaks the rules is laid again', () => {
+  const parts = ([['R1', 4, 8], ['R2', 24, 8], ['R3', 14, 8]] as const).map(([id, x, y]) => ({ ...newPart(empty(), 'resistor', x, y)!, id })), at = (id: string, pin: string) => { const q = pinPositions(parts.find((p) => p.id === id)!).find((p) => p.id === pin)!; return { x: q.x, y: q.y }; };
+  const c: Circuit = { parts, wires: [], pcb: { ...emptyPcb(), nets: [{ id: 'n1', name: 'A', pins: ['R1.b', 'R2.a'] }, { id: 'n2', name: 'B', pins: ['R3.a'] }, { id: 'n3', name: 'C', pins: ['R3.b'] }] } };
+  // Straight over the pads of R3.
+  c.pcb!.tracks = [{ id: 't1', layer: 'F', w: 0.1, a: at('R1', 'b'), b: at('R2', 'a') }];
+  const errors = (x: Circuit) => drc(x).filter((v) => v.severity === 'error' || v.rule === 'missing');
+  expect(errors(c).length).toBeGreaterThan(0);
+  const next = { ...c, pcb: layAgain(c, ['t1'])! };
+  expect([errors(next), next.pcb.tracks.length > 1]).toEqual([[], true]);
+  // Nothing to gain: the board stays.
+  expect(layAgain(next, [next.pcb.tracks[0].id])).toBeNull();
 });

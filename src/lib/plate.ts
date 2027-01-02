@@ -7,7 +7,8 @@ export type Plate = {
   at(e: { clientX: number; clientY: number }): Pt | null;
   /** Whether the mouse is on the board itself, and not on a part or a cable in front of it. */
   takes(e: PointerEvent): boolean;
-  pan(step: 'start' | 'move' | 'end', e: PointerEvent): void;
+  pan(step: 'start' | 'move', e: PointerEvent): void;
+  pan(step: 'end', e: PointerEvent | null): void;
   /** The net under the mouse. */
   lit(node: string | null): void;
 };

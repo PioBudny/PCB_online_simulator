@@ -55,7 +55,7 @@ export function classify(v: number, th: { vil: number; vih: number }): 'H' | 'L'
 }
 
 /** A logic chip pin: `part.pin`, whether it reads or sets its net, its chip, family and supply pins (keys as below). */
-export type ChipPin = { key: string; role: 'in' | 'out'; chip: string; family: string; vcc?: string; gnd?: string };
+export type ChipPin = { key: string; role: 'in' | 'out'; /** an output that always drives (not three-state or open collector) */ firm?: true; chip: string; family: string; vcc?: string; gnd?: string };
 
 /** What does not change while the circuit stays the same: nets, chip pins by net, floating nets, and for each used
  *  net where its voltage is read (`v:<sim node>` or `p:<part.pin>`). */
@@ -114,7 +114,7 @@ export function planLogic(c: Circuit, nets: NetIndex = circuitNets(c)): LogicPla
           if (DRIVES.has(fn(j))) seeds.add(net);
           const role = INPUTS.has(fn(j)) ? 'in' : fn(j) === 'output' || fn(j) === 'tri_state' || fn(j) === 'open_collector' ? 'out' : null;
           if (!role || pin[0] === '~') return;
-          const cp: ChipPin = { key: `${inst.id}.${pin}`, role, chip: inst.id, family, vcc, gnd };
+          const cp: ChipPin = { key: `${inst.id}.${pin}`, role, chip: inst.id, family, vcc, gnd, ...(fn(j) === 'output' && { firm: true as const }) };
           pins.push(cp);
           (chipPins.get(net) ?? chipPins.set(net, []).get(net)!).push(cp);
         });

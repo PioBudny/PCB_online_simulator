@@ -1,6 +1,6 @@
 // Windows that pop up (part windows, Program, FPGA, pinout, dialogs): dragged by their title, they stick to the screen
 // edges and to each other, the ones with a name join into one window with tabs when dropped on a title, and a button with
-// `data-min` puts them away as small bars in the bottom right corner of the work area (`.stage`).
+// `data-min` puts them away as small bars in the bottom right corner of the work area (`.stage`). Their edges resize them.
 
 export type WindowOptions = {
   /** Names a window that may be joined with others; a window made again under the same name keeps its tab. */
@@ -9,6 +9,8 @@ export type WindowOptions = {
   at?: { x: number; y: number };
   /** It was joined with another window or minimized: it should stay open from now on. */
   onjoin?: () => void;
+  /** Docked to a side of the board: for now not a window at all. */
+  docked?: boolean;
 };
 
 type Win = { el: HTMLElement; opts: WindowOptions };
@@ -20,6 +22,9 @@ let groups: Group[] = [];
 /** Names of the minimized windows, the first one minimized first. */
 const minimized = new Set<string>();
 let dock: HTMLElement | undefined;
+
+/** How much bigger than usual the interface is (see `html` in app.css): for what is sized in px. */
+export const uiScale = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
 
 /** How near an edge pulls a window to it, px. */
 const SNAP = 10;
@@ -49,7 +54,11 @@ export function raise(key: string) {
   refresh();
 }
 
-const titleOf = (key: string) => wins.get(key)?.el.querySelector('header h2')?.textContent?.trim().replace(/\s+/g, ' ') ?? key;
+/** A window's name in its bar or tab: its title, without an id that only repeats it ("Raspberry Pi Pico pico"). */
+function titleOf(key: string) {
+  const text = wins.get(key)?.el.querySelector('header h2')?.textContent?.trim().replace(/\s+/g, ' ') ?? key;
+  return text.replace(/ ([^\s\d]+)$/, (end, id: string) => (text.slice(0, -end.length).toLowerCase().includes(id.toLowerCase()) ? '' : end));
+}
 
 /** A window (with its tabs) becomes a bar in the dock; `raise` brings it back where it was. */
 function minimize(win: Win) {
@@ -166,8 +175,60 @@ function snap(el: HTMLElement, x: number, y: number, own: HTMLElement[]) {
   };
 }
 
+/** How near its edge (inside) the mouse resizes a window, px. */
+const GRIP = 6;
+
+/** The edges under the mouse, as a compass point: '', 'n', 'se'… */
+function edgeAt(el: HTMLElement, e: PointerEvent) {
+  if (e.pointerType === 'touch') return ''; // a finger there scrolls
+  const r = el.getBoundingClientRect();
+  const [x, y] = [e.clientX - r.left, e.clientY - r.top];
+  if (x < 0 || y < 0 || x > r.width || y > r.height) return '';
+  return (y < GRIP ? 'n' : y > r.height - GRIP ? 's' : '') + (x < GRIP ? 'w' : x > r.width - GRIP ? 'e' : '');
+}
+
+/** Drags the edges `edge` of a window (its tabs take the same size) until the button is let go. */
+function resize(win: Win, edge: string, e: PointerEvent) {
+  const r = win.el.getBoundingClientRect();
+  const move = (m: PointerEvent) => {
+    const [dx, dy] = [m.clientX - e.clientX, m.clientY - e.clientY];
+    let { left, top, right, bottom } = r;
+    if (edge.includes('w')) left = clamp(left + dx, right - 220);
+    if (edge.includes('e')) right = Math.max(left + 220, Math.min(right + dx, innerWidth));
+    if (edge.includes('n')) top = clamp(top + dy, bottom - 140);
+    if (edge.includes('s')) bottom = Math.max(top + 140, Math.min(bottom + dy, innerHeight));
+    for (const el of together(win)) Object.assign(el.style, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto', margin: '0', boxSizing: 'border-box', width: `${right - left}px`, height: `${bottom - top}px`, maxWidth: 'none', maxHeight: 'none', overflow: getComputedStyle(el).overflowY === 'visible' ? 'auto' : '' });
+  };
+  const up = () => {
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', up);
+    removeEventListener('pointercancel', up);
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', up);
+  return up;
+}
+
 /** The action of a window: `use:floating={{ key, at }}`. Its `header` is the handle. */
 export function floating(el: HTMLElement, opts: WindowOptions = {}) {
+  let live = opts.docked ? undefined : float(el, opts);
+  return {
+    update(next: WindowOptions = {}) {
+      if (!next.docked) return live ? live.update(next) : void (live = float(el, next));
+      if (!live) return;
+      live.destroy();
+      live = undefined;
+      // What being a window put on it: its place and size, its tabs.
+      el.classList.remove('floating');
+      el.removeAttribute('style');
+      el.querySelector(':scope > .win-tabs')?.remove();
+    },
+    destroy: () => live?.destroy(),
+  };
+}
+
+function float(el: HTMLElement, opts: WindowOptions) {
   const win: Win = { el, opts };
   const key = opts.key;
   el.classList.add('floating');
@@ -194,6 +255,8 @@ export function floating(el: HTMLElement, opts: WindowOptions = {}) {
     const tab = target.closest<HTMLElement>('[data-tab]')?.dataset.tab;
     if (key !== undefined && !tab) raise(key);
     if (e.button !== 0) return;
+    const edge = edgeAt(el, e);
+    if (edge) return e.preventDefault(), void (stop = resize(win, edge, e));
     if (!tab && (!target.closest('header, .win-tabs') || target.closest('button, select, input, textarea, a, label'))) return;
     // No text selection while dragging.
     e.preventDefault();
@@ -233,6 +296,11 @@ export function floating(el: HTMLElement, opts: WindowOptions = {}) {
     addEventListener('pointercancel', up);
   }
   el.addEventListener('pointerdown', down);
+  const hover = (e: PointerEvent) => {
+    const edge = edgeAt(el, e);
+    el.style.cursor = edge && `${edge}-resize`;
+  };
+  el.addEventListener('pointermove', hover);
   const click = (e: MouseEvent) => key !== undefined && (e.target as Element).closest('[data-min]') && minimize(win);
   el.addEventListener('click', click);
 
@@ -256,6 +324,7 @@ export function floating(el: HTMLElement, opts: WindowOptions = {}) {
       sizes.disconnect();
       removeEventListener('resize', keep);
       el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointermove', hover);
       el.removeEventListener('click', click);
       if (key === undefined || wins.get(key) !== win) return;
       wins.delete(key);

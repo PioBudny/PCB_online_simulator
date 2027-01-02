@@ -89,7 +89,7 @@ function check(c: Circuit, cu: Copper): Violation[] {
     // Too near: copper of different nodes on the same layer.
     for (const y of cu.index.near(x, cu.most)) {
       if (y.k >= x.k) continue;
-      if (x.mask & y.mask && cu.node.get(x.ref) !== cu.node.get(y.ref) && x.ref.split('.')[0] !== y.ref.split('.')[0]) {
+      if (x.mask & y.mask && cu.node.get(x.ref) !== cu.node.get(y.ref) && !(x.kind === 'pad' && y.kind === 'pad' && x.ref.split('.')[0] === y.ref.split('.')[0])) {
         const g = toMm(gap(x, y)), least = toMm(apart(cu, x, y));
         // Strokes of a text: told about once.
         const key = x.kind === 'text' || y.kind === 'text' ? [x.ref, y.ref].sort().join() : '';
@@ -112,7 +112,7 @@ function check(c: Circuit, cu: Copper): Violation[] {
     if (x.kind === 'via' && toMm(x.r - x.hole! / 2) < least.ring - eps) out.push({ rule: 'ring', severity: 'error', at: x.c, refs: [x.ref], value: toMm(x.r - x.hole! / 2), least: least.ring });
     const room = toMm(rim.room(x, mm(r.edge) + 0.1));
     // Pins off the board are told about with their part.
-    if (room < r.edge - eps && !(x.kind === 'pad' && room < 0) && !(x.kind === 'text' && told.has(x.ref))) told.add(x.ref), out.push({ rule: 'edge', severity: 'warning', at: x.kind === 'track' ? x.pts.reduce((m, p) => (rim.room({ pts: [p], r: 0 }) < rim.room({ pts: [m], r: 0 }) ? p : m)) : x.c, refs: [x.ref], value: Math.max(0, room), least: r.edge });
+    if (room < r.edge - eps && !(x.kind === 'pad' && room < 0) && !(x.kind === 'text' && told.has(x.ref))) told.add(x.ref), out.push({ rule: 'edge', severity: room < -eps ? 'error' : 'warning', at: x.kind === 'track' ? x.pts.reduce((m, p) => (rim.room({ pts: [p], r: 0 }) < rim.room({ pts: [m], r: 0 }) ? p : m)) : x.c, refs: [x.ref], value: Math.max(0, room), least: r.edge });
     if (x.kind === 'text' && 2 * x.r < mm(r.min) - 1e-4 && !told.has(`w${x.ref}`)) told.add(`w${x.ref}`), out.push({ rule: 'width', severity: 'error', at: x.c, refs: [x.ref], value: toMm(2 * x.r), least: r.min });
     // Tracks that end nowhere, vias that join nothing.
     if (x.kind === 'track') {

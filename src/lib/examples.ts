@@ -14,7 +14,7 @@ export function whole(c: Circuit): Circuit {
   return out;
 }
 let data: Promise<Data[]> | undefined;
-const get = () => (data ??= import('./examples-data.json').then((m) => m.default as unknown as Data[]));
+const get = () => (data ??= import('./examples-data.json').then((m) => m.default as unknown as Data[]).catch((e) => { data = undefined; throw e; }));
 
 export async function example(name: string, view: 'pcb' | 'sch'): Promise<Circuit> {
   const e = (await get()).find((x) => x.name === name), c = e?.[view];
