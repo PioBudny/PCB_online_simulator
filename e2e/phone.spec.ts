@@ -102,6 +102,7 @@ test('one finger on the empty schematic moves the view', async ({ page }) => {
 });
 
 test('in 3D holding a finger on a part opens its window and two fingers turn and zoom', async ({ page }) => {
+  test.setTimeout(90_000); // software 3D on a busy machine: about 30 s
   await page.goto('/');
   await menu(page, 'Circuits', 'LED with resistor');
   await page.getByRole('tab', { name: '3D' }).tap();
