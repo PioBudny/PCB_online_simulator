@@ -40,6 +40,7 @@
   import { pinoutNote } from './lib/pcb/variants';
   import GerberDialog from './components/GerberDialog.svelte';
   import SyncDialog from './components/SyncDialog.svelte';
+  import AnalysisDialog from './components/AnalysisDialog.svelte';
   import ImpedanceDialog from './components/ImpedanceDialog.svelte';
   import StackDialog from './components/StackDialog.svelte';
   import HistoryDialog from './components/HistoryDialog.svelte';
@@ -187,6 +188,7 @@
     return true;
   }
   let ohmsOpen = $state(false);
+  let analysisOpen = $state(false);
   let stackOpen = $state(false);
   let stackTab = $state<'stack' | 'vias'>('stack');
   let historyOpen = $state(false);
@@ -581,6 +583,7 @@
       label: tr('Board'),
       items: [
         { label: tr('Schematic and board: compare, carry over…'), action: () => (syncOpen = true) },
+        { label: tr('Analyses: Bode, sweep, tolerances…'), action: () => (analysisOpen = true) },
         { label: tr('Lay all tracks (autorouter)'), action: () => onBoard(() => tool.autorun()), disabled: !!tool.auto },
         { label: tr('Take all tracks off'), action: () => onBoard(() => tool.unroute()), disabled: !doc.pcb.pcb!.tracks.length },
         { label: tr('Copper area over the whole board'), action: () => onBoard(() => tool.addZone()) },
@@ -790,6 +793,7 @@
 <GerberDialog bind:open={gerberOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} />
 <StepDialog bind:open={stepOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} />
 <FabDialog bind:open={fabOpen} view={() => ((fabOpen = false), (gerberOpen = true))} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => onBoard(() => (settings.showRules = true))} />
+<AnalysisDialog bind:open={analysisOpen} {circuit} {dark} />
 <ImpedanceDialog bind:open={ohmsOpen} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} onstack={() => ((stackTab = 'stack'), (stackOpen = true))} />
 <StackDialog bind:open={stackOpen} bind:tab={stackTab} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} chosen={tool.viaType} onuse={(id) => ((tool.viaType = id), tool.tool !== 'route' && tool.pick('via'), (stackOpen = false))} onohms={() => (ohmsOpen = true)} />
 <PartsTable bind:open={tableOpen} {circuit} tool={schematic ? undefined : tool} series={settings.series} {snapshot} rename={renameOne} choose={pick} {numberAgain} />

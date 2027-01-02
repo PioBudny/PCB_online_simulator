@@ -16,7 +16,7 @@ export type Target = string;
 
 /** One pane: its traces, time span (s), shown quantities and a fixed vertical scale of each axis (absent: automatic).
  *  `logic`: the pane shows its traces as logic channels (each net's voltage read as 0, 1, undefined or Z). */
-export type ScopePane = { traces: Target[]; span: number; v: boolean; i: boolean; scale?: { v?: Range; i?: Range }; logic?: boolean };
+export type ScopePane = { traces: Target[]; span: number; v: boolean; i: boolean; scale?: { v?: Range; i?: Range }; logic?: boolean; /** measured values under the legend */ m?: boolean; /** the spectrum instead of the signal */ fft?: boolean };
 export type Range = [number, number];
 
 /** Time spans a pane can show (s). */
@@ -25,6 +25,8 @@ export const MAX_PANES = 6;
 export const MAX_TRACES = 6;
 /** Columns of a recording: each holds the minimum, maximum and last value over span / BUCKETS of time. */
 export const BUCKETS = 600;
+/** The newest steps kept one by one, for measuring signals that are too fast for the columns. */
+const RAW = 4096;
 
 /** Simulation keys of a target (see `Sim.recorders`): voltage, then current if it has one. */
 export function keysOf(t: Target): { v: string; i?: string } {
@@ -99,6 +101,10 @@ export class Recorder {
   /** Number of the oldest column recorded. */
   first = 0;
   readonly dt: number;
+  /** The newest RAW steps (a ring: time, value) and how many there were since the start. */
+  private rawT = new Float64Array(RAW);
+  private rawX = new Float64Array(RAW);
+  private steps = 0;
   constructor(public key: string, public span: number, public n = BUCKETS) {
     this.min = new Float64Array(n);
     this.max = new Float64Array(n);
@@ -107,6 +113,14 @@ export class Recorder {
   }
   clear() {
     this.head = -1;
+    this.steps = 0;
+  }
+  /** The newest steps within the span, oldest first. */
+  raw(): { t: number[]; x: number[] } {
+    const t: number[] = [], x: number[] = [];
+    for (let k = Math.max(0, this.steps - RAW); k < this.steps; k++)
+      if (this.rawT[k % RAW] > this.end - this.span) t.push(this.rawT[k % RAW]), x.push(this.rawX[k % RAW]);
+    return { t, x };
   }
   private put(k: number, x: number) {
     const j = ((k % this.n) + this.n) % this.n;
@@ -114,7 +128,11 @@ export class Recorder {
   }
   sample(t: number, x: number) {
     const k = Math.floor(t / this.dt + 1e-9);
-    if (this.head < 0 || k < this.head || k - this.head > this.n) {
+    const fresh = this.head < 0 || k < this.head || k - this.head > this.n;
+    if (fresh) this.steps = 0;
+    this.rawT[this.steps % RAW] = t;
+    this.rawX[this.steps++ % RAW] = x;
+    if (fresh) {
       this.head = this.first = k;
       return this.put(k, x);
     }
@@ -145,6 +163,13 @@ export class Recorder {
       const j = k % this.n;
       f((k + 0.5) * this.dt, this.min[j], this.max[j]);
     }
+  }
+  /** Lowest and highest value of the column at time `t`, or null outside the recording. */
+  at(t: number): Range | null {
+    const k = Math.floor(t / this.dt + 1e-9);
+    if (this.head < 0 || k > this.head || k < Math.max(this.first, this.head - this.n + 1)) return null;
+    const j = k % this.n;
+    return [this.min[j], this.max[j]];
   }
   /** Lowest and highest value recorded (NaN, NaN while empty). */
   range(): Range {
@@ -266,6 +291,8 @@ export function cleanScopes(raw: unknown, c: Circuit): ScopePane[] | undefined {
     if (!pane.v && !pane.i) pane.v = true;
     const v = range(p.scale?.v);
     const i = range(p.scale?.i);
+    if (p.m === true) pane.m = true;
+    if (p.fft === true) pane.fft = true;
     if (v || i) pane.scale = { ...(v && { v }), ...(i && { i }) };
     return [pane];
   });

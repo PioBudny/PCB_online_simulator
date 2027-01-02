@@ -2,6 +2,7 @@
 // it (capacitor charge is kept by part id), `advance` moves time forward and `read` turns the engine state into
 // what the board shows. `simulate()` is the one-shot version used by tests.
 import { SimEngine } from 'brownout';
+import { runSmallSignalAc } from 'brownout/ac';
 import { CHIP_KINDS, CHIP_INPUTS, CHIP_OUTPUTS } from './parts/logic';
 import { MCU_PINS } from './parts/mcu';
 import { NUCLEO_PINS } from './parts/nucleo';
@@ -447,31 +448,55 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
   private resolve(key: string): Probe | null {
     if (!this.live) return null;
     const [kind, rest] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
-    const node = this.nodeProbe.bind(this);
+    if (kind === 'i') return this.comps.some((x) => x.id === rest) ? (I) => I[rest] ?? 0 : null;
+    const ends = this.between(key)?.map((n) => this.nodeProbe(n));
+    return !ends ? null : ends.length > 1 ? (I, V) => ends[0](I, V) - ends[1](I, V) : ends[0];
+  }
+
+  /** The node whose voltage a recorder key reads, or the two that it lies between; null if it names nothing here. */
+  private between(key: string): (string | undefined)[] | null {
+    const [kind, rest] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
     switch (kind) {
       case 'v':
-        return this.nodes.has(rest) ? node(rest) : null;
-      case 'i':
-        return this.comps.some((x) => x.id === rest) ? (I) => I[rest] ?? 0 : null;
+        return this.nodes.has(rest) ? [rest] : null;
       case 'vp':
-        return rest in this.pinNode ? node(this.pinNode[rest]) : null;
+        return rest in this.pinNode ? [this.pinNode[rest]] : null;
       case 'vt': {
         const n = this.at.copper(rest);
-        return n && this.nodes.has(n) ? node(n) : null;
+        return n && this.nodes.has(n) ? [n] : null;
       }
       case 'vw': {
         const w = this.c.wires.find((w) => w.id === rest);
-        return w ? node(this.endNode(w.a, `w:${w.id}.a`)) : null;
+        return w ? [this.endNode(w.a, `w:${w.id}.a`)] : null;
       }
       case 'vd': {
         const inst = this.c.parts.find((p) => p.id === rest);
         const pins = inst ? PART[inst.type].pins : [];
-        if (pins.length < 2) return null;
-        const [a, b] = pins.slice(0, 2).map((p) => node(this.pinNode[`${rest}.${p.id}`]));
-        return (I, V) => a(I, V) - b(I, V);
+        return pins.length < 2 ? null : pins.slice(0, 2).map((p) => this.pinNode[`${rest}.${p.id}`]);
       }
     }
     return null;
+  }
+
+  /** Small-signal answer (gain in dB and phase in degrees at each frequency) of the voltage a recorder key reads to
+   *  1 V at the source element `source`, linear round the operating point. It leaves the circuit at that point, so it is asked
+   *  of a `Sim` of its own. Throws when the circuit has no such answer (a board that runs a program, no operating point). */
+  response(source: string, key: string, frequenciesHz: number[]): { db: number[]; phase: number[] } {
+    const ids = this.between(key)?.map((n) => {
+      const first = n === undefined ? undefined : this.nodes.get(n)?.[0];
+      return first && this.engine.getNetIdForPin(...first);
+    });
+    if (!this.live || !ids || ids.some((x) => x === undefined || x === null)) throw new Error('nothing to measure');
+    const out = runSmallSignalAc(this.engine, { inputId: source, outputNetIds: ids as string[], frequenciesHz }).outputs;
+    const db: number[] = [], phase: number[] = [];
+    frequenciesHz.forEach((_, k) => {
+      const re = out[0].re[k] - (out[1]?.re[k] ?? 0), im = out[0].im[k] - (out[1]?.im[k] ?? 0);
+      db.push(20 * Math.log10(Math.max(1e-15, Math.hypot(re, im))));
+      // Without jumps of a whole turn from one frequency to the next.
+      const p = (Math.atan2(im, re) * 180) / Math.PI, old = phase[k - 1] ?? p;
+      phase.push(p + 360 * Math.round((old - p) / 360));
+    });
+    return { db, phase };
   }
 
   /** Adds the state after a step of `h` seconds to the statistics; a full window replaces the published ones. */

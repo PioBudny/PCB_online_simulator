@@ -114,6 +114,8 @@
         <li>{@html tr('<b>Problems:</b> the ⚠ counter in the menu bar lists errors, warnings and notes (a missing resistor, a circuit that is not closed, a chip without power, a floating input, a short circuit…): what is wrong and how to fix it; click one to select the part it is about.')}</li>
         <li>{@html tr('<b>Burnt parts:</b> an LED with too much current, or a resistor far over its rating, burns out: it gets a smoke mark with the reason. Once the circuit is fixed, the part works again.')}</li>
         <li>{@html tr('<b>Scopes:</b> right-click a part, a track or a wire and choose View in scope: a pane at the bottom plots its voltage (solid) and current (dashed). For a chip, pick one of its pins. The ⋯ menu of a pane sets the time span, the scale, combines panes and removes them; drag the bar above the panes to resize them.')}</li>
+        <li>{@html tr('<b>Measuring:</b> the ⋯ menu of a pane also shows measured values (mean, RMS, frequency, phase, distortion) and the spectrum (FFT), and saves a picture or the data. Auto fits the time span to the signal. Click the plot to leave a cursor there, a second time for another one and the difference between them.')}</li>
+        <li>{@html tr('<b>Analyses</b> (Board menu): the frequency response (Bode), a signal from power-on or a settled value, once, for several values of a part, or with random tolerances (Monte Carlo).')}</li>
         <li>{@html tr("<b>Logic channels:</b> in a scope's ⋯ menu, Logic channels shows each trace as a digital channel (1, 0, undefined X, floating Z), with the thresholds of the chips on its net. Move the mouse over it to read every channel at that moment.")}</li>
       </ul>
     </details>
