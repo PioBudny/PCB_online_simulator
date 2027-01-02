@@ -42,7 +42,7 @@ test('a pad gets another size and is put back', async ({ page }) => {
 test('files for production are listed and downloaded as one ZIP', async ({ page }) => {
   await board(page, { nets: [] });
   await menu(page, 'File', 'Files for production');
-  await expect(page.locator('[data-fab]')).toHaveCount(16);
+  await expect(page.locator('[data-fab]')).toHaveCount(17);
   const [d] = await Promise.all([page.waitForEvent('download'), page.locator('[data-fab-all]').click()]);
   expect(d.suggestedFilename()).toMatch(/-gerber\.zip$/);
 });

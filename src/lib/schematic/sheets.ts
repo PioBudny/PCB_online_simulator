@@ -40,7 +40,7 @@ export function sheetOf(c: Circuit, on: string): Circuit {
   const blocks: PartInst[] = [];
   for (const b of s.sheets) if (here(b.id)) blocks.push({ id: b.id, type: blockType(s, b), x: 0, y: 0, rot: 0, p: {} }), (at[b.id] = b);
   const mine = (ref: string) => here(ref.split('.')[0]);
-  return { ...c, parts: [...c.parts.filter((p) => here(p.id)), ...blocks], sch: { at, power: s.power.filter((p) => here(p.id)), wires: s.wires.filter((w) => mine(w[0]) && mine(w[1])), ...(s.bends && { bends: s.bends.filter((b) => mine(b.wire[0])) }) } };
+  return { ...c, parts: [...c.parts.filter((p) => here(p.id)), ...blocks], sch: { at, power: s.power.filter((p) => here(p.id)), wires: s.wires.filter((w) => mine(w[0]) && mine(w[1])), ...(s.nc && { nc: s.nc.filter(mine) }), ...(s.bends && { bends: s.bends.filter((b) => mine(b.wire[0])) }) } };
 }
 
 const put = (s: Schematic, ref: string, on: string) => { if (on) (s.on ??= {})[ref] = on; else if (s.on) delete s.on[ref]; };

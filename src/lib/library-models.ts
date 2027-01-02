@@ -32,6 +32,25 @@ const el = (kind: string, pins: string[], params: ElementSpec['params'] = {}): E
 /** Pins of one name are joined inside. */
 const joined = (l: KiPin[]) => l.slice(1).map((p) => el('resistor', [l[0].num, p.num], { resistance: 0.001 }));
 
+/** The library of KiCad a symbol would be in, from its letters and its words: the models are looked for by it. */
+export function kindOf(s: KiSymbol): string {
+  const w = `${s.name} ${s.description} ${s.words}`;
+  if (/^(J|P|CN|CON|X|H|MH|TP|JP)/.test(s.ref)) return 'Connector';
+  if (/^(R|C|L|RN|FB|F|Y)$/.test(s.ref)) return 'Device';
+  if (/^(D|LED|Z|ZD|VD)/.test(s.ref)) return /\bLED\b/i.test(w) ? 'LED' : 'Diode';
+  if (/^(Q|T|VT)$/.test(s.ref)) return /MOS|FET/i.test(w) ? 'Transistor_FET' : 'Transistor_BJT';
+  if (/^K/.test(s.ref)) return 'Relay';
+  if (/\bLDO\b|linear.{0,20}regulator|voltage regulator/i.test(w)) return 'Regulator_Linear';
+  if (/voltage reference/i.test(w)) return 'Reference_Voltage';
+  if (/comparator/i.test(w)) return 'Comparator';
+  if (/op(erational)?[- ]?amp/i.test(w)) return 'Amplifier_Operational';
+  if (/current[- ]sense/i.test(w)) return 'Amplifier_Current';
+  if (/^(SN|CD|MC|HEF)?74/i.test(s.name)) return /74[A-Z]+[1-4]G/i.test(s.name) ? '74xGxx' : '74xx';
+  if (/^(CD|HEF|MC1)4\d{3}/i.test(s.name)) return '4xxx';
+  if (/opto|isolat/i.test(w)) return 'Isolator';
+  return 'Other';
+}
+
 export function modelOfSymbol(s: KiSymbol, lib: string): Found {
   const words = `${s.description} ${s.words}`, name = s.name, pins = s.pins, all = (p: KiPin) => [p.num, ...p.same];
   const named = (re: RegExp) => pins.find((p) => re.test(upper(p.name))), pin = (n: string) => pins.find((p) => all(p).includes(n));

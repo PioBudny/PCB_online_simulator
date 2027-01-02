@@ -142,6 +142,7 @@ export function kicadSch(c: Circuit, title: string, board?: Circuit, on?: SheetF
     const air = g.branches.filter((b) => b.air);
     if (air.length) for (const p of [...new Map(air.flatMap((b) => [b.pts[0], b.pts[b.pts.length - 1]]).map((q) => [`${q.x},${q.y}`, q])).values()]) drawn.push(['label', `N${k + 1}`, at(p, 'at', 0), effects(1.27, 'start'), ['uuid', id()]]);
   });
+  for (const r of s.nc ?? []) { const p = pinAt.get(r as `${string}.${string}`); if (p) drawn.push(['no_connect', at(p), ['uuid', id()]]); }
   return write(['kicad_sch', ['version', word('20231120')], ['generator', 'PCB_simulator'], ['generator_version', '8.0'], ['uuid', root], ['paper', ...(paper ? [paper[0]] : ['User', size[0], size[1]])] as List, ['title_block', ['title', title]],
     ['lib_symbols', ...lib.values()], ...drawn, ...ports, ...placed, ...blocks, ...(on?.no ? [] : [['sheet_instances', ['path', '/', ['page', '1']]] as List])]) + '\n';
 }

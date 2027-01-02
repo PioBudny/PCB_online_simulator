@@ -23,6 +23,7 @@ export function renamed(c: Circuit, map: ReadonlyMap<string, string>): Circuit {
     if (s.on) s.on = keys(s.on);
     s.wires = s.wires.map(([a, b]) => [ref(a), ref(b)]);
     if (s.bends) for (const b of s.bends) b.wire = [ref(b.wire[0]), ref(b.wire[1])];
+    if (s.nc) s.nc = s.nc.map(ref);
   }
   for (const p of out.scopes ?? []) p.traces = p.traces.map((t) => { const k = t.indexOf(':'); return t.slice(0, k + 1) + ref(t.slice(k + 1)); });
   return out;

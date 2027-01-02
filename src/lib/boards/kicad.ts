@@ -51,6 +51,12 @@ function lineOf(n: Node): Pt[] {
 /** Corners of a polygon: `(xy …)` and arcs between them. */
 export const points = (n: Node | undefined): Pt[] => (n ?? []).filter(isList).flatMap((p) => (p[0] === 'xy' ? [pt(p)] : p[0] === 'arc' ? arc3(pt(one(p, 'start')), pt(one(p, 'mid')), pt(one(p, 'end'))) : []));
 
+/** The numbers a footprint or a symbol says it is bought by. */
+export function buyOf(f: Node): { mpn?: string; lcsc?: string } | undefined {
+  const field = (names: RegExp) => word(all(f, 'property').find((p) => names.test(word(p)) && word(p, 2)), 2), lcsc = field(/^(LCSC|JLC(PCB)?)( ?(Part|PN|P\/N)?( ?#| Number)?)?$/i), mpn = field(/^(MPN|Manufacturer[ _]Part[ _]Number|Mfr[ .]*(Part|PN).*)$/i);
+  return lcsc || mpn ? { ...(mpn && { mpn: mpn.slice(0, 60) }), ...(/^C\d{1,12}$/.test(lcsc) && { lcsc }) } : undefined;
+}
+
 export function readKicad(text: string): RawBoard {
   const top = parseLists(text).find((x): x is Node => isList(x) && x[0] === 'kicad_pcb');
   if (!top) throw new Error(tr('This is not a KiCad board.'));
@@ -85,8 +91,8 @@ export function readKicad(text: string): RawBoard {
     const put = (p: Pt): Pt => ({ x: o.x + p.x * Math.cos(a) + p.y * Math.sin(a), y: o.y - p.x * Math.sin(a) + p.y * Math.cos(a) });
     const text = (kind: string) => word(all(f, 'property').find((p) => word(p) === kind), 2) || word(all(f, 'fp_text').find((p) => word(p) === kind.toLowerCase()), 2);
     const part: RawPart = { ref: text('Reference'), value: text('Value'), lib: `${word(f)} ${word(one(f, 'descr'))}`, x: o.x, y: o.y, rot, back, pads: [] };
-    const field = (names: RegExp) => word(all(f, 'property').find((p) => names.test(word(p)) && word(p, 2)), 2), lcsc = field(/^(LCSC|JLC(PCB)?)( ?(Part|PN|P\/N)?( ?#| Number)?)?$/i), mpn = field(/^(MPN|Manufacturer[ _]Part[ _]Number|Mfr[ .]*(Part|PN).*)$/i);
-    if (lcsc || mpn) part.buy = { ...(mpn && { mpn: mpn.slice(0, 60) }), ...(/^C\d{1,12}$/.test(lcsc) && { lcsc }) };
+    const buy = buyOf(f);
+    if (buy) part.buy = buy;
     if (one(f, 'attr')?.includes('dnp')) part.out = true;
     for (const p of all(f, 'pad')) {
       const type = word(p, 2), form = word(p, 3), layers = on(one(p, 'layers')), size = one(p, 'size'), place = one(p, 'at'), drill = one(p, 'drill'), oval = word(drill) === 'oval';

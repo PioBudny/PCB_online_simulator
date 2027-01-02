@@ -46,7 +46,7 @@
       {#each list as m, k (k)}
         <li>
           <button class="item {m.level}" onclick={() => pick(m)} data-problem={m.wire ?? m.part ?? ''}>
-            <span class="head"><span class="level">{tr(LABEL[m.level])}</span>{m.part ? ` · ${m.part}` : ''}{m.wire ? tr` · wire ${m.wire}` : ''}</span>
+            <span class="head"><span class="level">{tr(LABEL[m.level])}</span>{m.part && m.part[0] !== '$' ? ` · ${m.part}` : ''}{m.wire ? tr` · wire ${m.wire}` : ''}</span>
             <span class="text">{m.text}</span>
             {#if m.fix}<span class="fix"><b>{tr('Fix:')}</b> {m.fix}</span>{/if}
           </button>

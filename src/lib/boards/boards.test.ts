@@ -8,7 +8,7 @@ import { clean, packed } from '../share';
 import { simulate } from '../simulate';
 import { CompoundFile } from './cfb';
 import { readAltiumLib } from './altium-lib';
-import { kindOf } from '../library-files';
+import { kindOf } from '../library-models';
 import { libraryPart } from '../library-part';
 import { readBoard } from './index';
 import { partNumber, valueOf } from './match';

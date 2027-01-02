@@ -1,23 +1,37 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
   import type { ImportReport } from '../lib/partfile';
+  import type { BoardReport } from '../lib/boards';
   import Dialog from './Dialog.svelte';
 
   /** What an import of parts brought (File → Import part…): shown when something was left out or could not be read. */
   let { open = $bindable(), report }: { open: boolean; report: ImportReport | null } = $props();
 </script>
 
-<Dialog title={report?.board ? tr('Import board') : tr('Import part')} bind:open>
-  {#if report?.board}
-    {@const b = report.board}
+{#snippet rest(b: BoardReport)}
+  {#if b.own.length}<p>{tr`These have only their pads and are not simulated: ${b.own.slice(0, 60).join(', ')}${b.own.length > 60 ? '…' : ''}.`}</p>{/if}
+  {#if b.notes.length}
+    <p>{tr('What else to know:')}</p>
+    <ul>{#each b.notes as n}<li>{n}</li>{/each}</ul>
+  {/if}
+{/snippet}
+
+<Dialog title={report?.schematic ? tr('Import from KiCad') : report?.board ? tr('Import board') : tr('Import part')} bind:open>
+  {#if report?.board || report?.schematic}
     <div class="report" data-board-report>
-      <p>{tr`${b.name}: ${b.known} of ${b.parts} parts are ones the simulator knows, with their values. The board has the copper, holes and texts of the file.`}</p>
-      {#if b.own.length}<p>{tr`These have only their pads and are not simulated: ${b.own.slice(0, 60).join(', ')}${b.own.length > 60 ? '…' : ''}.`}</p>{/if}
-      {#if b.notes.length}
-        <p>{tr('What else to know:')}</p>
-        <ul>{#each b.notes as n}<li>{n}</li>{/each}</ul>
+      {#if report.schematic}
+        {@const b = report.schematic}
+        <p data-sch-report>{tr`${b.name}: ${b.known} of ${b.parts} parts are ones the simulator knows, with their values. The schematic has the parts about where they were, joined as in the file; its wires are drawn again.`}</p>
+        {@render rest(b)}
       {/if}
-      <p class="next">{tr('To bring it to life, add a power supply beside the board and connect it with cables. The schematic stays empty: a board file has none.')}</p>
+      {#if report.board}
+        {@const b = report.board}
+        <p>{tr`${b.name}: ${b.known} of ${b.parts} parts are ones the simulator knows, with their values. The board has the copper, holes and texts of the file.`}</p>
+        {@render rest(b)}
+        {#if !report.schematic}<p class="next">{tr('To bring it to life, add a power supply beside the board and connect it with cables. The schematic stays empty: a board file has none.')}</p>{/if}
+      {:else}
+        <p class="next">{tr('Board → Schematic and board puts the parts on a board. To see it work, add a power supply where the file has only a supply symbol.')}</p>
+      {/if}
       <button onclick={() => (open = false)}>{'OK'}</button>
     </div>
   {:else if report}

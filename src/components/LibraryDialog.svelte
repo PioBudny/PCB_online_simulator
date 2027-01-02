@@ -8,7 +8,8 @@
   import type { PartInst } from '../lib/circuit';
   import type { KiSymbol } from '../lib/boards/kicad-lib';
   import { feetFor, fetchFootprint, fetchSymbol, find, footList, symbolList, KICAD_TAG, type LibFoot, type LibSymbol } from '../lib/library';
-  import { closeLibrary, kindOf, LIB_FILES, openLibraries, ownLibraries, type OwnLib } from '../lib/library-files';
+  import { closeLibrary, LIB_FILES, openLibraries, ownLibraries, type OwnLib } from '../lib/library-files';
+  import { kindOf } from '../lib/library-models';
   import { libraryPart, plainFootprint, type LibPart } from '../lib/library-part';
   import { PART } from '../lib/parts';
   import { nameOf } from '../lib/parts/names';

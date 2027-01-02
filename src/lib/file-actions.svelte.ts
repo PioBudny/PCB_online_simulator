@@ -3,7 +3,7 @@
 import { isLibraryName } from './library-names';
 import { tick } from 'svelte';
 import { bom, bomCsv } from './bom';
-import { isBoardName, openBoard } from './boards';
+import { isBoardName, isSchematicName, openBoard, openProject } from './boards';
 import type { Circuit, Doc } from './circuit';
 import { FileError, MergeError, SAVE_FORMATS, autosave, baseName, blobOf, download, mergeDocs, readFile, saveAs, serialize } from './files';
 import { tr } from './i18n';
@@ -33,6 +33,8 @@ export type Page = {
   /** The current view's name in the names of exported pictures. */
   viewName(): string;
   /** Opens the components panel at the imported parts. */
+  /** The schematic is shown. */
+  showSchematic(): void;
   showImported(): void;
   /** Opens library files (Altium's, or single ones of KiCad) in the library window. */
   openLibraries(files: File[]): void;
@@ -181,9 +183,11 @@ export class FileActions {
     }
   }
 
-  async open(file?: File | null) {
+  async open(file?: File | null, all: File[] = file ? [file] : []) {
     if (!file) return;
-    if (isBoardName(file.name)) return this.openBoard(file);
+    const kicad = all.filter((f) => isBoardName(f.name) || isSchematicName(f.name));
+    if (kicad.some((f) => isSchematicName(f.name))) return this.openBoard(kicad);
+    if (isBoardName(file.name)) return this.openBoard([file]);
     if (isLibraryName(file.name)) return this.page.openLibraries([file]);
     // A part file or a SPICE library opened like a circuit is imported instead.
     if (isPartFileName(file.name) || (file.size < 1e6 && looksLikePartFile(await file.text()))) return this.importParts([file]);
@@ -198,15 +202,17 @@ export class FileActions {
   }
 
   /** Opens a board of KiCad or Altium and tells what became of it. */
-  async openBoard(file: File) {
+  async openBoard(files: File[]) {
+    const file = files[0];
     this.tell(tr`Reading ${file.name}…`);
     // The message is drawn before the work starts: a large board takes some seconds.
     await new Promise((r) => setTimeout(r, 30));
     try {
-      const { doc, report } = await openBoard(file);
-      this.load(doc, baseName(file.name.replace(/\.(kicad_pcb|pcbdoc)$/i, '')));
+      const { doc, board, schematic } = files.some((f) => isSchematicName(f.name)) ? await openProject(files) : await openBoard(file).then((r) => ({ doc: r.doc, board: r.report, schematic: undefined }));
+      this.load(doc, baseName((schematic ?? board)!.name.replace(/^.*\//, '').replace(/\.(kicad_pcb|kicad_sch|pcbdoc)$/i, '')));
+      if (schematic && !board) this.page.showSchematic();
       tick().then(() => this.page.resetView());
-      this.report = { parts: [], notes: [], errors: [], board: report };
+      this.report = { parts: [], notes: [], errors: [], board, schematic };
       this.reportOpen = true;
       this.notice = null;
     } catch (e) {
@@ -218,7 +224,7 @@ export class FileActions {
   /** Adds a saved project to the open one, to the right (undo takes it out again). */
   async insert(file?: File | null) {
     if (!file) return;
-    if (isBoardName(file.name)) return this.openBoard(file);
+    if (isBoardName(file.name)) return this.openBoard([file]);
     try {
       const extra = await readFile(file);
       this.load(mergeDocs(this.page.doc(), extra));
@@ -241,7 +247,7 @@ export class FileActions {
     if (libs.length) return this.page.openLibraries(libs);
     const parts = files.filter((f) => isPartFileName(f.name) || /\.cir$/i.test(f.name));
     if (parts.length) this.importParts(parts);
-    else this.open(files[0]);
+    else this.open(files[0], files);
   };
 
   /** Imported parts (File → Import part…, or dropping part files / SPICE libraries on the page). */

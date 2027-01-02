@@ -199,10 +199,10 @@ export function cleanSchematic(raw: unknown, parts: PartInst[]): Schematic | und
   const at: Record<string, Place> = {};
   for (const p of parts) if (s.at && typeof s.at === 'object' && Object.hasOwn(s.at, p.id)) at[p.id] = place(s.at[p.id]);
   const power: Power[] = [];
-  for (const p of Array.isArray(s.power) ? s.power.slice(0, 500) : []) {
+  for (const p of Array.isArray(s.power) ? s.power.slice(0, 3000) : []) {
     if (typeof p?.id !== 'string' || !/^\$\d{1,4}$/.test(p.id) || power.some((q) => q.id === p.id)) continue;
     if (p.kind !== 'gnd' && p.kind !== 'vcc' && p.kind !== 'port') continue;
-    const name = String(p.name ?? '').replace(/[^\w+\-.]/g, '').slice(0, p.kind === 'port' ? 16 : 8).replace(/\./g, p.kind === 'port' ? '_' : '.') || (p.kind === 'gnd' ? 'GND' : p.kind === 'vcc' ? 'VCC' : 'IN');
+    const name = String(p.name ?? '').replace(/[^\w+\-.]/g, '').slice(0, 16).replace(/\./g, p.kind === 'port' ? '_' : '.') || (p.kind === 'gnd' ? 'GND' : p.kind === 'vcc' ? 'VCC' : 'IN');
     power.push({ id: p.id, kind: p.kind, name, ...place(p) });
   }
   // Sheets, each on one that leads back to the first.
@@ -213,10 +213,11 @@ export function cleanSchematic(raw: unknown, parts: PartInst[]): Schematic | und
   for (const id of known) { const seen = new Set([id]); for (let at = on[id]; at; at = on[at]) if (seen.has(at)) { delete on[id]; break; } else seen.add(at); }
   const more = sheets.length ? { sheets, ...(Object.keys(on).length && { on }) } : {}, blocks = sheets.flatMap((t) => { const { l, r } = portsOf({ at, power, wires: [], ...more }, t.id); return [...l, ...r].map((p) => `${t.id}.${p}`); });
   const pins = new Set([...parts.flatMap((p) => schPins(p.type).map((pin) => `${p.id}.${pin}`)), ...power.map((p) => `${p.id}.p`), ...blocks]);
-  const wires: SchWire[] = (Array.isArray(s.wires) ? s.wires.slice(0, 2000) : [])
+  const wires: SchWire[] = (Array.isArray(s.wires) ? s.wires.slice(0, 8000) : [])
     .filter((w): w is SchWire => Array.isArray(w) && w.length === 2 && w.every((r) => typeof r === 'string' && pins.has(r)) && w[0] !== w[1])
     .map(([a, b]) => [a, b]);
   const joined = new Set(wires.flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]));
   const bends = (Array.isArray(s.bends) ? s.bends.slice(0, 2000) : []).filter((b) => Array.isArray(b?.wire) && Array.isArray(b.pts) && joined.has(`${b.wire[0]}|${b.wire[1]}`)).map((b): Bend => ({ wire: [b.wire[0], b.wire[1]], pts: b.pts.slice(0, 40).map((p) => ({ x: int(p?.x), y: int(p?.y) })) }));
-  return { at, power, wires, ...more, ...(bends.length && { bends }) };
+  const used = new Set(wires.flat()), nc = [...new Set(Array.isArray(s.nc) ? s.nc.slice(0, 5000) : [])].filter((r) => pins.has(r) && !r.startsWith('$') && !used.has(r));
+  return { at, power, wires, ...more, ...(bends.length && { bends }), ...(nc.length && { nc }) };
 }

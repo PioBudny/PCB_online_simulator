@@ -60,7 +60,7 @@ export async function readSymbol(text: string, base: (name: string) => Promise<s
   const top = all(lib ?? [], 'symbol').find((s) => !want || word(s).replace(/^.*:/, '') === want) ?? all(lib ?? [], 'symbol')[0];
   if (!top) throw new Error('This is not a KiCad symbol.');
   const parent = word(one(top, 'extends')), under = parent ? await readTop(await base(parent), parent) : top;
-  return build(top, under);
+  return symbolFrom(top, under);
   async function readTop(t: string, name: string, depth = 0): Promise<Node> {
     const l = parseLists(t).find((x): x is Node => isList(x) && x[0] === 'kicad_symbol_lib'), s = all(l ?? [], 'symbol').find((q) => word(q) === name) ?? all(l ?? [], 'symbol')[0], up = word(one(s, 'extends'));
     if (!s) throw new Error('This is not a KiCad symbol.');
@@ -69,7 +69,8 @@ export async function readSymbol(text: string, base: (name: string) => Promise<s
 }
 
 export type Raw = { unit: number; pins: { num: string; name: string; type: string; x: number; y: number; len: number; dx: number; dy: number; hide: boolean }[]; art: ((k: number, ox: number, oy: number) => string)[]; box: number[] };
-function build(top: Node, under: Node): KiSymbol {
+/** `under`: the symbol `top` extends, or itself. */
+export function symbolFrom(top: Node, under: Node): KiSymbol {
   const prop = (k: string) => { const f = (s: Node) => all(s, 'property').find((p) => word(p) === k); return word(f(top), 2) || (k === 'Footprint' || k === 'ki_fp_filters' || k === 'Reference' ? word(f(under), 2) : ''); };
   const name = word(top).replace(/^.*:/, ''), pinNames = one(under, 'pin_names'), hidden = (n: Node | undefined) => !!n && (n.includes('hide') || word(one(n, 'hide')) === 'yes');
   const showNames = !hidden(pinNames) && !(one(pinNames, 'offset') && num(one(pinNames, 'offset')) === 0), showNums = !hidden(one(under, 'pin_numbers'));

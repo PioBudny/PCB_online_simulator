@@ -12,6 +12,7 @@
   import { extent, symbolOf, toLocal, transformOf, upright, type Box } from '../lib/schematic/symbols';
   import { operate } from '../lib/controls';
   import { putSch, takeSch, type Clip } from '../lib/clipboard';
+  import { toggleNc } from '../lib/schematic/erc';
   import { addPower, connect, disconnect, freeSpot, nearestOnWire, removeSymbol } from '../lib/schematic/layout';
   import { addPort, addSheet, collapse, dropLoose, netsWith, portName, removeSheet, renamePort, sheetOf, tidySheet, tree, under, unpack, where } from '../lib/schematic/sheets';
   import { schNets } from '../lib/schematic/netlist';
@@ -94,6 +95,8 @@
     selected = ids[0] ?? null;
   }
 
+  /** The tool that marks pins as not connected is in hand. */
+  let marking = $state(false);
   /** Corners set while a wire is drawn. */
   let way = $state<Pt[]>([]);
   /** New symbols that hang on the mouse until the next click: a label or ground (`label`: it joins what it is put on), or copies.
@@ -205,6 +208,7 @@
     else if (!symbolOf(circuit.parts.find((q) => q.id === hit)!.type).controls) (hover = null), onopen(hit, e.clientX, e.clientY);
   }
   export function cancel() {
+    marking = false;
     wireStart = null;
     wireFrom = null;
     branch = null;
@@ -213,7 +217,7 @@
   }
   /** Centers the view on a part's symbol (problems list), keeping the zoom. */
   export function focus(id: string) {
-    if (sch && circuit.parts.some((p) => p.id === id)) on = where(sch, id);
+    if (sch && (id[0] === '$' || circuit.parts.some((p) => p.id === id))) on = where(sch, id);
     const s = syms.find((s) => s.ref === id);
     if (!s) return;
     const [x0, y0, x1, y1] = extent(s.sym, s.at);
@@ -457,8 +461,15 @@
   }
 
   /** A pin click starts a wire or finishes it. */
+  /** The mark of a pin that is not connected on purpose: on or off. */
+  function mark(ref: string) {
+    if (ref[0] === '$' || netOfPin.has(ref)) return void (status = tr('This pin is wired: the mark is for pins that lead nowhere.'));
+    status = '';
+    change((s) => toggleNc(s, [ref]));
+  }
   function pinClick(ref: string, end?: Pt) {
     selected = null;
+    if (marking) return mark(ref);
     if (!wireStart) return (branch = null), (wireStart = ref);
     const a = wireStart, pts = way.length ? [...(wireFrom ? [wireFrom] : []), ...way, ...(end ? [end] : [])].map((p) => ({ x: p.x, y: p.y })) : [];
     cancel();
@@ -580,7 +591,7 @@
       const p = s.power.find((q) => q.id === id), t = s.sheets?.find((q) => q.id === id);
       if (t) t.name = name.trim().slice(0, 40) || t.name;
       else if (p?.kind === 'port') renamePort(s, id, name);
-      else if (p) p.name = name.replace(/[^\w+\-.]/g, '').slice(0, 8) || p.name;
+      else if (p) p.name = name.replace(/[^\w+\-.]/g, '').slice(0, 16) || p.name;
     });
   }
   /** A new port on the sheet of the block whose window is open. */
@@ -744,7 +755,12 @@
         onpointerenter={(e) => netOfPin.has(ref) && netTip(e, netOfPin.get(ref)!)}
         onpointerleave={() => ((hover = null), (litNet = null))}
         onpointerdown={(e) => e.button === 0 && (e.stopPropagation(), pinClick(ref))}
+        oncontextmenu={(e) => { if (ref[0] === '$' || netOfPin.has(ref) || panned) return; e.preventDefault(), e.stopPropagation(), mark(ref); }}
       />
+    {/each}
+    {#each sch?.nc ?? [] as ref (ref)}
+      {@const at = pins.get(ref)?.p}
+      {#if at && !netOfPin.has(ref)}<path class="nc" d="M{at.x - 0.35} {at.y - 0.35}l0.7 0.7m0 -0.7l-0.7 0.7" data-nc={ref} />{/if}
     {/each}
 
     <g class="overlay" aria-hidden="true">
@@ -854,12 +870,14 @@
     <button onclick={() => addSymbol('gnd')} title={tr('Add a ground symbol (all grounds are one net)')}>{tr('⏚ Ground')}</button>
     <button onclick={() => addSymbol('vcc')} title={tr('Add a supply label (labels with the same name are one net; right-click to rename)')}>{tr('↑ Label')}</button>
     <button onclick={newSheet} data-new-sheet title={tr('Moves the selected symbols to a sheet of their own, with ports for the nets that cross; without a selection it adds an empty sheet')}>{chosen().length ? tr('Selection to a sheet') : tr('+ Sheet')}</button>
+    <button class:on={marking} aria-pressed={marking} data-mark-nc onclick={() => { const was = marking; cancel(), (marking = !was); }} title={tr('Marks pins that are not connected on purpose, so that the check says nothing about them (or right-click a pin)')}>{tr('✕ Not connected')}</button>
     {#if on}<button onclick={() => addSymbol('port')} data-new-port title={tr('Add a port: a pin of the block that stands for this sheet')}>{tr('+ Port')}</button>{/if}
     <button onclick={tidy} title={tr('Place the symbols again so that the drawing is easy to read')}>{tr('Tidy up')}</button>
   </div>
   <p class="hint">
     {#if status}<span class="error">{status}</span>
     {:else if carry}{carry.label ? tr('Click where it goes: on a pin or a wire it is joined at once · Esc: not at all') : tr('Click: put it down · Esc: not at all')}
+    {:else if marking}{tr('Click the pins that stay free on purpose; a second click takes the mark off · Esc: done')}
     {:else if wireStart}{branch ? tr('Click another pin or a wire to connect · drag the wire to bend it · Esc cancels') : tr('Click another pin or a wire to connect · an empty place: a corner · Esc cancels')}{branch ? tr(' · Del deletes the selected wire') : ''}
     {:else if multi.length}{tr`${multi.length} selected · drag one to move them all · arrows move · R rotate · F mirror · Ctrl+C copy · Enter: change them all · Del delete`}
     {:else}{tr('Click a pin or a wire, then another pin or wire to connect · drag on empty space to select several (Shift adds) · right button drags the view · R rotate · F mirror · Del delete')} · {tr('a double click opens the window of a part')}{/if}
@@ -924,12 +942,15 @@
   .pin { fill: transparent; stroke: transparent; stroke-width: 0.08; cursor: crosshair; }
   .pin.open { stroke: var(--faint); r: 0.14; }
   .pin:hover, .pin.start { stroke: #3c3; fill: #3c33; r: 0.32; }
+  .nc { fill: none; stroke: #2f6fd6; stroke-width: 0.13; stroke-linecap: round; pointer-events: none; }
+  .tools .on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .center { font-size: 0.75px; font-weight: 600; text-anchor: middle; fill: var(--ink); pointer-events: none; }
   .caption { font-size: 0.7px; fill: var(--muted); pointer-events: none; }
   .tools { display: flex; gap: 0.35rem; }
   .tools button { font-size: 0.8rem; padding: 0.2rem 0.55rem; }
   .sym :global(.sheet) { fill: color-mix(in srgb, var(--accent) 7%, var(--stage)); }
-  .pages { position: absolute; left: 0.6rem; top: 0.5rem; max-width: calc(100% - 1.2rem); display: flex; flex-wrap: wrap; gap: 0.2rem; }
+  /* (beside the zoom buttons) */
+  .pages { position: absolute; left: 3.7rem; top: 0.5rem; max-width: calc(100% - 6.5rem); display: flex; flex-wrap: wrap; gap: 0.2rem; }
   .pages button { font-size: 0.78rem; padding: 0.2rem 0.6rem; }
   .pages [aria-selected='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .menu { position: absolute; z-index: 3; width: 15.5rem; padding: 0.6rem; display: grid; gap: 0.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px #0003; font-size: 0.8rem; }

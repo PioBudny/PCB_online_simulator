@@ -64,6 +64,7 @@
   import { NAME, numbered, renameBoth } from './lib/rename';
   import PartsTable from './components/PartsTable.svelte';
   import { wiringHints } from './lib/hints';
+  import { ercMessages, toggleNc } from './lib/schematic/erc';
   import { diagnose, type Msg } from './lib/messages';
   import { fromLink, WIRE_COLORS } from './lib/share';
   import { emptyDoc, type Circuit, type PartInst, type Doc, type Pt } from './lib/circuit';
@@ -309,7 +310,7 @@
   const wiring = $derived(wiringHints(plain));
   /** The board while the schematic is shown (the tools keep pointing at a board). */
   const board0 = $derived($state.snapshot(doc.pcb) as Circuit);
-  const rules = $derived(schematic ? [] : drcMessages(plain));
+  const rules = $derived(schematic ? ercMessages(plain) : drcMessages(plain));
   const messages = $derived([...diagnose(plain, result, wiring), ...rules]);
   /** A problem picked in the list: select its wire (on the board) or part and bring it into view. */
   async function showProblem(m: Msg) {
@@ -447,7 +448,8 @@
       return;
     }
     snapshot();
-    if (m.kind === 'set') { if (inst) Object.assign(inst.p, m.p); if (m.reset) tick().then(resetSim); }
+    if (m.kind === 'nc') toggleNc(circuit.sch!, m.pins);
+    else if (m.kind === 'set') { if (inst) Object.assign(inst.p, m.p); if (m.reset) tick().then(resetSim); }
     else if (m.kind === 'width') { const t = b.tracks.find((t) => t.id === m.track); if (t) t.w = mm(m.w); }
     else { const v = b.vias.find((v) => v.id === m.via); if (v) (v.d = mm(m.d)), (v.h = mm(m.h)); }
   }
@@ -499,6 +501,7 @@
     picture: pictureOf,
     viewName: () => viewName,
     openLibraries: (f) => { libFiles = f; openLibrary('parts'); },
+    showSchematic: () => { settings.view = 'sch'; },
     showImported: () => {
       settings.panel = true;
       settings.closedGroups = settings.closedGroups.filter((g) => g !== 'Imported');
@@ -544,7 +547,7 @@
         { label: tr('New (empty)'), action: () => files.load(emptyDoc(), 'board') },
         { label: tr('Open file…'), key: 'Ctrl+O', action: () => picker.click() },
         { label: tr('Insert saved project…'), action: () => insertPicker.click() },
-        { label: tr('Import board (KiCad, Altium)…'), action: () => boardPicker.click() },
+        { label: tr('Import board or schematic (KiCad, Altium)…'), action: () => boardPicker.click() },
         { label: tr('Import part…'), action: () => partPicker.click() },
         { label: tr('Advanced search of parts…'), action: () => openLibrary('parts') },
         { label: tr('Draw a part of my own…'), action: drawPart },
@@ -705,8 +708,8 @@
 
 <svelte:window onkeydown={(e) => shortcut(e, shortcuts)} ondragover={(e) => hasFiles(e) && e.preventDefault()} ondrop={files.drop} />
 <input bind:this={insertPicker} type="file" accept=".json,application/json" hidden data-insert-circuit onchange={(e) => (files.insert(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
-<input bind:this={boardPicker} type="file" accept={BOARD_FILES} hidden data-testid="import-board" onchange={(e) => (files.open(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
-<input bind:this={picker} type="file" accept=".json,application/json,{BOARD_FILES}" hidden onchange={(e) => (files.open(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
+<input bind:this={boardPicker} type="file" accept={BOARD_FILES} multiple hidden data-testid="import-board" onchange={(e) => (files.open(e.currentTarget.files?.[0], [...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
+<input bind:this={picker} type="file" accept=".json,application/json,{BOARD_FILES}" multiple hidden onchange={(e) => (files.open(e.currentTarget.files?.[0], [...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
 <input bind:this={partPicker} type="file" accept=".json,.lib,.cir,.mod,.sub,.sp,.spi,.spice,.txt,{LIB_FILES}" multiple hidden data-testid="import-part" onchange={(e) => (files.importParts([...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
 
 {#snippet program()}<div class="program-slot" use:adopt></div>{/snippet}
@@ -799,7 +802,8 @@
 <PartsTable bind:open={tableOpen} {circuit} tool={schematic ? undefined : tool} series={settings.series} {snapshot} rename={renameOne} choose={pick} {numberAgain} />
 <SyncDialog bind:open={syncOpen} doc={() => $state.snapshot(doc) as Doc}
   show={(part, where) => (where === 'sch' ? (settings.view = 'sch') : (settings.view = settings.layer), tick().then(() => (selected = part)))}
-  put={(c, route, text) => onBoard(() => (snapshot(), (doc.pcb = c), tick().then(() => board?.resetView()), route ? tool.autorun() : files.tell(text)))} />
+  put={(c, route, text) => onBoard(() => (snapshot(), (doc.pcb = c), tick().then(() => board?.resetView()), route ? tool.autorun() : files.tell(text)))}
+  putBack={(c, text) => { settings.view = 'sch'; tick().then(() => (snapshot(), (doc.sch = c), files.tell(text))); }} />
 <SaveDialog bind:open={saveOpen} name={files.name} bind:format={settings.saveFormat} view={schematic ? tr('schematic') : viewName === '3d' ? tr('3D view') : tr('board')} noSvg={settings.view === '3d'} save={(name, format) => ((settings.saveFormat = format), files.save(name, format))} />
 <ImportDialog bind:open={files.reportOpen} report={files.report} />
 <Palette bind:open={paletteOpen} {commands} first={paletteFirst} />

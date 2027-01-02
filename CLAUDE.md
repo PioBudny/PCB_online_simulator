@@ -43,7 +43,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Teardrops (made from the copper, not kept) | `lib/pcb/teardrop.ts` | `pcb/teardrop`, e2e `design` |
 | Grids of vias (area, copper area, pad) | `lib/pcb/viagrid.ts`; `tool.svelte.ts` | `pcb/viagrid`, e2e `design` |
 | Outline, holes, cut-outs; texts; pads by hand (`PartInst.pads`) | `lib/pcb/edge.ts`, `strokes.ts`; `footprints.ts`, `components/BoardProps.svelte` | `pcb/shape`, `pcb/footprints`, e2e `design` |
-| Schematic against board, carried over | `lib/pcb/sync.ts`, `components/SyncDialog.svelte` | `pcb/sync`, e2e `design` |
+| Schematic against board, carried over both ways (`transfer`, `carryBack`) | `lib/pcb/sync.ts`, `components/SyncDialog.svelte` | `pcb/sync`, e2e `design` |
 | Differential pairs, lengths, impedance, EMC | `lib/pcb/pair.ts`, `length.ts`, `impedance.ts`, `emc.ts`, `components/ImpedanceDialog.svelte` | same names, e2e `design` |
 | Maps of temperature and voltage drop, field lines | `lib/pcb/thermal.ts`, `drop.ts`, `field.ts`, `raster.ts`, `maps.svelte.ts`, `components/BoardMaps.svelte` | `pcb/maps`, `pcb/field`, e2e `design` |
 | Rules of a class on each layer, rooms (areas with own rules), groups of equal length, settings of copper areas | data in `lib/pcb/types.ts` (`NetClass.on`, `Room`, `Match`, `Zone`), used by `copper.ts` (`spacing`), `search.ts`, `drc.ts`, `length.ts` | `pcb/rules`, e2e `design` |
@@ -52,6 +52,8 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Ordering: numbers to buy by (`PartInst.buy`), versions of the board (`PartInst.out`, `Pcb.variant`), summary for the maker, clickable assembly page | `lib/bom.ts` (`setBuy`), `lib/pcb/order.ts`, `ibom.ts`, `components/PartsTable.svelte`, `FabDialog.svelte` | `pcb/fab`, e2e `order` |
 | Gerber, drill, pos, parts list | `lib/pcb/fab.ts`, `lib/zip.ts`, `components/FabDialog.svelte` | `pcb/fab`, e2e `design` |
 | Gerber and drill files read back, the viewer | `lib/pcb/gerber.ts`, `lib/zip.ts`, `components/GerberDialog.svelte` | `pcb/gerber`, e2e `design` |
+| Import of KiCad schematics (sheets, buses, sources of the simulator) | `lib/boards/kicad-sch-in.ts`, `index.ts` (`openProject`: several files or a ZIP) | `boards/kicad-sch-in`, e2e `schematic-check` |
+| Check of the schematic (forgotten pins, joined outputs), pins marked as not connected (`Schematic.nc`) | `lib/schematic/erc.ts` | `schematic/erc`, e2e `schematic-check` |
 | Import of KiCad and Altium boards | `lib/boards/` (`kicad.ts`, `altium.ts` + `cfb.ts` → `raw.ts`, `match.ts`), `components/ImportDialog.svelte` | `boards/boards`, e2e `import` |
 | Libraries: search, KiCad's and Altium's files, models for them | `lib/library.ts` (lists in `public/kicad`), `library-files.ts` (opened files), `library-part.ts`, `library-models.ts`, `boards/kicad-lib.ts`, `boards/altium-lib.ts`, `components/LibraryDialog.svelte` | `library-part`, `boards/boards`, e2e `library` |
 | Own footprints, symbols and parts; editors | `lib/pcb/ownfp.ts`, `fpgen.ts`, `fpview.ts`, `lib/schematic/draw.ts`, `components/FootprintEditor.svelte`, `PartEditor.svelte` | `schematic/draw`, e2e `library` |

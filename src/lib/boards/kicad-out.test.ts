@@ -81,3 +81,11 @@ test('every ready schematic written for KiCad has its symbols, wires and labels'
     for (const p of c.parts) expect([at, text.includes(`"Reference" "${p.id}"`)]).toEqual([at, true]);
   }
 });
+
+test('numbers to buy by and parts that are not fitted are kept in the board file', () => {
+  const c = mixed();
+  c.parts[0].buy = { mpn: 'RC0805-4K7', lcsc: 'C25803', of: '' };
+  c.parts[1].out = [''];
+  const back = readBoard('x.kicad_pcb', bytes(kicadPcb(c, 'x'))).doc.pcb.parts, of = (id: string) => back.find((p) => p.id === id)!;
+  expect([of('R1').buy?.mpn, of('R1').buy?.lcsc, of('R1').out, of('R2').out, of('R2').buy]).toEqual(['RC0805-4K7', 'C25803', undefined, [''], undefined]);
+});

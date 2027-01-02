@@ -18,7 +18,9 @@ export type Mend =
   /** A part outside the board comes onto it. */
   | { kind: 'inside'; part: string }
   /** A part on another one goes to the nearest free place. */
-  | { kind: 'aside'; part: string };
+  | { kind: 'aside'; part: string }
+  /** Pins of the schematic are marked as not connected on purpose. */
+  | { kind: 'nc'; pins: string[] };
 
 /** The words on the button. */
 export function mendText(m: Mend): string {
@@ -29,6 +31,7 @@ export function mendText(m: Mend): string {
     case 'via': return tr`Make it ${+m.d.toFixed(3)} mm with a hole of ${+m.h.toFixed(3)} mm`;
     case 'erase': return tr('Take it off');
     case 'inside': return tr('Put it on the board');
+    case 'nc': return tr('Mark as not connected');
     case 'aside': return tr`Move ${m.part} aside`;
   }
 }
