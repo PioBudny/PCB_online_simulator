@@ -277,8 +277,9 @@
     if (wireStart) return (wireStart = null), true;
     return tool.cancel();
   }
-  /** Centers the view on a part, wire, track or a place (problems list), keeping the zoom. */
-  export function focus(id: string, at?: Pt) {
+  /** Centers the view on a part, wire, track or a place (problems list), keeping the zoom; `close`: zooms to
+   *  the part with what is round it. */
+  export function focus(id: string, at?: Pt, close = false) {
     const inst = plain.parts.find((p) => p.id === id), w = plain.wires.find((w) => w.id === id), it = copperOf(plain).items.find((x) => `t:${x.ref}` === id || `n:${x.ref}` === id);
     const pts = at ? [at] : inst ? pinPositions(inst) : w ? [w.a, w.b] : it ? it.pts : [];
     if (!pts.length) return;
@@ -292,7 +293,12 @@
       const left = o.left - r.left, right = r.right - o.right;
       if (Math.max(left, right) > 120) to = left > right ? r.left + left / 2 : o.right + right / 2;
     }
-    vb = { ...vb, x: (tool.flipped ? pcb.w - x : x) - vb.w / 2 - (to - cx) * k, y: y - vb.h / 2 };
+    const cxOn = tool.flipped ? pcb.w - x : x;
+    if (close) {
+      const w = (Math.max(...pts.map((p) => Math.abs(p.x - x))) + 7) * 2, h = (Math.max(...pts.map((p) => Math.abs(p.y - y))) + 7) * 2;
+      return void (vb = { x: cxOn - w / 2, y: y - h / 2, w, h });
+    }
+    vb = { ...vb, x: cxOn - vb.w / 2 - (to - cx) * k, y: y - vb.h / 2 };
     flash = { x, y, n: (flash?.n ?? 0) + 1 };
   }
   /** The place just brought into view: a ring closes on it. */

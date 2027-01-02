@@ -2,12 +2,12 @@
   import { tr } from '../lib/i18n';
   // The Overlays button of the tool bar: a list of the overlays to switch on and off (with their keys), the
   // views each works in, their legends and options (current dot speed, logic thresholds of nets without a chip).
-  import type { Settings } from '../lib/settings';
+  import { shownView, type Settings } from '../lib/settings';
   import { OVERLAYS, overlaysOn } from '../lib/overlays';
   import { LEVEL_COLORS, LEVEL_NAMES, type Level } from '../lib/levels';
 
   let { settings = $bindable(), open = $bindable(false) }: { settings: Settings; open?: boolean } = $props();
-  const view = $derived(settings.view);
+  const view = $derived(shownView(settings));
   const count = $derived(overlaysOn(settings));
   const VIEW_NAMES = { '2d': '2D', '3d': '3D', sch: 'schematic' } as const;
 </script>

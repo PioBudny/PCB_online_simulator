@@ -111,6 +111,7 @@
           <option value="2d">{tr('Board 2D')}</option>
           <option value="3d">{tr('Board 3D')}</option>
           <option value="sch">{tr('Schematic')}</option>
+          {#if settings.view === 'code'}<option value="code">{tr('Program')}</option>{/if}
         </select>
       </div>
       <label>

@@ -27,14 +27,14 @@ const load = (name: Tool) => {
 };
 let files: Promise<Map<string, Uint8Array>> | null = null;
 
-self.onmessage = async (e: MessageEvent<{ id: number; src: string }>) => {
-  const { id, src } = e.data;
+self.onmessage = async (e: MessageEvent<{ id: number; src: string; debug: boolean }>) => {
+  const { id, src, debug } = e.data;
   try {
     files ??= gunzip('files.pack.z').then(unpack);
     files.catch(() => (files = null));
     const [f] = await Promise.all([files, ...TOOLS.map(load)]);
     const tc: Toolchain = { files: f, tool: load };
-    self.postMessage({ id, result: await compile(src, tc) });
+    self.postMessage({ id, result: await compile(src, tc, debug) });
   } catch (err) {
     self.postMessage({ id, failed: (err as Error).message });
   }

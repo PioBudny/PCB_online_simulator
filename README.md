@@ -125,6 +125,17 @@ and the places of its parts are from its KiCad files (github.com/tinyfpga/TinyFP
 - **Program window** (`components/ProgramPane.svelte`, right-click a board → Program…): examples, the MicroPython
   editor with Run, loading a `.hex` file for the Nano, and the serial monitor (`Sim.serial`, `Sim.sendSerial`). The
   Pico's serial port is its USB REPL: `ReplReader` keeps only what the program prints.
+  Every board of the circuit has its own window: they can be open at once, be tabs of one window or be docked to a side.
+- **Big Program view** (the Program button beside 3D, key 4): the same program in a CodeMirror editor
+  (`components/CodeEditor.svelte`) with errors at their lines. The code, the terminal, the debugger, the pins and the
+  preview of the board are panels to drag, resize and close (`components/Ide.svelte`, dockview).
+  The board and the schematic are separate circuits, each with its programs: the preview chooses which one is programmed.
+- **Debugger** (`lib/debug/`): breakpoints, steps, variables and the call stack. The Nano's sketch is compiled again with
+  debug information (`dwarf.ts` reads it) and the engine stops at its addresses (`avr.ts`). A MicroPython program gets
+  calls between its lines that wait for the page through a piece of memory (`python.ts`), so its timing is a little
+  slower in the debugger. An FPGA design has no steps.
+- **Files for a real board** (`lib/firmware.ts`): `.hex` for the Nano, MicroPython with the program in its file system as
+  `.uf2` for the Picos and `.bin` or `.hex` for the Nucleo. Tested in the emulators, not on real boards.
 - The Nucleo's serial port is USART2 through its ST-LINK, the same REPL.
 - **Arduino examples** are sketches in `samples/arduino/`, compiled with the page's own compiler into
   `src/lib/arduino-examples.ts`: `node tools/arduino/build-examples.mjs [names]` (Node 22.18 or newer).
@@ -323,5 +334,5 @@ files (`scripts/pcb`):
   schematic, their ways do not follow the real board. The tracks of the small modules are our own as well.
 
 Dependencies: Svelte (MIT), Brownout (MIT), lz-string (MIT), Three.js (MIT), Clipper (clipper-lib, Boost Software License), Blockly (Apache-2.0),
-avr8js and rp2040js (MIT). The Pico 2's emulator (`public/firmware/rp2350.wasm`) comes
+avr8js and rp2040js (MIT), CodeMirror (MIT), dockview (MIT). The Pico 2's emulator (`public/firmware/rp2350.wasm`) comes
 from rp2350sim (Apache-2.0); the licences are beside it.

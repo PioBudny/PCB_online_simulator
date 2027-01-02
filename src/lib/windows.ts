@@ -149,6 +149,18 @@ function under(win: Win, x: number, y: number): Win | undefined {
     }));
 }
 
+/** Puts a window that has just opened next to another one, or joins it with that as a tab. */
+export function beside(key: string, other: string, tab: boolean) {
+  const [win, onto] = [wins.get(key), wins.get(other)];
+  if (!win || !onto) return;
+  if (tab) return join(win, onto);
+  const r = onto.el.getBoundingClientRect();
+  const w = win.el.offsetWidth;
+  const x = r.left >= w ? r.left - w : r.right + w <= innerWidth ? r.right : undefined;
+  if (x === undefined) place(win.el, r.left - 32, r.top - 32);
+  else place(win.el, x, r.top);
+}
+
 function join(win: Win, onto: Win) {
   const [a, b] = [win.opts.key!, onto.opts.key!];
   const moved = groupOf(a)?.keys ?? [a];
@@ -213,14 +225,17 @@ function resize(win: Win, edge: string, e: PointerEvent) {
 /** The action of a window: `use:floating={{ key, at }}`. Its `header` is the handle. */
 export function floating(el: HTMLElement, opts: WindowOptions = {}) {
   let live = opts.docked ? undefined : float(el, opts);
+  /** Where it was as a window, and its size. */
+  let was = '';
   return {
     update(next: WindowOptions = {}) {
-      if (!next.docked) return live ? live.update(next) : void (live = float(el, next));
+      if (!next.docked) return live ? live.update(next) : (el.setAttribute('style', was), void (live = float(el, next)));
       if (!live) return;
       live.destroy();
       live = undefined;
       // What being a window put on it: its place and size, its tabs.
       el.classList.remove('floating');
+      was = el.getAttribute('style') ?? '';
       el.removeAttribute('style');
       el.querySelector(':scope > .win-tabs')?.remove();
     },
