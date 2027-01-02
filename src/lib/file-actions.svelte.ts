@@ -71,16 +71,9 @@ export class FileActions {
   private followLink() {
     // The link is updated with a delay because browsers limit how often the address may change.
     $effect(() => {
-      const d = this.page.doc();
-      // A board this large (an imported one, usually) makes a link no browser takes: there is none then.
-      this.large = JSON.stringify(packed(d)).length > MAX_LINK;
-      const hash = this.large ? '' : '#' + encode(d);
+      this.page.doc(); // every change
       clearTimeout(this.linkTimer);
-      this.linkTimer = setTimeout(() => {
-        try {
-          if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
-        } catch {}
-      }, 300);
+      this.linkTimer = setTimeout(this.link, 300);
     });
     // Another link pasted into the same tab.
     $effect(() => {
@@ -94,6 +87,17 @@ export class FileActions {
       return () => removeEventListener('hashchange', onHash);
     });
   }
+
+  /** Writes the project into the address. */
+  private link = () => {
+    const d = this.page.doc();
+    // A board this large (an imported one, usually) makes a link no browser takes: there is none then.
+    this.large = JSON.stringify(packed(d)).length > MAX_LINK;
+    const hash = this.large ? '' : '#' + encode(d);
+    try {
+      if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
+    } catch {}
+  };
 
   /** Autosave and version history: a moment after each change, and at once when the page is closed or hidden or
    *  another circuit is opened. */
@@ -120,9 +124,16 @@ export class FileActions {
   }
   /** Loaded again now, the page would open the link, which follows changes later than the autosave. */
   private linkLags = () => location.hash.length > 1 && location.hash !== '#' + encode(this.page.doc());
+  private unsaved = false;
+  /** Autosaves; told once when the browser does not keep it. */
+  private store(d: Doc) {
+    const failed = !autosave(d);
+    if (failed && !this.unsaved) this.tell(tr('The browser cannot keep this project: save it to a file (Ctrl+S).'), true);
+    this.unsaved = failed;
+  }
   /** Autosaves at once, and notes when the link is older. */
   private keep() {
-    autosave(this.page.doc());
+    this.store(this.page.doc());
     if (this.linkLags()) markOldLink();
   }
   /** Autosaves a change that still waits for it. */
@@ -131,7 +142,7 @@ export class FileActions {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     const c = this.page.doc();
-    autosave(c);
+    this.store(c);
     this.recorder.record(c, this.name);
   };
 
@@ -142,6 +153,8 @@ export class FileActions {
     this.noticeTimer = setTimeout(() => (this.notice = null), error ? 6000 : 2500);
   };
 
+  /** A part of the page did not come (no internet, or an old page after a new version). */
+  notLoaded() { this.tell(tr('This could not be loaded. Check the internet connection, or reload the page.'), true); }
   badLink() { this.tell(tr('This link is damaged or incomplete, so it was not opened. Ask for it again or for the project file.'), true); }
 
   /** Opens another circuit named `name`, or (without a name) a changed version of the open one. Undo brings back what was there. */
@@ -161,6 +174,7 @@ export class FileActions {
   }
 
   async copyLink() {
+    this.link();
     if (this.large) return this.tell(tr('This board is too large for a link: save it as a file.'), true);
     try {
       await navigator.clipboard.writeText(location.href);
@@ -286,7 +300,9 @@ export class FileActions {
   }
   /** The board, its rules and the schematic as a KiCad project in one ZIP. */
   async exportKicad() {
-    const { pcb, sch } = this.page.doc(), name = this.name, [{ kicadPcb, kicadProject }, { kicadSheets }, { zip }] = await Promise.all([import('./boards/kicad-out'), import('./boards/kicad-sch'), import('./zip')]);
+    const { pcb, sch } = this.page.doc(), name = this.name, got = await Promise.all([import('./boards/kicad-out'), import('./boards/kicad-sch'), import('./zip')]).catch(() => null);
+    if (!got) return this.notLoaded();
+    const [{ kicadPcb, kicadProject }, { kicadSheets }, { zip }] = got;
     const file = name.replace(/[\\/:*?"<>|]/g, '_');
     const files = [{ name: `${file}/${file}.kicad_pro`, data: kicadProject(pcb, file) }, { name: `${file}/${file}.kicad_pcb`, data: kicadPcb(pcb, name) }, ...(sch.parts.length ? kicadSheets(sch, file, pcb).map((f) => ({ ...f, name: `${file}/${f.name}` })) : [])];
     download(`${file}-kicad.zip`, new Blob([zip(files)], { type: 'application/zip' }), 'application/zip');

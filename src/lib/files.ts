@@ -68,14 +68,17 @@ export async function readFile(file: Blob): Promise<Doc> {
 // Autosave: the circuit is kept in localStorage after every change (the app delays it a little).
 const AUTOSAVE = 'pcb-autosave';
 
-export function autosave(d: Doc) {
+/** False when the browser has no room for it or keeps nothing. */
+export function autosave(d: Doc): boolean {
   const text = JSON.stringify(packed(d));
   // No room left in the browser: older versions make way for it.
   do
     try {
-      return localStorage.setItem(AUTOSAVE, text);
+      localStorage.setItem(AUTOSAVE, text);
+      return true;
     } catch {}
   while (dropOldest());
+  return false;
 }
 
 /** The last autosaved circuit (also an empty one); null when nothing was saved in this browser yet. */

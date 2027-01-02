@@ -174,12 +174,14 @@ export function click() {
 export class History {
   private past: string[] = [];
   private future: string[] = [];
-  constructor(private limit = 50) {}
+  /** `size`: characters kept in all (a board at the limits of the import takes about 3 million). */
+  constructor(private limit = 50, private size = 50_000_000) {}
 
   /** Records the state before an edit. A new edit after an undo drops the undone edits. */
   push(state: string) {
     this.past.push(state);
-    if (this.past.length > this.limit) this.past.shift();
+    let all = this.past.reduce((n, s) => n + s.length, 0);
+    while (this.past.length > this.limit || (all > this.size && this.past.length > 1)) all -= this.past.shift()!.length;
     this.future.length = 0;
   }
 

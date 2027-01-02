@@ -613,7 +613,11 @@
    *  only when nothing of the visitor's own is there: it is empty, or a ready circuit that was not changed. */
   async function openExample(name: string) {
     const [view, other] = schematic ? (['sch', 'pcb'] as const) : (['pcb', 'sch'] as const), next = copy();
-    next[view] = await example(name, view);
+    try {
+      next[view] = await example(name, view);
+    } catch {
+      return files.notLoaded();
+    }
     if (!next[other].parts.length || (await isExample(next[other], other))) next[other] = await example(name, other).catch(() => emptyDoc()[other]);
     files.load(next, 'board');
     tick().then(() => board?.resetView());

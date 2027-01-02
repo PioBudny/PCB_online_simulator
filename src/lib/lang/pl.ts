@@ -3585,6 +3585,10 @@ export const texts: Record<string, string> = {
   "Net {0} is {1} long: group {2} asks for {3}.": "Sieć {0} ma długość {1}, a grupa {2} wymaga {3}.",
   "{0} and {1} run apart for {2}: their class allows {3}.": "{0} i {1} biegną osobno na odcinku {2}, a ich klasa dopuszcza {3}.",
   "Net {0} has about {1} Ω here: its class asks for {2} Ω.": "Sieć {0} ma tu około {1} Ω, a jej klasa wymaga {2} Ω.",
+  'The browser cannot keep this project: save it to a file (Ctrl+S).': 'Przeglądarka nie może przechować tego projektu: zapisz go do pliku (Ctrl+S).',
+  'This could not be loaded. Check the internet connection, or reload the page.': 'Nie udało się tego wczytać. Sprawdź połączenie z internetem albo odśwież stronę.',
+  '{0} goes over the edge of the board.': '{0} wychodzi poza krawędź płytki.',
+  'Look for a wire or a place in the copper that joins + and −.': 'Poszukaj przewodu albo miejsca w miedzi, które łączy + i −.',
 };
 
 /** Texts put together from pieces (pin names, parts lists): the first pattern that fits is used, and the pieces that

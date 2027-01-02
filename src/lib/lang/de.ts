@@ -3584,6 +3584,10 @@ export const texts: Record<string, string> = {
   "Net {0} is {1} long: group {2} asks for {3}.": "Netz {0} ist {1} lang: Gruppe {2} verlangt {3}.",
   "{0} and {1} run apart for {2}: their class allows {3}.": "{0} und {1} verlaufen über {2} getrennt: ihre Klasse erlaubt {3}.",
   "Net {0} has about {1} Ω here: its class asks for {2} Ω.": "Netz {0} hat hier etwa {1} Ω: seine Klasse verlangt {2} Ω.",
+  'The browser cannot keep this project: save it to a file (Ctrl+S).': 'Der Browser kann dieses Projekt nicht aufbewahren: speichere es in eine Datei (Strg+S).',
+  'This could not be loaded. Check the internet connection, or reload the page.': 'Das konnte nicht geladen werden. Prüfe die Internetverbindung oder lade die Seite neu.',
+  '{0} goes over the edge of the board.': '{0} ragt über den Rand der Platine.',
+  'Look for a wire or a place in the copper that joins + and −.': 'Suche einen Draht oder eine Stelle im Kupfer, die + und − verbindet.',
 };
 
 /** Texts put together from pieces (see pl.ts). */

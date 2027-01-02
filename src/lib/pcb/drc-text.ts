@@ -24,7 +24,8 @@ export function violationText(c: Circuit, v: Violation): { text: string; fix: st
     case 'ring': return !v.refs[0].includes('.') ? { text: tr`The copper ring of a via is ${n(v.value)}: the least is ${n(v.least)}.`, fix: tr('Make the via larger or its hole smaller.') } : { text: tr`The copper round the hole of ${a} is ${n(v.value)}: the least is ${n(v.least)}.`, fix: tr('Make the pad larger or its hole smaller, in the window of the part.') };
     case 'drill': return { text: tr`The hole of ${a} is ${n(v.value)}: the smallest is ${n(v.least)}.`, fix: tr('Make the hole larger.') };
     case 'holes': return { text: tr`Two holes are ${n(v.value)} apart: at least ${n(v.least)} is needed.`, fix: tr('Move the via away.') };
-    case 'edge': return { text: tr`${a} is ${n(v.value)} from the edge of the board: ${n(v.least)} is needed.`, fix: tr('Move it inwards or make the board larger.') };
+    case 'edge': if (!v.value) return { text: tr`${a} goes over the edge of the board.`, fix: tr('Move it inwards or make the board larger.') };
+      return { text: tr`${a} is ${n(v.value)} from the edge of the board: ${n(v.least)} is needed.`, fix: tr('Move it inwards or make the board larger.') };
     case 'missing': return { text: tr`${v.refs[1]} and ${v.refs[2]} belong to net ${c.pcb!.nets.find((x) => x.id === v.refs[0])?.name ?? ''} but no copper joins them yet.`, fix: tr('Draw the track (X), or let the autorouter do it.') };
     case 'overlap': return v.value ? { text: tr`${a} and ${b} are ${n(v.value)} apart: at least ${n(v.least)} is needed.`, fix: tr('Move one of them away.') } : { text: tr`${a} and ${b} are on top of each other.`, fix: tr('Move one of them, or put it on the other side (F).') };
     case 'outside': if (v.refs[0].startsWith('c:')) return { text: tr('A hole or opening lies outside the board: it will not be made.'), fix: tr('Move it onto the board, or delete it.') };

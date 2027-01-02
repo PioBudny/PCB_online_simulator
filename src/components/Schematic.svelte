@@ -221,7 +221,7 @@
   /** Burnt parts: their symbols in the error color, with a badge. */
   const scorched = $derived(burnt(circuit, result));
   /** A picture of the whole schematic (File → Export). */
-  export const exportPicture = () => picture(svg, { background: getComputedStyle(svg.parentElement!).backgroundColor, drop: '.ghost, .hit', scale: 30 });
+  export const exportPicture = () => picture(svg, { background: getComputedStyle(svg.parentElement!).backgroundColor, drop: '.flow, .ghost, .hit', scale: 30 });
   const toGrid = (e: { clientX: number; clientY: number }): Pt => {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM()!.inverse());
     return { x: p.x, y: p.y };
