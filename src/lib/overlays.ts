@@ -14,7 +14,7 @@ import { bodies } from './place';
 import type { Result } from './simulate';
 import type { Settings } from './settings';
 
-export type OverlayKey = 'showCurrent' | 'showVoltage' | 'showWireCurrent' | 'showHeat' | 'showWarnings' | 'showPinLabels' | 'showPinsOnly' | 'showMissing' | 'showRules' | 'showLoad' | 'showTemp' | 'showDrop' | 'showDensity' | 'showEmc' | 'showField';
+export type OverlayKey = 'showCurrent' | 'showVoltage' | 'showWireCurrent' | 'showHeat' | 'showWarnings' | 'showPinLabels' | 'showPinsOnly' | 'showMissing' | 'showRules' | 'showLoad' | 'showTemp' | 'showDrop' | 'showDensity' | 'showEmc' | 'showField' | 'showBuses';
 export type Overlay = { key: OverlayKey; name: string; hint: string; shortcut: string; views: ('2d' | '3d' | 'sch')[] };
 
 /** The overlays in menu order; `shortcut` is the key that switches one on and off. The colors follow Falstad's
@@ -35,6 +35,7 @@ export const OVERLAYS: Overlay[] = [
   { key: 'showDensity', name: 'Current density', hint: 'How closely the current flows in all copper, tracks and areas, with arrows the way it goes: narrow places stand out', shortcut: 'Y', views: ['2d', '3d'] },
   { key: 'showEmc', name: 'Interference hints', hint: 'Marks where a fast signal would radiate or pick up noise: no ground copper under a track, no ground via beside a change of the layer, a chip without a capacitor near', shortcut: 'E', views: ['2d', '3d'] },
   { key: 'showField', name: 'Field lines', hint: 'The magnetic field of the currents in the copper, or the electric field between its voltages, close over the board: lines with their direction, colors for the strength', shortcut: 'Q', views: ['2d', '3d'] },
+  { key: 'showBuses', name: 'Bus lines', hint: 'Marks the lines of I²C, SPI, USB (D+ and D−), UART, CAN, RS-485 and 1-Wire in the color of their bus, told by the names of nets and the pins of chips', shortcut: 'K', views: ['2d', '3d', 'sch'] },
 ];
 /** Keys of the overlays; L also switches the voltage and logic levels overlay. */
 export const OVERLAY_KEYS: Record<string, OverlayKey> = { ...Object.fromEntries(OVERLAYS.map((o) => [o.shortcut.toLowerCase(), o.key])), l: 'showVoltage' };

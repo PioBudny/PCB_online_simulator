@@ -22,6 +22,8 @@
   import { picture } from '../lib/image';
   import type { Settings } from '../lib/settings';
   import { LEVEL_NAMES, type Levels } from '../lib/levels';
+  import { BUS_COLORS, busLines, busText } from '../lib/buslines';
+  import BusLegend from './BusLegend.svelte';
   import { heatColor, heatOf, partCurrent, pinWarnings, voltColor, voltRange } from '../lib/overlays';
   import { pinTag } from '../lib/pins';
   import { si } from '../lib/parts/format';
@@ -52,6 +54,8 @@
   const range = $derived(voltRange(result));
   /** Voltage color of a drawn net (Falstad: green +, gray 0 V, red −); none when floating or the overlay is off. */
   const netColor = (g: { pins: string[] }) => {
+    const bus = busOf(g);
+    if (bus) return BUS_COLORS[bus.bus];
     const ref = pinOf(g);
     const n = ref ? logic?.of(ref) : undefined;
     return n && n.level !== 'Z' ? voltColor(n.v, range) : undefined;
@@ -106,6 +110,9 @@
   let pull: { pin: string; at: Pt } | null = null, bending: { i: number; k: number; kept?: boolean } | null = null;
 
   const plain = <T,>(x: T): T => $state.snapshot(x) as T;
+  /** Lines of buses (their overlay) by pin, and that of a drawn net. */
+  const buses = $derived(settings?.showBuses ? busLines(plain(circuit)) : null);
+  const busOf = (g: { pins: string[] }) => (buses ? buses.get(pinOf(g) ?? '') : undefined);
   const sch = $derived(circuit.sch);
   /** The sheet that is shown ('': the first one), as a circuit of its own; the list of all. */
   let on = $state('');
@@ -662,6 +669,12 @@
     const net = netKey(g.pins[0]);
     return [...nets].find(([, n]) => n === net)?.[0];
   };
+  /** The longest straight stretch of a drawn net. */
+  const longest = (g: { branches: { pts: Pt[] }[] }) => {
+    let best: [Pt, Pt] | undefined, most = 0;
+    for (const b of g.branches) b.pts.slice(1).forEach((q, k) => { const p = b.pts[k], d = Math.hypot(q.x - p.x, q.y - p.y); if (d > most) (most = d), (best = [p, q]); });
+    return best;
+  };
   const pts = (list: Pt[]) => list.map((p) => `${p.x},${p.y}`).join(' ');
   const lit = (id: string) => {
     const inst = circuit.parts.find((p) => p.id === id);
@@ -695,7 +708,7 @@
       {@const gl = netLevel(g)}
       {#each g.branches as b (b.pin)}
         <polyline class="hit" data-hold points={pts(b.pts)} role="button" tabindex="-1" aria-label={tr`Wire to ${b.pin}`} onpointerdown={(e) => wireClick(e, b.pin, b.pts)} onpointermove={(e) => netTip(e, gi)} onpointerleave={() => ((hover = null), (litNet = null))} oncontextmenu={(e) => netEdit(e, gi)} />
-        <polyline class="wire" class:air={b.air} class:lit={litNet === gi} class:selected={branch === b.pin} points={pts(b.pts)} data-branch={b.pin} data-logic={gl} style:stroke={litNet === gi || branch === b.pin ? undefined : netColor(g)} />
+        <polyline class="wire" class:air={b.air} class:lit={litNet === gi} class:selected={branch === b.pin} points={pts(b.pts)} class:bus={!!busOf(g)} data-branch={b.pin} data-bus={busOf(g)?.bus} data-logic={gl} style:stroke={litNet === gi || branch === b.pin ? undefined : netColor(g)} />
       {/each}
       {#each g.dots as d}<circle class="junction" cx={d.x} cy={d.y} r="0.2" style:fill={netColor(g)} />{/each}
     {/each}
@@ -777,6 +790,11 @@
           {/if}
         {/each}
       {/if}
+      {#each buses ? drawn : [] as g}
+        {@const l = busOf(g)}
+        {@const s = l && longest(g)}
+        {#if l && s}<text class="bus-tag" x={(s[0].x + s[1].x) / 2} y={(s[0].y + s[1].y) / 2 - 0.2} style:fill={BUS_COLORS[l.bus]} data-bus-tag>{busText(l)}</text>{/if}
+      {/each}
       {#if settings?.showPinLabels}
         <!-- Beside the wire, never on it: above a horizontal lead, to the right of a vertical one, on a halo. -->
         {#each [...pins] as [ref, { p, d }] (ref)}
@@ -843,6 +861,7 @@
     {/if}
   </svg>
 
+  {#if buses}<div class="found"><BusLegend lines={buses} /></div>{/if}
   {#if pages.length}
     <div class="pages" role="tablist" aria-label={tr('Sheets')}>
       <button role="tab" aria-selected={on === ''} data-sheet="" onclick={() => enter('')}>{tr('Main sheet')}</button>
@@ -911,6 +930,9 @@
   .wire.air { stroke-dasharray: 0.3 0.25; }
   /* Voltage overlay: colors set on the wires (Falstad); a floating net dashed light gray. */
   .wire[data-logic] { stroke-width: 0.18; }
+  .wire.bus { stroke-width: 0.24; }
+  .bus-tag { font: bold 0.42px sans-serif; text-anchor: middle; stroke: var(--stage); stroke-width: 0.14px; paint-order: stroke; pointer-events: none; }
+  .found { position: absolute; z-index: 1; top: 2.6rem; left: 3.7rem; max-width: calc(100% - 6.5rem); }
   .wire[data-logic='Z'] { stroke: #a7adb5; stroke-dasharray: 0.15 0.2; }
   .overlay { pointer-events: none; }
   .badge-lv rect { stroke: var(--stage); stroke-width: 0.06; }

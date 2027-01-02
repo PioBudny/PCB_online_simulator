@@ -56,7 +56,7 @@ function settings(a: PartInst, b: PartInst) {
 }
 
 /** Every pin's net on the board: the declared nets and what copper and cables join. */
-function boardNets(c: Circuit) {
+export function boardNets(c: Circuit) {
   const physical = circuitNets(c), j = new Joint();
   for (const n of c.pcb!.nets) for (const p of n.pins) j.join(`d:${n.id}`, netOf(physical, p));
   return (pin: string) => j.find(netOf(physical, pin));
@@ -65,7 +65,7 @@ function boardNets(c: Circuit) {
 /** Names of supplies: +5V, 3V3, VCC, VDD… A symbol with another name on it (BUS_P) is a signal. */
 const SUPPLY = /^([+\-−]?\d|[+\-−]V|[AD]?V(CC|DD|SS|EE|BAT|IN|OUT|BUS|SYS|M|PP|IO|MOT)?([\d_+\-. ]|$)|[ADP]?GND|PWR|POWER|SUPPLY|BAT|MAINS)/i;
 /** The name a net of the schematic has: that of its label or power symbol, else none. */
-function namesOf(sch: Circuit) {
+export function namesOf(sch: Circuit) {
   const raw = schNets(sch, sch.sch!), join = new Joint();
   // Labels of the same name are one net.
   const at = (p: PartInst) => raw.get(`${p.id}.${PART.label.pins[0].id}`);

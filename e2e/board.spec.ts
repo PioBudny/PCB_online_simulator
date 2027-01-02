@@ -295,3 +295,20 @@ test('the tool bar: kinds of a tool, panels, nets that light up, parts lined up'
   await expect(page.getByRole('toolbar', { name: 'Schematic tools' })).toBeVisible();
   await expect(page.locator('[data-tool]')).toHaveCount(0);
 });
+
+test('the overlay of bus lines marks I²C and SPI on the board and the schematic', async ({ page }) => {
+  await page.goto('/');
+  await menu(page, 'Circuits', 'Arduino Nano: clock on a color display');
+  await page.keyboard.press('k');
+  const found = page.getByRole('group', { name: 'Bus lines' });
+  await expect(found).toHaveText(/^I²C\s*SPI$/);
+  await expect(page.locator('[data-track][data-bus="I²C"]').first()).toHaveCSS('stroke', 'rgb(240, 140, 0)');
+  await expect(page.locator('[data-bus-tag]', { hasText: 'SPI MOSI' }).first()).toBeAttached();
+  await page.keyboard.press('1');
+  await expect(page.locator('[data-bus="SPI"]').first()).toBeAttached();
+  await expect(page.locator('[data-bus-tag]', { hasText: 'I²C SDA' }).first()).toBeAttached();
+  await expect(found).toHaveText(/^I²C\s*SPI$/);
+  await page.keyboard.press('k');
+  await expect(found).toHaveCount(0);
+  await expect(page.locator('[data-bus]')).toHaveCount(0);
+});

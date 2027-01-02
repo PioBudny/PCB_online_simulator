@@ -28,6 +28,8 @@ export type Settings = {
   showDrop: boolean;
   showDensity: boolean;
   showEmc: boolean;
+  /** Lines of I²C, SPI, USB… marked (see buslines.ts). */
+  showBuses: boolean;
   /** The field over the board: which one, how high over the copper (mm), and whether return currents flow right under the
    *  tracks, as those of fast signals do. */
   showField: boolean;
@@ -121,7 +123,7 @@ function narrow() {
   return typeof innerWidth === 'number' && innerWidth < 600;
 }
 
-export const DEFAULTS: Settings = { lang: browserLang(), running: true, showCurrent: true, currentSpeed: 1, showVoltage: false, showWireCurrent: false, showHeat: false, showWarnings: false, showPinLabels: false, showPinsOnly: false, showMissing: true, showRules: true, showLoad: false, showTemp: false, showDrop: false, showDensity: false, showEmc: false, showField: false, field: 'magnetic', fieldHeight: 1, fieldFast: false, ambient: 25, look: 'layers', look3d: 'real', otherLayers: 'normal', zoneFill: true, routeMode: 'push', removeLoops: true, dragTracks: true, grid: 1.27, units: 'mm', logicDefault: 'ttl', view: '2d', layer: '2d', speed: 0.1, nav: false, layerBox: false, firstSteps: true, panel: !narrow(), programDocked: false, programWidth: 30, closedGroups: [], advanced: false, smd: true, series: 'any', theme: 'system', sound: true, resistorMarking: 'bands', quality3d: 'high', saveFormat: 'circuit', highlight: 'net', ledGlow: 1, dotSize: 1, shadows: true, speedBar: true, backdrop: 'plain', lightAngle: 207, lightHeight: 67, lightPower: 1 };
+export const DEFAULTS: Settings = { lang: browserLang(), running: true, showCurrent: true, currentSpeed: 1, showVoltage: false, showWireCurrent: false, showHeat: false, showWarnings: false, showPinLabels: false, showPinsOnly: false, showMissing: true, showRules: true, showLoad: false, showTemp: false, showDrop: false, showDensity: false, showEmc: false, showBuses: false, showField: false, field: 'magnetic', fieldHeight: 1, fieldFast: false, ambient: 25, look: 'layers', look3d: 'real', otherLayers: 'normal', zoneFill: true, routeMode: 'push', removeLoops: true, dragTracks: true, grid: 1.27, units: 'mm', logicDefault: 'ttl', view: '2d', layer: '2d', speed: 0.1, nav: false, layerBox: false, firstSteps: true, panel: !narrow(), programDocked: false, programWidth: 30, closedGroups: [], advanced: false, smd: true, series: 'any', theme: 'system', sound: true, resistorMarking: 'bands', quality3d: 'high', saveFormat: 'circuit', highlight: 'net', ledGlow: 1, dotSize: 1, shadows: true, speedBar: true, backdrop: 'plain', lightAngle: 207, lightHeight: 67, lightPower: 1 };
 const KEY = 'pcb-settings';
 
 export function loadSettings(): Settings {

@@ -20,6 +20,7 @@
   import { airwires } from '../lib/pcb/ratsnest';
   import { drc } from '../lib/pcb/drc';
   import type { Levels } from '../lib/levels';
+  import { BUS_COLORS, busLines } from '../lib/buslines';
   import { heatAlpha, heatColor, heatOf, heatSpot, partCurrent, pinWarnings, voltColor, voltRange } from '../lib/overlays';
 
   // Same props as the 2D board, so App can swap them.
@@ -148,7 +149,7 @@
   const solid = $derived(tool.parts === 'outline' ? 0 : tool.parts === 'faded' || drawing ? 0.3 : 1);
   /** Something of the picture shows, so what stands in front of the board must hide it. */
   const plateOn = $derived(settings.look3d === 'layers' || solid < 1 || tool.tool !== 'select' || !!tool.drag || tool.group.length > 0 || !!selected?.match(/^([tzsc]:|board$)/)
-    || settings.showPinLabels || settings.showPinsOnly || settings.showLoad || settings.showWireCurrent || settings.showTemp || settings.showDrop || settings.showDensity || settings.showField || settings.showEmc || tool.emcOpen || settings.showVoltage
+    || settings.showPinLabels || settings.showPinsOnly || settings.showLoad || settings.showWireCurrent || settings.showTemp || settings.showDrop || settings.showDensity || settings.showField || settings.showEmc || tool.emcOpen || settings.showVoltage || settings.showBuses
     || (settings.showMissing && airwires(plain).length > 0) || (settings.showRules && drc(plain).length > 0));
   $effect(() => scene?.showPlate(plateOn, solid));
   // The picture is there a moment after the scene, and its size changes with the board.
@@ -178,6 +179,7 @@
   // gray; hot parts glow darker the hotter they are; warning rings at open pins and floating CMOS inputs.
   const logic = $derived(settings.showVoltage ? levels : null);
   const FLOAT = '#c9ced4';
+  const buses = $derived(settings.showBuses ? busLines(plain) : null);
   $effect(() => {
     if (!scene) return;
     const colors = new Map<string, string>(), range = voltRange(result);
@@ -186,6 +188,7 @@
       const color = n?.level === 'Z' ? FLOAT : v === undefined ? undefined : voltColor(v, range);
       if (color) colors.set(node, color);
     }
+    for (const [ref, l] of buses ?? []) { const node = copperOf(plain).node.get(ref); if (node) colors.set(node, BUS_COLORS[l.bus]); }
     if (lit && settings.highlight !== 'off') colors.set(lit, '#8bf08b');
     scene.colorNets(colors);
   });
@@ -198,6 +201,7 @@
       const n = logic!.of(`w:${w.id}`);
       if (n) colors.set(w.id, n.level === 'Z' ? FLOAT : voltColor(n.v, range));
     }
+    if (buses) for (const w of circuit.wires) { const l = buses.get(w.a.on ?? '') ?? buses.get(w.b.on ?? ''); if (l) colors.set(w.id, BUS_COLORS[l.bus]); }
     scene.tintWires(colors);
   });
   $effect(() => {

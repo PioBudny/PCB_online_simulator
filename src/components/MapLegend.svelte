@@ -6,12 +6,15 @@
   import type { Maps } from '../lib/pcb/maps.svelte';
   import { MAP_GRADIENT } from '../lib/pcb/raster';
   import type { Settings } from '../lib/settings';
+  import type { BusLine } from '../lib/buslines';
+  import BusLegend from './BusLegend.svelte';
 
-  let { maps, circuit, settings }: { maps: Maps; circuit: Circuit; settings: Settings } = $props();
+  let { maps, circuit, settings, lines }: { maps: Maps; circuit: Circuit; settings: Settings; lines: Map<string, BusLine> | null } = $props();
   const hottest = $derived(maps.heat?.parts[0]);
 </script>
 
 <div class="legends">
+  {#if lines}<BusLegend {lines} />{/if}
   {#if settings.showTemp && maps.heat}
     {@const m = maps.heat}
     <div class="legend" role="group" aria-label={tr('Board temperature')} title={tr('An estimate for still air: the heat of parts and tracks spreads through the board and its copper')}>
@@ -58,7 +61,7 @@
 </div>
 
 <style>
-  .legends { position: absolute; z-index: 1; top: 0.5rem; left: 0.6rem; display: grid; gap: 0.3rem; justify-items: start; max-width: calc(100% - 7.5rem); }
+  .legends { position: absolute; z-index: 1; top: 0.5rem; left: 3.7rem; display: grid; gap: 0.3rem; justify-items: start; max-width: calc(100% - 10.6rem); }
   .legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.2rem 0.5rem; padding: 0.2rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.76rem; font-variant-numeric: tabular-nums; }
   b { font-weight: 600; }
   i { width: 7rem; height: 0.6rem; border-radius: 3px; }
