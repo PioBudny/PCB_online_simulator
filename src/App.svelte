@@ -27,6 +27,8 @@
   import SaveDialog from './components/SaveDialog.svelte';
   import BomDialog from './components/BomDialog.svelte';
   import FabDialog from './components/FabDialog.svelte';
+  import Lessons from './components/Lessons.svelte';
+  import { LESSONS, loadLessons, saveLessons, type Lesson } from './lib/lessons';
   import StepDialog from './components/StepDialog.svelte';
   import LibraryDialog from './components/LibraryDialog.svelte';
   import FootprintEditor from './components/FootprintEditor.svelte';
@@ -594,6 +596,7 @@
       ],
     },
     { label: tr('Circuits'), items: EXAMPLES.filter((ex) => !schematic || ex.sch).map((ex) => ({ label: tr(ex.name), group: tr(ex.group), action: () => openExample(ex.name) })) },
+    { label: tr('Lessons'), items: LESSONS.map((l, k) => ({ label: `${k + 1}. ${tr(l.title)}${lessons.finished.includes(l.id) ? ' ✓' : ''}`, id: l.id, action: () => startLesson(l) })) },
     {
       label: tr('Options'),
       items: [
@@ -637,6 +640,26 @@
     files.load(next, 'board');
     tick().then(() => board?.resetView());
   }
+  // Lessons: the open one stands left of the board and checks the project (see lessons.ts).
+  let lessons = $state(loadLessons());
+  /** Counts the starts: the panel begins anew with each. `fabMade`: the files for production were downloaded since. */
+  let lessonRun = $state(0), fabMade = $state(false);
+  const lesson = $derived(LESSONS.find((l) => l.id === lessons.open));
+  const lessonDoc = $derived(lesson && ($state.snapshot(doc) as Doc)), look = $derived(lessonDoc && { doc: lessonDoc, r: result, sch: schematic, made: fabMade });
+  $effect(() => saveLessons($state.snapshot(lessons)));
+  async function putLesson(l: Lesson, which: 'start' | 'done') {
+    const next = await l[which]().catch(() => null);
+    if (!next) return void files.notLoaded();
+    settings.view = l.view;
+    files.load(next, which === 'start' ? tr(l.title) : undefined);
+    selected = editing = null, (settings.running = true), (starting = false);
+    tick().then(() => board?.resetView());
+    return true;
+  }
+  async function startLesson(l: Lesson) {
+    if (!(await putLesson(l, 'start'))) return;
+    (lessons.open = l.id), (fabMade = false), lessonRun++;
+  }
   /** Does something on the 2D board, which is shown first. */
   function onBoard(f: () => void) {
     if (!schematic) return f();
@@ -646,7 +669,7 @@
 
   // The first steps show on an empty board or schematic, and stay while the first circuit is being built.
   let starting = $state(false);
-  const bare = $derived(!circuit.parts.length && !circuit.wires.length && !circuit.pcb?.tracks.length);
+  const bare = $derived(!lesson && !circuit.parts.length && !circuit.wires.length && !circuit.pcb?.tracks.length);
   $effect(() => void (bare && settings.firstSteps && (starting = true)));
   $effect(() => void (circuit.parts.length > 8 && (starting = false)));
   const endSteps = () => ((starting = false), (settings.firstSteps = false));
@@ -738,6 +761,12 @@
   </MenuBar>
   <TopBar bind:settings bind:overlaysOpen {panels} undo={doUndo} redo={doRedo} {canUndo} {canRedo} />
   <main>
+    {#if lesson && look}
+      {#key lessonRun}
+        <Lessons {lesson} {look} {messages} finish={() => !lessons.finished.includes(lesson.id) && lessons.finished.push(lesson.id)}
+          open={startLesson} solve={(l) => putLesson(l, 'done')} onpick={showProblem} close={() => (lessons.open = null)} />
+      {/key}
+    {/if}
     {#if settings.nav}<Navigator circuit={plain} {result} {selected} {schematic} {tool} {find} {onedit} close={() => (settings.nav = false)} />{/if}
     <div class="stage" role="presentation" ondragover={(e) => e.preventDefault()} ondrop={drop}>
       {#if schematic}
@@ -788,7 +817,7 @@
 <FootprintEditor bind:open={fpOpen} file={fpFile} action={partOpen ? tr('Use it in the part') : tr('Use this footprint')} onsave={(f) => (takeFoot(f), partOpen || (libOpen = false))} />
 <GerberDialog bind:open={gerberOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} />
 <StepDialog bind:open={stepOpen} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} />
-<FabDialog bind:open={fabOpen} table={() => onBoard(() => (tableOpen = true))} view={() => ((fabOpen = false), (gerberOpen = true))} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => onBoard(() => (settings.showRules = true))} />
+<FabDialog bind:open={fabOpen} made={() => (fabMade = true)} table={() => onBoard(() => (tableOpen = true))} view={() => ((fabOpen = false), (gerberOpen = true))} circuit={() => $state.snapshot(doc.pcb) as Circuit} name={files.name} problems={() => onBoard(() => (settings.showRules = true))} />
 <AnalysisDialog bind:open={analysisOpen} {circuit} {dark} />
 <ImpedanceDialog bind:open={ohmsOpen} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} onstack={() => ((stackTab = 'stack'), (stackOpen = true))} />
 <StackDialog bind:open={stackOpen} bind:tab={stackTab} pcb={doc.pcb.pcb!} change={(f) => (snapshot(), f(doc.pcb.pcb!))} chosen={tool.viaType} onuse={(id) => ((tool.viaType = id), tool.tool !== 'route' && tool.pick('via'), (stackOpen = false))} onohms={() => (ohmsOpen = true)} />
@@ -829,5 +858,7 @@
   @media (max-width: 600px) {
     .slider .val, .slider.dots { display: none; }
     .sim { padding-inline: 0.2rem; }
+    /* An open lesson stands under the board. */
+    main:has(> :global(.lesson)) { flex-direction: column-reverse; }
   }
 </style>

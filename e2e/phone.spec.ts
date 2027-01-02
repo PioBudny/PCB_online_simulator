@@ -130,3 +130,20 @@ test('in 3D holding a finger on a part opens its window and two fingers turn and
   await touch.drag([[160, 600], [100, 600]], [[230, 600], [290, 600]]);
   await expect.poll(far).toBeLessThan(before * 0.8);
 });
+
+test('a lesson stands under the board; a layer tapped while laying makes a via', async ({ page }) => {
+  await page.goto('/');
+  await menu(page, 'Lessons', '4. ');
+  const lesson = page.getByRole('complementary', { name: 'Lesson', exact: true });
+  const [board, panel] = [(await page.getByRole('application', { name: 'Board' }).boundingBox())!, (await lesson.boundingBox())!];
+  expect(board.y + board.height).toBeLessThanOrEqual(panel.y + 1);
+  await page.getByRole('button', { name: 'Track', exact: true }).tap();
+  const [x, y] = await middle(page, 'R1.b');
+  await page.touchscreen.tap(x, y);
+  await page.touchscreen.tap(x + 30, y);
+  await page.getByRole('button', { name: /Layers/ }).tap();
+  await page.locator('[data-layer-button=B]').tap();
+  await page.getByRole('button', { name: /▾ Layers/ }).tap();
+  await page.touchscreen.tap(x + 90, y);
+  await expect(lesson.locator('li.done').first()).toBeVisible();
+});

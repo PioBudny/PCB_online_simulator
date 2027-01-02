@@ -11,13 +11,13 @@
   import { refList } from '../lib/bom';
   import { zip } from '../lib/zip';
 
-  let { open = $bindable(), circuit, name, problems, table, view }: { open: boolean; circuit: () => Circuit; name: string; problems: () => void; table: () => void; view: () => void } = $props();
+  let { open = $bindable(), made, circuit, name, problems, table, view }: { open: boolean; /** The files were downloaded. */ made: () => void; circuit: () => Circuit; name: string; problems: () => void; table: () => void; view: () => void } = $props();
   const files = $derived<FabFile[]>(open ? fabFiles(circuit(), name) : []);
   const found = $derived(open ? drc(circuit()) : []);
   const errors = $derived(found.filter((v) => v.severity === 'error').length);
   const missing = $derived(found.filter((v) => v.rule === 'missing').length);
   const order = $derived(open ? orderOf(circuit()) : null);
-  const all = () => download(`${name}-gerber.zip`, new Blob([zip(files.filter((f) => !f.extra))], { type: 'application/zip' }));
+  const all = () => (download(`${name}-gerber.zip`, new Blob([zip(files.filter((f) => !f.extra))], { type: 'application/zip' })), made());
   /** What a file holds; the layers of blind holes are named in it. */
   const what = (text: string) => { const m = /^Plated holes, layers (\d+) to (\d+)$/.exec(text); return m ? tr`Plated holes, layers ${m[1]} to ${m[2]}` : tr(text); };
 </script>

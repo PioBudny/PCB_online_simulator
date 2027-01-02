@@ -13,6 +13,7 @@ sister of a breadboard simulator and shares its parts, its engine and its overla
   library files (`.SchLib`, `.PcbLib`, `.IntLib`), own footprints, symbols and parts with a SPICE model.
 - **Schematic**: a circuit of its own beside the board, with its own simulation; compared with the board and carried over to it; sheets under sheets, with ports.
 - **3D view** of the finished board, both sides.
+- **Lessons**: seven of them, from a schematic to the files for the maker; the steps tick themselves off.
 - **Overlays**: voltage, current, power, logic levels, nets, load of the tracks and more.
 - About 290 parts, among them an Arduino Nano, Raspberry Pi Pico and Pico 2, an STM32 Nucleo and an FPGA board that run
   real programs; 112 ready circuits.

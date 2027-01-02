@@ -21,6 +21,7 @@
         <li>{@html tr('<b>Turn, turn over, delete:</b> select and press R, F (the other side of the board) or Del.')}</li>
         <li>{@html tr('<b>Buttons and switches:</b> hold the mouse on a push button; click a slide switch or a lever of a DIP switch (also in 3D and in the schematic).')}</li>
         <li>{@html tr('<b>Circuits menu:</b> ready-made boards to start from, in groups; point at a group to open it. In the schematic it lists the circuits that have a drawn schematic.')}</li>
+        <li>{@html tr('<b>Lessons</b> lead step by step from a schematic through the board and its rules to the files for the maker. The steps tick themselves off; a hint and a solution are at hand.')}</li>
         <li>{@html tr('<b>Board and schematic</b> are two circuits of one project, each running on its own. Board → Schematic and board shows how they differ and carries the parts, values and connections of the schematic over to the board.')}</li>
         <li>{@html tr('<b>Check of the schematic:</b> the problems button also says which pins were forgotten, which supplies or outputs are joined, and which labels lead nowhere. ✕ Not connected marks the pins that stay free on purpose. What you change on the board can be carried back: Board → Schematic and board → The board is right.')}</li>
       </ul>
