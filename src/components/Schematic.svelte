@@ -1,12 +1,13 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
+  import { pinched, touch, type TouchOptions } from '../lib/touch';
   import { nameOf } from '../lib/parts/names';
   import type { Circuit } from '../lib/circuit';
   import { PART } from '../lib/parts';
   import { viewOf, type Result } from '../lib/simulate';
   import { burnt, type Msg } from '../lib/messages';
   import { badgeSvg } from '../lib/place';
-  import { Flow, MIN_FLOW, dotGaps, notesFor, partTip, pressDown, pressUp, readout, steadyCurrent } from '../lib/editor';
+  import { Flow, MIN_FLOW, dotGaps, notesFor, partTip, pressDown, pressUp, readout, steadyCurrent, holdable } from '../lib/editor';
   import { captions, flowPath, netFlows, pinMap, route, symbols, type Pt, type WireFlow } from '../lib/schematic/route';
   import { extent, symbolOf, toLocal, transformOf, upright, type Box } from '../lib/schematic/symbols';
   import { operate } from '../lib/controls';
@@ -71,7 +72,7 @@
   /** A symbol dragged by the left button, with the other selected symbols (`group`: their places when it started). */
   let drag: { id: string; dx: number; dy: number; before: string; moved: boolean; group: { at: Pt; x: number; y: number }[] } | null = null;
   /** The view dragged by the right (or middle) button. */
-  let pan: { cx: number; cy: number; x: number; y: number; scale: number; moved: boolean } | null = null;
+  let pan: { cx: number; cy: number; x: number; y: number; scale: number; moved: boolean; tap?: boolean } | null = null;
   /** After a right-button drag: the context menu that follows the release is not a right click. */
   let panned = false;
   /** A selection box drawn with the left button on empty space; `add`: Shift or Ctrl held (adds to the selection). */
@@ -253,10 +254,33 @@
     const k = w / vb.w;
     vb = { x: p.x - (p.x - vb.x) * k, y: p.y - (p.y - vb.y) * k, w, h: vb.h * k };
   }
-  /** Left button: a selection box (a click on empty space clears the selection); right or middle: moves the view. */
+  // Fingers: hold for a window, two to zoom (see lib/touch.ts).
+  const fingers: TouchOptions = {
+    begin() {
+      const was = { selected, multi, wireStart, wireFrom, branch };
+      return () => {
+        if (pan) pan.moved = true;
+        if (drag) drag.moved = true;
+        box = null;
+        up();
+        ({ selected, multi, wireStart, wireFrom, branch } = was);
+        (panned = false), (hover = null);
+      };
+    },
+    zoom(factor, from, to) {
+      vb = pinched(vb, toGrid({ clientX: from.x, clientY: from.y }), svg.getScreenCTM()!.a, factor, from, to, 8, 200);
+    },
+  };
+
+  /** Left button: a selection box (a click on empty space clears the selection); right or middle: moves the view. A
+   *  finger on empty space moves the view too (a tap clears the selection). */
   function down(e: PointerEvent) {
     menu = null;
     panned = false;
+    if (e.pointerType === 'touch') {
+      pan = { cx: e.clientX, cy: e.clientY, x: vb.x, y: vb.y, scale: svg.getScreenCTM()!.a, moved: false, tap: true };
+      return void svg.setPointerCapture(e.pointerId);
+    }
     if (e.button === 0) {
       const p = toGrid(e);
       box = { a: p, b: p, add: e.shiftKey || e.ctrlKey || e.metaKey };
@@ -416,6 +440,7 @@
   function up() {
     pull = bending = null;
     if (pan?.moved) panned = true;
+    else if (pan?.tap) (choose([]), cancel());
     pan = null;
     if (box) {
       const b = box;
@@ -636,6 +661,7 @@
 <div class="wrap">
   <svg
     bind:this={svg}
+    use:touch={fingers}
     viewBox="{vb.x} {vb.y} {vb.w} {vb.h}"
     role="application"
     aria-label={tr('Schematic')}
@@ -657,7 +683,7 @@
     {#each drawn as g, gi}
       {@const gl = netLevel(g)}
       {#each g.branches as b (b.pin)}
-        <polyline class="hit" points={pts(b.pts)} role="button" tabindex="-1" aria-label={tr`Wire to ${b.pin}`} onpointerdown={(e) => wireClick(e, b.pin, b.pts)} onpointermove={(e) => netTip(e, gi)} onpointerleave={() => ((hover = null), (litNet = null))} oncontextmenu={(e) => netEdit(e, gi)} />
+        <polyline class="hit" data-hold points={pts(b.pts)} role="button" tabindex="-1" aria-label={tr`Wire to ${b.pin}`} onpointerdown={(e) => wireClick(e, b.pin, b.pts)} onpointermove={(e) => netTip(e, gi)} onpointerleave={() => ((hover = null), (litNet = null))} oncontextmenu={(e) => netEdit(e, gi)} />
         <polyline class="wire" class:air={b.air} class:lit={litNet === gi} class:selected={branch === b.pin} points={pts(b.pts)} data-branch={b.pin} data-logic={gl} style:stroke={litNet === gi || branch === b.pin ? undefined : netColor(g)} />
       {/each}
       {#each g.dots as d}<circle class="junction" cx={d.x} cy={d.y} r="0.2" style:fill={netColor(g)} />{/each}
@@ -685,6 +711,7 @@
         tabindex="0"
         aria-label={inst ? `${nameOf(PART[inst.type])} ${s.ref}` : block ? tr`Sheet ${block.name}` : power?.kind === 'gnd' ? tr('Ground') : power?.kind === 'port' ? tr`Port ${power.name}` : tr`Supply label ${power?.name}`}
         data-sym={s.ref}
+        data-hold={inst && !holdable(PART[inst.type]) ? undefined : ''}
         onpointerdown={(e) => symDown(e, s.ref)}
         onpointermove={(e) => inst && !drag && (hover = { text: partTip(circuit, s.ref), x: e.clientX, y: e.clientY, part: s.ref })}
         onpointerleave={() => (hover = null)}
@@ -727,7 +754,7 @@
           {@const l = logic.level(cp.key)}
           {#if at && l}
             <g class="badge-lv" data-logic={l} data-pin-level={cp.key} transform="translate({at.p.x + at.d.x * 0.55} {at.p.y + at.d.y * 0.55 - (at.d.x ? 0.45 : 0)})">
-              <title>{cp.key}: {LEVEL_NAMES[l]}</title>
+              <title>{cp.key}: {tr(LEVEL_NAMES[l])}</title>
               <rect x="-0.3" y="-0.3" width="0.6" height="0.6" rx="0.14" />
               <text y="0.17">{l === 'X' ? '?' : l}</text>
             </g>
@@ -913,5 +940,6 @@
   .menu .row { display: flex; gap: 0.35rem; }
   .menu button { font-size: 0.8rem; }
   .hint { position: absolute; left: 0.7rem; bottom: 0.4rem; margin: 0; font-size: 0.78rem; color: var(--muted); pointer-events: none; }
+  @media (hover: none) { .hint { display: none; } }
   .error { color: var(--error); }
 </style>

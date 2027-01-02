@@ -22,6 +22,7 @@
   import ScopeDock from './components/ScopeDock.svelte';
   import HdlPane from './components/HdlPane.svelte';
   import ProgramPane from './components/ProgramPane.svelte';
+  import Dock, { type Panel } from './components/Dock.svelte';
   import Problems from './components/Problems.svelte';
   import SaveDialog from './components/SaveDialog.svelte';
   import BomDialog from './components/BomDialog.svelte';
@@ -69,7 +70,7 @@
   import { swapLegs } from './lib/swap';
   import { EXAMPLES, example, isExample } from './lib/examples';
   import { BOARD_FILES } from './lib/boards';
-  import { linkIsOld, restoreAutosave } from './lib/files';
+  import { restoreAutosave } from './lib/files';
   import { FileActions, hasFiles } from './lib/file-actions.svelte';
   import { si } from './lib/parts/format';
   import { backdrop } from './lib/backdrops';
@@ -81,9 +82,9 @@
 
   /** What the first visit starts with (fetched in main.ts before the page shows). */
   let { first }: { first: Doc } = $props();
-  // A project in the link wins (unless the page was left before the link followed the last change); without one the last
-  // autosaved project comes back (also when the link is damaged); the first visit gets a working example.
-  const byLink = location.hash.length > 1 && !linkIsOld(), linked = byLink ? fromLink(location.hash) : null;
+  // A project in the link wins; without one the last autosaved project comes back (also when the link is damaged); the
+  // first visit gets a working example.
+  const byLink = location.hash.length > 1, linked = byLink ? fromLink(location.hash) : null;
   let doc = $state<Doc>(linked ?? (restoreAutosave() ?? untrack(() => first)));
   let settings = $state(loadSettings());
   /** The board and the schematic are two circuits of their own: the one that is shown is what the page works on. */
@@ -212,7 +213,22 @@
   /** The microcontroller board whose Program window is open. */
   let programFor = $state<string | null>(null);
   /** Also brings back a Program window that was minimized. */
-  const openProgram = (id: string) => ((programFor = id), raise('program'));
+  const openProgram = (id: string) => ((programFor = id), (programOpen = true), raise('program'));
+  /** The docked Program panel is folded out. */
+  let programOpen = $state(true);
+  /** The Program window stays one element, so that unsent text is not lost: it moves into the dock's place for it. */
+  let programBox = $state<HTMLElement>();
+  function adopt(slot: HTMLElement) {
+    const home = programBox!.parentElement!;
+    slot.append(programBox!);
+    return { destroy: () => void (programBox?.parentElement === slot && home.append(programBox)) };
+  }
+  const hasProgram = $derived(!!programFor && circuit.parts.some((p) => p.id === programFor));
+  /** The panels docked on the right side of the board. */
+  const docked: Panel[] = $derived([
+    { title: tr('Components'), open: settings.panel, show: tr('Show components'), hide: tr('Hide components'), toggle: () => (settings.panel = !settings.panel), body: parts },
+    ...(settings.programDocked && hasProgram ? [{ title: tr('Program'), open: programOpen, show: tr('Show program'), hide: tr('Hide program'), toggle: () => (programOpen = !programOpen), body: program, wide: true }] : []),
+  ]);
   let result = $state.raw<Result>(emptyResult());
   let failed = $state(false);
   function refresh() {
@@ -546,15 +562,15 @@
     {
       label: tr('Edit'),
       items: [
-        { label: tr('Undo'), key: 'Ctrl+Z', action: doUndo },
+        { label: tr('Undo'), key: 'Ctrl+Z', action: doUndo, disabled: !canUndo },
         { label: tr('Redo'), key: 'Ctrl+Y', action: doRedo, disabled: !canRedo },
-        { label: tr('Rotate'), key: 'R', action: rotate, disabled: !circuit.parts.some((p) => p.id === selected) },
+        { sep: true, label: tr('Rotate'), key: 'R', action: rotate, disabled: !circuit.parts.some((p) => p.id === selected) },
         { label: tr('To the other side of the board'), key: 'F', action: () => selected && tool.flip(selected), disabled: schematic || !circuit.parts.some((p) => p.id === selected && !offBoard(p.type)) },
-        { label: tr('Copy'), key: 'Ctrl+C', action: () => void clipboard('copy'), disabled: !selected && !group.length },
+        { sep: true, label: tr('Copy'), key: 'Ctrl+C', action: () => void clipboard('copy'), disabled: !selected && !group.length },
         { label: tr('Cut'), key: 'Ctrl+X', action: () => void clipboard('cut'), disabled: !selected && !group.length },
         { label: tr('Paste'), key: 'Ctrl+V', action: () => void clipboard('paste'), disabled: !clip },
         { label: tr('Duplicate'), key: 'Ctrl+D', action: () => void clipboard('twice'), disabled: !selected && !group.length },
-        { label: tr('Change all that is selected…'), key: 'Enter', action: () => onedit('group', innerWidth / 2 - 120, 90), disabled: group.length < 2 },
+        { sep: true, label: tr('Change all that is selected…'), key: 'Enter', action: () => onedit('group', innerWidth / 2 - 120, 90), disabled: group.length < 2 },
         { label: tr('Table of parts…'), action: () => (tableOpen = true), disabled: !circuit.parts.length },
         { label: tr('Number the parts again'), action: numberAgain, disabled: !circuit.parts.length },
         { label: tr('Delete'), key: 'Del', action: remove, disabled: !selected && !tool.group.length },
@@ -587,7 +603,7 @@
         { label: schematic ? tr`Show the board (${settings.layer.toUpperCase()})` : settings.view === '3d' ? tr('Switch to 2D view') : tr('Switch to 3D view'), key: 'V', action: toggleLayer },
         { label: schematic ? tr('Show the board') : tr('Show the schematic'), key: 'P', action: toggleSchematic },
         { label: tr('Reset view'), action: () => board?.resetView() },
-        { label: tr('Offline version…'), action: () => (offlineOpen = true) },
+        { sep: true, label: tr('Offline version…'), action: () => (offlineOpen = true) },
       ],
     },
     { label: tr('Help'), items: [
@@ -690,6 +706,9 @@
 <input bind:this={picker} type="file" accept=".json,application/json,{BOARD_FILES}" hidden onchange={(e) => (files.open(e.currentTarget.files?.[0]), (e.currentTarget.value = ''))} />
 <input bind:this={partPicker} type="file" accept=".json,.lib,.cir,.mod,.sub,.sp,.spi,.spice,.txt,{LIB_FILES}" multiple hidden data-testid="import-part" onchange={(e) => (files.importParts([...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
 
+{#snippet program()}<div class="program-slot" use:adopt></div>{/snippet}
+{#snippet parts()}<PartsPanel bind:closed={settings.closedGroups} {add} library={(q) => openLibrary('parts', q)} remove={files.removeType} />{/snippet}
+
 <div class="app">
   <MenuBar {menus}>
     {#if failed}<span class="failed" role="status">{tr('Cannot solve this circuit – undo (Ctrl+Z)')}</span>{/if}
@@ -706,7 +725,7 @@
           <span class="val">{si(settings.speed, 's')}/s</span>
         {/if}
       </label>
-      <label class="slider" title={tr('Speed of the current dots')}>
+      <label class="slider dots" title={tr('Speed of the current dots')}>
         <span>{tr('Current')}</span>
         <input type="range" min="0.2" max="4" step="0.1" bind:value={settings.currentSpeed} aria-label={tr('Current dot speed (menu bar)')} />
       </label>
@@ -739,7 +758,7 @@
         <Start circuit={plain} {result} {schematic} {add} close={endSteps} example={() => ((paletteFirst = `${tr('Circuits')} `), (paletteOpen = true))} importBoard={() => boardPicker.click()} fromSchematic={!schematic && doc.sch.parts.length ? () => (syncOpen = true) : undefined} />
       {/if}
     </div>
-    <PartsPanel bind:open={settings.panel} bind:closed={settings.closedGroups} {add} library={(q) => openLibrary('parts', q)} remove={files.removeType} />
+    <Dock panels={docked} bind:width={settings.programWidth} />
   </main>
   {#key sim}<ScopeDock {circuit} {sim} t={result.t} {dark} {snapshot} {levels} />{/key}
 </div>
@@ -747,10 +766,14 @@
 {#each pinned.filter((w) => w.sch === schematic && editable(w.id)) as w (w.key)}
   <Inspector {circuit} {result} id={w.id} x={w.x} y={w.y} pinned series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (pinned = pinned.filter((o) => o !== w))} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} rename={renameOne} ids={group} choose={pick} onfoot={(id) => openLibrary('feet', '', id)} onpart={editPart} onswap={swap} tell={files.tell} />
 {/each}
-{#if programFor && circuit.parts.some((p) => p.id === programFor)}
-  {@const Pane = PART[circuit.parts.find((p) => p.id === programFor)!.type].program === 'hdl' ? HdlPane : ProgramPane}
-  <Pane {circuit} {sim} id={programFor} {snapshot} close={() => (programFor = null)} />
-{/if}
+<div class="program-home">
+  <div class="program-box" class:docked={settings.programDocked} bind:this={programBox}>
+    {#if hasProgram}
+      {@const Pane = PART[circuit.parts.find((p) => p.id === programFor)!.type].program === 'hdl' ? HdlPane : ProgramPane}
+      <Pane {circuit} {sim} id={programFor!} {snapshot} close={() => (programFor = null)} docked={settings.programDocked} dock={() => ((settings.programDocked = !settings.programDocked), (programOpen = true))} />
+    {/if}
+  </div>
+</div>
 {#if editing && editable(editing.id)}
   {@const e = editing}
   <Inspector {circuit} {result} {...e} series={settings.series} bind:advanced={settings.advanced} {snapshot} close={() => (editing = null)} scopes={circuit.scopes?.length ?? 0} {viewInScope} {openProgram} tool={schematic ? undefined : tool} rename={renameOne} ids={group} choose={pick} onfoot={(id) => ((editing = null), openLibrary('feet', '', id))} onpart={editPart} onswap={swap} tell={files.tell}
@@ -781,7 +804,12 @@
 
 <style>
   .app { height: 100vh; display: flex; flex-direction: column; }
-  main { flex: 1; min-height: 0; display: flex; }
+  /* Docked but folded away: the window waits here, unseen. */
+  .program-home > .program-box.docked { display: none; }
+  .program-slot, .program-box.docked { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  main { position: relative; flex: 1; min-height: 0; display: flex; --dock-width: min(14.5rem, 70vw); --tab-width: 1.6rem; }
+  /* The board's corner controls step aside from the panels' tabs. */
+  .stage { --tab-right: var(--tab-width); }
   .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; }
   .failed { color: var(--error); font-size: 0.8rem; }
   .notice { font-size: 0.8rem; color: var(--muted); max-width: 40vw; min-width: 4rem; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -796,4 +824,9 @@
   .sim { white-space: nowrap; border: none; background: none; border-radius: 4px; padding: 0.2rem 0.5rem; font-size: 0.85rem; }
   .sim:hover { background: var(--hover); }
   @media (max-width: 1000px) { .time { display: none; } }
+  /* Phones: one row less in the menu bar (the dots' speed is also under Overlays); the panels lie over the board. */
+  @media (max-width: 600px) {
+    .slider .val, .slider.dots { display: none; }
+    .sim { padding-inline: 0.2rem; }
+  }
 </style>

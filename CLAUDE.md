@@ -82,6 +82,8 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Files, version history, link, settings, BOM, search | `lib/files.ts`, `lib/versions.ts`, `lib/share.ts`, `lib/settings.ts`, `lib/bom.ts`, `lib/catalog.ts` | same names, e2e `bom`, `catalog`, `import`, `history` |
 | Language (6 of them) | `lib/i18n.ts` (`tr`), `lib/lang/*.ts` (texts: search, don't read), `lib/parts/names.ts` | `i18n`, e2e `language` |
 | First steps on an empty board, Ctrl+K, zoom buttons, "Fix it" of problems | `components/Start.svelte`, `Palette.svelte`, `ZoomBox.svelte`, `lib/mend.ts` (`Msg.mend`) | `mend`, e2e `start` |
+| Panels beside the board: Components, the docked Program window | `components/Dock.svelte`, `PartsPanel.svelte` | e2e `windows`, `phone` |
+| Fingers (hold, pinch) on the views | `lib/touch.ts`; phone layout: `@media (max-width: 600px)` in the components | e2e `phone` |
 | Menus, tool bar with drop-downs, panel of nets and parts, app wiring | `App.svelte`, `components/MenuBar.svelte`, `TopBar.svelte`, `Drop.svelte`, `Navigator.svelte` | e2e `app.spec.ts`, `board` |
 
 Unit tests sit next to the code: `src/lib/<name>.test.ts`. End-to-end helpers: `e2e/helpers.ts`.

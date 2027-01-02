@@ -53,10 +53,19 @@
   --burnt-ring: #16181c;
 }
 html, body { margin: 0; height: 100%; overflow: hidden; }
+/* Bigger screens than full HD get a bigger interface (everything is sized in rem): 1.33 times at 2560×1440. Both sides
+   count, so a wide but low window keeps the usual size; so does anything up to 1920 px. */
+html { font-size: clamp(100%, min(100vw / 120, 100vh / 59.375), 200%); }
 body { font-family: system-ui, sans-serif; color: var(--fg); background: var(--bg); }
 button, select, input { font: inherit; color: inherit; }
 button, select { padding: 0.3rem 0.6rem; border: 1px solid var(--control-line); border-radius: 6px; background: var(--control); cursor: pointer; }
 button:hover { background: var(--hover); }
+/* Sliders drawn by us: some browsers (Opera GX) show their own as bare rectangles. */
+input[type='range'] { appearance: none; height: 1.1rem; padding: 0; background: transparent; cursor: pointer; }
+input[type='range']::-webkit-slider-runnable-track { height: 0.3rem; border-radius: 1rem; background: var(--control-line); }
+input[type='range']::-webkit-slider-thumb { appearance: none; width: 0.9rem; height: 0.9rem; margin-top: -0.3rem; border: none; border-radius: 50%; background: var(--accent); }
+input[type='range']::-moz-range-track { height: 0.3rem; border-radius: 1rem; background: var(--control-line); }
+input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border: none; border-radius: 50%; background: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 dialog { color: var(--fg); background: var(--surface); }
 
@@ -71,5 +80,10 @@ dialog { color: var(--fg); background: var(--surface); }
 .win-tabs button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: none; padding: 0.15rem 0.6rem; font-size: 0.78rem; cursor: pointer; }
 .win-tabs button[aria-selected='true'] { background: var(--surface); border-color: var(--control-line); }
 /* Minimized windows: bars from the bottom right corner of the work area, a new row above when one is full. */
-.win-dock { position: absolute; z-index: 3; right: 0.5rem; bottom: 0.5rem; max-width: 70%; display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 0.3rem; pointer-events: none; }
-.win-dock button { pointer-events: auto; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--control-line); border-radius: 6px; background: var(--surface); box-shadow: 0 3px 10px var(--shadow); padding: 0.3rem 0.7rem; font-size: 0.8rem; cursor: pointer; }
+.win-dock { position: absolute; z-index: 20; right: 0.5rem; bottom: 0; max-width: 70%; display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 0.3rem; pointer-events: none; }
+.win-dock button { pointer-events: auto; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); border-bottom: none; border-radius: 6px 6px 0 0; background: var(--bar); color: var(--muted); padding: 0.3rem 0.7rem; font-size: 0.8rem; cursor: pointer; }
+.win-dock button:hover { background: var(--hover); }
+/* Beside the box of layers, not over it. */
+.stage:has(> .layers) .win-dock { right: 17.6rem; max-width: 40%; }
+/* At a window's resizing edge its title bar shows the resize cursor too (windows.ts). */
+.floating[style*='-resize'] > * { cursor: inherit !important; }

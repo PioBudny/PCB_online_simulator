@@ -5,12 +5,13 @@
   import { onMount, untrack } from 'svelte';
   import { PLATE_EDGE, PLATE_PX, type Plate } from '../lib/plate';
   import { tr } from '../lib/i18n';
+  import { pinched, touch, type TouchOptions } from '../lib/touch';
   import { nameOf, pinText } from '../lib/parts/names';
   import { pinPositions, syncEnds, transformOf, wireBows, wireMid, wirePath, type Circuit, type End, type PartInst, type Pt, type Wire } from '../lib/circuit';
   import { PART } from '../lib/parts';
   import { viewOf, type Result } from '../lib/simulate';
   import type { Settings } from '../lib/settings';
-  import { addWire, wireTip, readout, steadyCurrent, pressDown, pressUp, partTip, notesFor, Flow, flowKeys, dotGaps, MIN_FLOW, sameEnd, terminalTip } from '../lib/editor';
+  import { addWire, wireTip, readout, steadyCurrent, pressDown, pressUp, partTip, notesFor, Flow, flowKeys, dotGaps, MIN_FLOW, sameEnd, terminalTip, holdable } from '../lib/editor';
   import { area, badgeSpot, badgeSvg, deskRects } from '../lib/place';
   import { burnReason, burnt, type Msg } from '../lib/messages';
   import Tip from './Tip.svelte';
@@ -153,7 +154,7 @@
     const [x0, y0, x1, y1] = [Math.min(...rs.map((r) => r.x0)), Math.min(...rs.map((r) => r.y0)), Math.max(...rs.map((r) => r.x1)), Math.max(...rs.map((r) => r.y1))];
     // Clear of what lies over the view (pixels): the tools on the left, the layers on the right, the bars above and below.
     const box = svg?.getBoundingClientRect(), [w, h] = [box?.width || innerWidth - 240, box?.height || innerHeight - 40], wide = w > 700;
-    const [l, r, t, b] = wide ? [62, settings.layerBox ? 218 : 62, 50, 52] : [20, 20, 50, 52];
+    const [l, r, t, b] = wide ? [62, settings.layerBox ? 250 : 62, 50, 52] : [20, 20, 50, 52];
     const s = Math.max(1, Math.min((w - l - r) / (x1 - x0), (h - t - b) / (y1 - y0)));
     return { x: (x0 + x1) / 2 - (l + (w - l - r) / 2) / s, y: (y0 + y1) / 2 - (t + (h - t - b) / 2) / s, w: w / s, h: h / s };
   }
@@ -340,6 +341,33 @@
     vb = { x: p.x - (p.x - vb.x) * k, y: p.y - (p.y - vb.y) * k, w, h: vb.h * k };
   }
 
+  /** A finger came down: what gives its gesture up when it turns out to be a hold or a pinch (the 3D view uses it too). */
+  export function hold() {
+    const was = selected, group = tool.group;
+    return () => {
+      const inst = pressed && partOf(pressed.id);
+      if (inst) pressUp(inst, true, snapshot);
+      if (pan) plate?.pan('end', null);
+      pan = pressed = box = endDrag = null;
+      if (tool.drag && !tool.carrying) tool.drop();
+      (selected = was), (tool.group = group), (hover = null);
+    };
+  }
+  // Fingers: hold for a window (with a tool in the hand: stop), two to zoom (see lib/touch.ts). In 3D the view does it.
+  const fingers: TouchOptions = {
+    begin: () => hold(),
+    find(e) {
+      const at = e.target as Element, inst = partOf(at.closest('[data-part]')?.getAttribute('data-part') ?? ''), { clientX, clientY } = e;
+      if (inst && !holdable(PART[inst.type])) return;
+      return () => void at.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY, button: 2 }));
+    },
+    zoom(factor, from, to) {
+      const m = svg.getScreenCTM()!;
+      vb = pinched(vb, new DOMPoint(from.x, from.y).matrixTransform(m.inverse()), m.a, factor, from, to, 2, 260);
+    },
+  };
+  const byFinger = (node: SVGElement) => (plate ? undefined : touch(node, fingers));
+
   function startPan(e: PointerEvent) {
     plate?.pan('start', e);
     pan = { cx: e.clientX, cy: e.clientY, x: vb.x, y: vb.y, scale: svg.getScreenCTM()!.a, moved: false };
@@ -347,6 +375,7 @@
   }
   /** A press on the background: a drawing tool acts there; with Select it takes a track, or moves the view. */
   function down(e: PointerEvent) {
+    if (!e.isPrimary) return; // a second finger zooms
     if (plate && (e.button !== 0 || !plate.takes(e))) return;
     if (e.button === 1) return startPan(e);
     if (e.button !== 0) return;
@@ -592,6 +621,7 @@
 <div class="wrap" class:plate>
   <svg
     bind:this={svg}
+    use:byFinger
     viewBox={plate ? `${-PLATE_EDGE} ${-PLATE_EDGE} ${pcb.w + 2 * PLATE_EDGE} ${pcb.h + 2 * PLATE_EDGE}` : `${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
     style:width={plate ? `${(pcb.w + 2 * PLATE_EDGE) * PLATE_PX}px` : undefined}
     style:height={plate ? `${(pcb.h + 2 * PLATE_EDGE) * PLATE_PX}px` : undefined}
@@ -959,7 +989,7 @@
           {@const l = logic.level(cp.key)}
           {#if at && l}
             <g class="badge-lv" data-logic={l} data-pin-level={cp.key} transform="translate({at.x} {at.y})">
-              <title>{cp.key} ({cp.role === 'in' ? 'input' : 'output'}): {LEVEL_NAMES[l]}</title>
+              <title>{cp.key} ({cp.role === 'in' ? tr('input') : tr('output')}): {tr(LEVEL_NAMES[l])}</title>
               <rect x="-0.27" y="-0.27" width="0.54" height="0.54" rx="0.12" />
               <text y="0.15">{l === 'X' ? '?' : l}</text>
             </g>

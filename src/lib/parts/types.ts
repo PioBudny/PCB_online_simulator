@@ -78,7 +78,7 @@ export type Solid =
   /** Text printed on a flat face (no background, `color` = ink), `size` [w, h], facing up or toward the viewer (+y),
    *  turned by `turn` quarter turns counterclockwise (1: reads upward). `paint`: a painter's picture instead of the
    *  text (see Print); `picture`: one that changes (a display), `px` pixels, drawn again when its `id` changes. */
-  | ({ decal: string; paint?: string; picture?: { id: string; px: [number, number]; draw(g: CanvasRenderingContext2D): void }; size: [number, number]; at: Vec; facing?: 'up' | 'front'; turn?: number } & Look)
+  | ({ decal: string; paint?: string; picture?: { id: string; px: [number, number]; draw(g: CanvasRenderingContext2D): void }; size: [number, number]; at: Vec; facing?: 'up' | 'front'; turn?: number; lit?: boolean } & Look)
   /** The light around a lit lamp, `halo` = its radius: a soft glow in the air and a spot on the board under it
    *  (z = 0); `glow` (0–1) = how bright. It is not a body (nothing collides with it or picks it). */
   | ({ halo: number; at: Vec } & Look);

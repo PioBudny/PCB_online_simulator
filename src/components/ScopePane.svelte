@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
+  import { uiScale } from '../lib/windows';
   // One scope pane: a canvas that plots the pane's traces over the last `span` seconds of simulated time (voltage
   // solid, current dashed, each on its own axis), a legend with the latest value and the range of each trace, and
   // the pane's menu.
@@ -85,21 +86,23 @@
     const ctx = canvas?.getContext('2d');
     if (!ctx || !canvas || w < 10 || h < 10) return;
     const dpr = devicePixelRatio || 1;
+    const k = uiScale(); // drawn in 1/k of the size, then enlarged: the lettering grows with the interface
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+    const [cw, ch] = [w / k, h / k];
     const css = getComputedStyle(canvas);
     const color = (name: string) => css.getPropertyValue(name).trim();
-    ctx.clearRect(0, 0, w, h);
+    ctx.clearRect(0, 0, cw, ch);
     ctx.font = '10px system-ui, sans-serif';
 
     const list = lines();
     const units = (['V', 'A'] as const).filter((u) => (u === 'V' ? pane.v : pane.i && list.some((l) => l.unit === 'A')));
     const scales = Object.fromEntries(units.map((u) => [u, scaleOf(list, u)]));
     const [L, R, T, B] = [50, units.length > 1 ? 50 : 10, 6, 18];
-    const [pw, ph] = [w - L - R, h - T - B];
+    const [pw, ph] = [cw - L - R, ch - T - B];
     if (pw < 10 || ph < 10) return;
     const end = Math.max(pane.span, ...list.map((l) => l.r.end));
     const start = end - pane.span;

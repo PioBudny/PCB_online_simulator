@@ -89,7 +89,8 @@ export function panel3d(els: El[]): Solid[] {
       const w = e.text.length * e.size * 0.62 + e.size * 0.2;
       const dx = e.anchor === 'middle' ? 0 : e.anchor === 'end' ? -w / 2 : w / 2;
       const at = face([e.at[0] + dx, e.at[1] - e.size * 0.36], top + 0.03);
-      return [{ decal: e.text, size: [w, e.size * 1.25], at, facing: 'front', color: e.fill }];
+      // Fixed-width text is what a display shows: it is seen in the dark too.
+      return [{ decal: e.text, size: [w, e.size * 1.25], at, facing: 'front', color: e.fill, ...(e.mono && { lit: true }) }];
     }
     if ('line' in e)
       return e.line.length < 2 ? [] : [{ lead: e.line.map((p) => face(p, top + e.w / 2 + 0.005)), r: e.w / 2, color: e.stroke, glow: e.glow ? 1 : 0.4 }];

@@ -27,11 +27,11 @@
 {/snippet}
 
 <div class="langs" bind:this={root}>
-  <button aria-label="Language" aria-haspopup="true" aria-expanded={open} title={`${lang() === 'en' ? 'Language' : `${tr('Language')} / Language`}: ${name(value)}`} onclick={() => (open = !open)}>
+  <button aria-label={tr('Language')} aria-haspopup="true" aria-expanded={open} title={`${lang() === 'en' ? 'Language' : `${tr('Language')} / Language`}: ${name(value)}`} onclick={() => (open = !open)}>
     {@render flag(value)}
   </button>
   {#if open}
-    <div class="list" role="group" aria-label="Language">
+    <div class="list" role="group" aria-label={tr('Language')}>
       {#each LANGS.filter(([l]) => l !== value) as [l, label] (l)}
         <button aria-label={label} title={label} lang={l} onclick={() => ((value = l), (open = false))}>{@render flag(l)}</button>
       {/each}

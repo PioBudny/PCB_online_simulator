@@ -33,6 +33,10 @@ export function pressDown(inst: PartInst) {
   if (press?.mode === 'hold') inst.p[press.param] = 1;
 }
 
+/** Whether holding a finger on the part may open its window: not on a push button, which is pressed for as long as
+ *  the finger stays. */
+export const holdable = (def: { press?: { mode: string } }) => def.press?.mode !== 'hold';
+
 /** Mouse up or the part started moving. A toggle (slide switch) flips only on a click without moving. */
 export function pressUp(inst: PartInst, moved: boolean, snapshot: () => void) {
   const press = PART[inst.type].press;

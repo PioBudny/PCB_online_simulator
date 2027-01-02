@@ -28,7 +28,7 @@
         </ul>
       {/if}
     {/if}
-    <p class="note">{tr('Circuits are saved in the address, autosaved in the browser and saved to files with File → Save, also offline. A new version is picked up the next time the page is opened with internet.')}</p>
+    <p class="note">{tr('Circuits are autosaved in the browser and saved to files with File → Save, also offline. A new version is picked up the next time the page is opened with internet.')}</p>
   </div>
 </Dialog>
 

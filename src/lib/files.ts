@@ -71,6 +71,11 @@ const AUTOSAVE = 'pcb-autosave';
 /** False when the browser has no room for it or keeps nothing. */
 export function autosave(d: Doc): boolean {
   const text = JSON.stringify(packed(d));
+  // Also for this tab alone: loaded again, it opens its own project, not the one of another tab.
+  try {
+    sessionStorage.removeItem(AUTOSAVE);
+    sessionStorage.setItem(AUTOSAVE, text);
+  } catch {}
   // No room left in the browser: older versions make way for it.
   do
     try {
@@ -81,33 +86,14 @@ export function autosave(d: Doc): boolean {
   return false;
 }
 
-/** The last autosaved circuit (also an empty one); null when nothing was saved in this browser yet. */
+/** The last project autosaved in this tab, or else in this browser (also an empty one); null when nothing was saved in this browser yet. */
 export function restoreAutosave(): Doc | null {
-  try {
-    const text = localStorage.getItem(AUTOSAVE);
-    if (!text) return null;
-    return clean(JSON.parse(text));
-  } catch {
-    return null;
-  }
-}
-
-/** Tells the next start of this tab that the link in the address is older than the autosave (see `linkIsOld`). */
-const OLD_LINK = 'pcb-old-link';
-export function markOldLink() {
-  try {
-    sessionStorage.setItem(OLD_LINK, location.hash);
-  } catch {}
-}
-/** The page was left before its link followed the last change: the autosave has it, the link does not. */
-export function linkIsOld() {
-  try {
-    const old = sessionStorage.getItem(OLD_LINK);
-    sessionStorage.removeItem(OLD_LINK);
-    return !!old && old === location.hash;
-  } catch {
-    return false;
-  }
+  for (const store of [() => sessionStorage, () => localStorage])
+    try {
+      const text = store().getItem(AUTOSAVE);
+      if (text) return clean(JSON.parse(text));
+    } catch {}
+  return null;
 }
 
 /** Offers a download: text, a Blob or a data URL. */

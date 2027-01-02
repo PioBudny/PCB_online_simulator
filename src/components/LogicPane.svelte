@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tr } from '../lib/i18n';
+  import { uiScale } from '../lib/windows';
   // A scope pane showing its traces as logic channels (the scope's "Logic channels" option): each channel (a net) as a digital timeline over the last `span` seconds of simulated time:
   // high and low lines, a hatched band where the voltage is between the thresholds (X), a dashed middle line while the
   // net floats (Z). The thresholds are those of the logic chips on the net (levels.ts). The mouse over the plot moves a
@@ -62,16 +63,18 @@
     const ctx = canvas?.getContext('2d');
     if (!ctx || !canvas || w < 10 || h < 10) return;
     const dpr = devicePixelRatio || 1;
+    const k = uiScale(); // drawn in 1/k of the size, then enlarged: the lettering grows with the interface
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+    const [cw, ch] = [w / k, h / k];
     const css = getComputedStyle(canvas);
     const color = (name: string) => css.getPropertyValue(name).trim();
-    ctx.clearRect(0, 0, w, h);
+    ctx.clearRect(0, 0, cw, ch);
     ctx.font = '10px system-ui, sans-serif';
-    const [pw, ph] = [w - L - R, h - T - B];
+    const [pw, ph] = [cw - L - R, ch - T - B];
     if (pw < 10 || ph < 10) return;
     const list = channels.map(runsOf);
     const { start, end } = timeRange(list);
@@ -239,7 +242,7 @@
     <button class="more" aria-label={tr`Scope ${index + 1} menu`} aria-expanded={menu} onclick={() => (menu = !menu)}>⋯</button>
   </header>
   <div class="plot" bind:clientWidth={w} bind:clientHeight={h}>
-    <canvas bind:this={canvas} style:width="{w}px" style:height="{h}px" onpointermove={(e) => (mouse = e.offsetX)} onpointerleave={() => (mouse = null)}></canvas>
+    <canvas bind:this={canvas} style:width="{w}px" style:height="{h}px" onpointermove={(e) => (mouse = e.offsetX / uiScale())} onpointerleave={() => (mouse = null)}></canvas>
   </div>
   {#if menu}
     <div class="menu" role="menu" aria-label={tr`Scope ${index + 1} menu`}>

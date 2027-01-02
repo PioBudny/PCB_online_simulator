@@ -129,8 +129,12 @@
 </Dialog>
 
 <style>
-  .form { display: grid; gap: 0.7rem; }
-  .form label { display: flex; gap: 0.5rem; align-items: center; }
+  /* In a narrow window the rows wrap instead of running off its side. */
+  .form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
+  .form :global(fieldset) { min-width: 0; }
+  .form select { max-width: 100%; }
+  .form label { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .form label:has(input[type='checkbox']) { flex-wrap: nowrap; }
   .form button { justify-self: start; }
   .options fieldset { border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.8rem 0.7rem; display: grid; gap: 0.55rem; }
   .options legend { font-weight: 600; font-size: 0.85rem; color: var(--muted); padding: 0 0.3rem; }

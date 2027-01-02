@@ -249,9 +249,10 @@
   /* The name of a tool shows at once, not after the browser's pause. */
   .tip { display: none; position: absolute; z-index: 30; top: calc(100% + 5px); left: 0; width: max-content; max-width: 19rem; padding: 0.35rem 0.6rem; border: 1px solid var(--control-line); border-radius: 6px; background: var(--surface); color: var(--fg); box-shadow: 0 4px 12px var(--shadow); font-size: 0.76rem; line-height: 1.35; text-align: left; white-space: normal; pointer-events: none; }
   .tip kbd { font: inherit; opacity: 0.65; }
-  button:hover > .tip, button:focus-visible > .tip { display: block; }
+  @media (hover: hover) { button:hover > .tip { display: block; } }
+  button:focus-visible > .tip { display: block; }
   .tools svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .status { position: absolute; z-index: 2; left: 0.6rem; bottom: 0.5rem; max-width: calc(100% - 17rem); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.25rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
+  .status { position: absolute; z-index: 2; left: 0.6rem; bottom: 0.5rem; max-width: calc(100% - 18rem); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.25rem 0.6rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
   .status label { display: flex; align-items: center; gap: 0.3rem; color: var(--muted); }
   select { font-size: 0.76rem; padding: 0.05rem 0.2rem; }
   .status input { width: 4.2rem; font-size: 0.76rem; }
@@ -266,7 +267,7 @@
   .xy button { padding: 0.05rem 0.3rem; font-size: 0.75rem; }
   .xy [data-xy] { min-width: 8.2rem; text-align: left; }
   .xy input { width: 8rem; padding: 0.05rem 0.3rem; font-size: 0.78rem; }
-  .layers { position: absolute; z-index: 2; right: 0.6rem; bottom: 0.5rem; width: 13.5rem; display: grid; gap: 0.15rem; padding: 0.4rem 0.5rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
+  .layers { position: absolute; z-index: 2; right: 0.6rem; bottom: 0.5rem; width: 15.5rem; display: grid; gap: 0.15rem; padding: 0.4rem 0.5rem; border: 1px solid var(--control-line); border-radius: 7px; background: var(--control); font-size: 0.78rem; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; margin-bottom: 0.15rem; }
   .fold { border: none; background: none; padding: 0; font-size: 0.8rem; font-weight: 700; }
   .row { display: flex; align-items: center; border-radius: 4px; }
@@ -277,9 +278,16 @@
   .name { flex: 1; display: flex; align-items: center; gap: 0.35rem; text-align: left; }
   .name i { width: 0.75rem; height: 0.75rem; border-radius: 2px; }
   .layers label { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; color: var(--muted); }
-  .layers label select { max-width: 6.2rem; }
+  .layers label select { max-width: 8.2rem; }
   .layers .check { justify-content: flex-start; }
   .foot { display: flex; gap: 0.3rem; margin-top: 0.2rem; }
   .foot button { flex: 1; font-size: 0.76rem; padding: 0.15rem 0.3rem; }
   .foot button.on { background: var(--accent); color: var(--on-accent); }
+  /* Phones: what the tool is set to takes the bottom, the layers stand above it. */
+  @media (max-width: 600px) {
+    .status { left: 0.3rem; right: 0.3rem; bottom: 0.3rem; max-width: none; }
+    .status .xy [data-xy] { min-width: 0; }
+    .layers { right: 0.3rem; bottom: 4.2rem; max-width: 70vw; }
+    .layers:not(:has(.row)) { width: auto; }
+  }
 </style>

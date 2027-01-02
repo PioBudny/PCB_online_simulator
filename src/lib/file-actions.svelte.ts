@@ -1,11 +1,11 @@
 // What the File menu does with the open circuit: new and opened files, saving and exporting, importing parts, the link
-// in the address, autosave and version history. The page (App.svelte) gives it the circuit and draws its windows.
+// to the project, autosave and version history. The page (App.svelte) gives it the project and draws its windows.
 import { isLibraryName } from './library-names';
 import { tick } from 'svelte';
 import { bom, bomCsv } from './bom';
 import { isBoardName, openBoard } from './boards';
 import type { Circuit, Doc } from './circuit';
-import { FileError, MergeError, SAVE_FORMATS, autosave, baseName, blobOf, download, markOldLink, mergeDocs, readFile, saveAs, serialize } from './files';
+import { FileError, MergeError, SAVE_FORMATS, autosave, baseName, blobOf, download, mergeDocs, readFile, saveAs, serialize } from './files';
 import { tr } from './i18n';
 import { PART } from './parts';
 import { importFiles, isPartFileName, looksLikePartFile, removePart, type ImportReport } from './partfile';
@@ -52,52 +52,36 @@ export class FileActions {
   report = $state<ImportReport | null>(null);
   reportOpen = $state(false);
 
-  /** The project does not fit in a link. */
-  private large = false;
   private page: Page;
   private recorder = new Recorder();
   private noticeTimer?: ReturnType<typeof setTimeout>;
-  private linkTimer?: ReturnType<typeof setTimeout>;
   private saveTimer?: ReturnType<typeof setTimeout>;
 
-  /** Made while the page's component starts: the link and autosave follow the circuit as long as it lives. */
+  /** Made while the page's component starts: autosave follows the circuit as long as it lives. */
   constructor(page: Page) {
     this.page = page;
     this.recorder.begin(page.doc(), 'board');
-    this.followLink();
+    this.takeLinks();
     this.followChanges();
   }
 
-  private followLink() {
-    // The link is updated with a delay because browsers limit how often the address may change.
-    $effect(() => {
-      this.page.doc(); // every change
-      clearTimeout(this.linkTimer);
-      this.linkTimer = setTimeout(this.link, 300);
-    });
+  /** The project of an opened link is on the board: the address goes back to the short one. */
+  private takeLinks() {
+    const shorten = () => history.replaceState(null, '', location.pathname + location.search);
+    if (location.hash) shorten();
     // Another link pasted into the same tab.
     $effect(() => {
-      const onHash = (e: HashChangeEvent) => {
+      const onHash = () => {
+        if (location.hash.length < 2) return;
         const d = fromLink(location.hash);
-        if (d) return this.load(d, 'board');
-        history.replaceState(null, '', e.oldURL);
-        this.badLink();
+        shorten();
+        if (d) this.load(d, 'board');
+        else this.badLink();
       };
       addEventListener('hashchange', onHash);
       return () => removeEventListener('hashchange', onHash);
     });
   }
-
-  /** Writes the project into the address. */
-  private link = () => {
-    const d = this.page.doc();
-    // A board this large (an imported one, usually) makes a link no browser takes: there is none then.
-    this.large = JSON.stringify(packed(d)).length > MAX_LINK;
-    const hash = this.large ? '' : '#' + encode(d);
-    try {
-      if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
-    } catch {}
-  };
 
   /** Autosave and version history: a moment after each change, and at once when the page is closed or hidden or
    *  another circuit is opened. */
@@ -109,32 +93,20 @@ export class FileActions {
     });
     $effect(() => {
       const onHide = () => document.visibilityState === 'hidden' && this.saveNow();
-      const onLeave = () => {
-        this.saveNow();
-        // Only a page whose link lags behind: another tab may have saved something newer meanwhile.
-        if (this.linkLags()) this.keep();
-      };
-      addEventListener('pagehide', onLeave);
+      addEventListener('pagehide', this.saveNow);
       document.addEventListener('visibilitychange', onHide);
       return () => {
-        removeEventListener('pagehide', onLeave);
+        removeEventListener('pagehide', this.saveNow);
         document.removeEventListener('visibilitychange', onHide);
       };
     });
   }
-  /** Loaded again now, the page would open the link, which follows changes later than the autosave. */
-  private linkLags = () => location.hash.length > 1 && location.hash !== '#' + encode(this.page.doc());
   private unsaved = false;
   /** Autosaves; told once when the browser does not keep it. */
   private store(d: Doc) {
     const failed = !autosave(d);
     if (failed && !this.unsaved) this.tell(tr('The browser cannot keep this project: save it to a file (Ctrl+S).'), true);
     this.unsaved = failed;
-  }
-  /** Autosaves at once, and notes when the link is older. */
-  private keep() {
-    this.store(this.page.doc());
-    if (this.linkLags()) markOldLink();
   }
   /** Autosaves a change that still waits for it. */
   saveNow = () => {
@@ -164,7 +136,7 @@ export class FileActions {
     this.saveNow();
     this.page.replace(c);
     // Not left to the closing of the page: a browser may start the next one before this one gets to it.
-    this.keep();
+    this.store(this.page.doc());
     if (name !== undefined) {
       this.name = name;
       this.recorder.begin(this.page.doc(), name);
@@ -174,15 +146,17 @@ export class FileActions {
   }
 
   async copyLink() {
-    this.link();
-    if (this.large) return this.tell(tr('This board is too large for a link: save it as a file.'), true);
+    const d = this.page.doc();
+    // A board this large (an imported one, usually) makes a link no browser takes.
+    if (JSON.stringify(packed(d)).length > MAX_LINK) return this.tell(tr('This board is too large for a link: save it as a file.'), true);
+    const link = new URL('#' + encode(d), location.href).href;
     try {
-      await navigator.clipboard.writeText(location.href);
+      await navigator.clipboard.writeText(link);
       this.copied = true;
       this.tell(tr('Link copied.'));
       setTimeout(() => (this.copied = false), 1500);
     } catch {
-      prompt(tr('Copy this link:'), location.href);
+      prompt(tr('Copy this link:'), link);
     }
   }
 

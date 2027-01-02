@@ -1,7 +1,7 @@
 # PCB – circuit board simulator
 
 Design a printed circuit board in the browser and watch it work while you draw it: tracks, vias and copper areas carry
-real current in a live simulation. No backend and no accounts: the whole project is stored in the page address. It is the
+real current in a live simulation. No backend and no accounts: the project stays in the browser, and a copied link holds all of it. It is the
 sister of a breadboard simulator and shares its parts, its engine and its overlays; the drawing tools follow KiCad and Altium.
 
 - **Board**: 1, 2, 4, 6 or 8 copper layers with their thickness and materials, through, blind and buried vias with own presets, teardrops, tracks with 45° bends that push others aside or go around them, vias as you change the

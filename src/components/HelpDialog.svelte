@@ -66,6 +66,7 @@
         <li>{@html tr('<b>Signal generator:</b> waveform, frequency, amplitude, offset and phase with the softkeys, the knob or the keypad; the duty cycle of a square wave in its window (right-click).')}</li>
         <li>{@html tr('<b>Front panels work:</b> click a button (waveform, Output, ON, RUN/STOP, AUTOSET…). Turn a knob with the mouse wheel over it (up turns it clockwise); potentiometers turn the same way by their rotor. The power supply and the generator have keypads: type a value (also on your keyboard while the instrument is selected), then V, A, k or ↵.')}</li>
         <li>{@html tr('<b>Property windows:</b> right-click a part, a track, a wire or the board. Drag a window by its title; the pin keeps it open while you work.')}</li>
+        <li>{@html tr('<b>Phone or tablet:</b> touch and hold a part, a track or a wire to open its window (a push button is pressed instead). Pinch with two fingers to zoom and move the view.')}</li>
       </ul>
     </details>
     <details>
@@ -119,7 +120,7 @@
     <details>
       <summary>{tr('Files, sharing and your own parts')}</summary>
       <ul>
-        <li>{@html tr('<b>Share:</b> the whole project is in the page address. File → Copy link.')}</li>
+        <li>{@html tr('<b>Share:</b> File → Copy link. The link holds the whole project.')}</li>
         <li>{@html tr('<b>Offline:</b> after one visit with internet the page works without it. Options → Offline version… installs it as an app with its own window and icon.')}</li>
         <li>{@html tr('<b>Save:</b> the project stays in the browser for next time. File → Save (Ctrl+S) writes a <code>.pcb.json</code> file, a PNG or SVG picture, a SPICE netlist or the bill of materials; File → Open file (Ctrl+O) or dropping a file on the page loads it.')}</li>
         <li>{@html tr('<b>Version history:</b> File → Version history… lists older versions of the projects you changed in this browser: one every few minutes and one whenever you open another project. Open one to go back to it.')}</li>

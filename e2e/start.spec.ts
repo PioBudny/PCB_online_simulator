@@ -68,3 +68,12 @@ test('Ctrl+K finds a command; the view is made larger and fitted again', async (
   await expect(level).toHaveText('100%');
   await expect(page.locator('[data-undo]')).toBeDisabled();
 });
+
+test('the interface grows on screens bigger than full HD, and only there', async ({ page }) => {
+  await page.goto('/');
+  const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+  for (const [width, height, px] of [[1920, 1080, 16], [2560, 1080, 18.2], [2560, 1440, 21.3]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(size).toBeCloseTo(px, 1);
+  }
+});
