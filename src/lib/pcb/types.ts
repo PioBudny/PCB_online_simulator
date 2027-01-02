@@ -115,6 +115,8 @@ export type Pcb = {
   pair?: { w: number; gap: number };
   /** Constraints between classes; how much each check counts where it is not the usual; findings accepted as they are. */
   between?: Between[]; rooms?: Room[]; match?: Match[]; checks?: Partial<Record<Rule, Weight>>; waived?: string[];
+  /** Versions of the board beside the first (''), which differ in the parts put on (`PartInst.out`), and the one that is shown. */
+  variants?: { id: string; name: string }[]; variant?: string;
 };
 
 export const MM = 1 / 2.54;

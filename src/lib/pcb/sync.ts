@@ -142,7 +142,7 @@ export function transfer(sch: Circuit, pcb: Circuit, o: { remove?: boolean | Rea
 
   const fresh: PartInst[] = [];
   for (const p of plan) {
-    const k = c.parts.findIndex((q) => q.id === p.id), made: PartInst = { id: p.id, type: p.type, x: 0, y: 0, rot: 0, p: structuredClone(p.p), ...(p.fp && { fp: p.fp }) };
+    const k = c.parts.findIndex((q) => q.id === p.id), made: PartInst = { id: p.id, type: p.type, x: 0, y: 0, rot: 0, p: structuredClone(p.p), ...(p.fp && { fp: p.fp }), ...(p.buy && { buy: { ...p.buy } }) };
     const dress = (q: PartInst) => (o.smd === false || q.fp ? q : dressed(q));
     if (k < 0) { fresh.push(dress(made)); continue; }
     const q = c.parts[k];

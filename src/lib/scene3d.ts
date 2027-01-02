@@ -9,7 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutlinePass } from 'three/addons/postprocessing/OutlinePass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { pinPositions, stackLift, terminal, type Circuit, type End, type PartInst, type Pt } from './circuit';
+import { fitted, pinPositions, stackLift, terminal, type Circuit, type End, type PartInst, type Pt } from './circuit';
 import { PART } from './parts';
 import { METAL, type Solid, type Vec } from './parts/types';
 import { lightLook } from './parts/light';
@@ -1425,6 +1425,7 @@ export class Scene3D {
     clearTimeout(this.later);
     let waited = false;
     for (const inst of c.parts) {
+      if (!fitted(c, inst)) continue; // its bare pads show
       const bad = scorched.has(inst.id);
       // Instruments (screens, displays) are redrawn at most about 8 times a second: they are big.
       const lift = stackLift(c, inst);

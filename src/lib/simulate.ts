@@ -8,7 +8,7 @@ import { MCU_PINS } from './parts/mcu';
 import { NUCLEO_PINS } from './parts/nucleo';
 import { FPGA_PINS } from './parts/fpga';
 import { ReplReader, engineElement, isMcuKind, ready, type McuKind } from './mcu';
-import { pinPositions, transformOf, type Circuit, type End, type PartInst, type Pt } from './circuit';
+import { fitted, pinPositions, transformOf, type Circuit, type End, type PartInst, type Pt } from './circuit';
 import { nodesOf, type Nodes } from './nodes';
 import { copperOf, trackFlows, type Copper, type Piece } from './pcb/copper';
 import { PART } from './parts';
@@ -308,7 +308,7 @@ export class Sim {
         this.pinPos[`${inst.id}.${p.id}`] = p;
 this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
       }
-      def.sim(inst.p).forEach((el, k) => {
+      (fitted(c, inst) ? def.sim(inst.p) : []).forEach((el, k) => {
         const id = `${inst.id}#${k}`;
         const names = VARIADIC.has(el.kind) ? KIND_PINS[el.kind].slice(0, el.pins.length) : KIND_PINS[el.kind];
         // A current control (`ctrl`, `c0`… of controlled sources) names another element of the part by its index.
@@ -560,9 +560,9 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
   private makeModules() {
     const old = this.modules;
     this.modules = new Map();
-    for (const { id, type, p } of this.c.parts) {
+    for (const { id, type, p, out } of this.c.parts) {
       const def = PART[type].module;
-      if (!def) continue;
+      if (!def || out?.includes(this.c.pcb?.variant ?? '')) continue;
       const key = `${type} ${def.key(p)}`, was = old.get(id);
       const module = was?.key === key ? was.module : def.make(p, id);
       // (The voltages come with the first step, in which the boards already run: until then it has its supply.)
@@ -911,7 +911,7 @@ this.pinNode[`${inst.id}.${p.id}`] = this.at.pin(`${inst.id}.${p.id}`);
     // Nodes inside a part (imported parts) have no pin: no pin current and no current dots there.
     const addPin = (key: string, i: number) => key in pinPos && (res.pinI[key] = (res.pinI[key] ?? 0) + i);
     for (const inst of c.parts) {
-      const els = PART[inst.type].sim(inst.p);
+      const els = fitted(c, inst) ? PART[inst.type].sim(inst.p) : [];
       res.partI[inst.id] = els.map((el, k) => {
         const id = `${inst.id}#${k}`;
         const at = (pin: string) => pinPos[`${inst.id}.${pin}`];

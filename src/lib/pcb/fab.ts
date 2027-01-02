@@ -1,9 +1,10 @@
 // Files a board maker needs: copper, solder mask, solder paste, print and outline as Gerber (RS-274X with the X2 attributes
 // of the Ucamco format specification), holes as Excellon drill files, and the places of the parts and a parts list for
 // the machine that puts them on. Millimetres, y up, from the bottom left corner of the board's box.
-import type { Circuit, Pt } from '../circuit';
+import { fitted, type Circuit, type Pt } from '../circuit';
 import { bom, csvField, itemOf, specOn } from '../bom';
 import { PART } from '../parts';
+import { assemblyPage } from './ibom';
 import { assemblyPdf } from './assembly';
 import { copperOf, type Item } from './copper';
 import { cutRing, edgeOf } from './edge';
@@ -133,7 +134,7 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
   for (const [k, holes] of [...spans].sort()) { const [i, j] = k.split(','); add(`PTH-L${i}-L${j}.drl`, `Plated holes, layers ${i} to ${j}`, drill(holes, true, k)); }
 
   // Places of the parts: the middle of their pads; turned counterclockwise from how KiCad's library has the case.
-  const rows = c.parts.filter((p) => PART[p.type] && !offBoard(p.type) && p.type !== 'hole').map((p) => {
+  const rows = c.parts.filter((p) => PART[p.type] && !offBoard(p.type) && p.type !== 'hole' && fitted(c, p)).map((p) => {
     const own = pads.filter((x) => x.ref.startsWith(`${p.id}.`)), s = specOn(p);
     const mid = (k: 'x' | 'y') => (Math.min(...own.map((x) => x[`${k}0`])) + Math.max(...own.map((x) => x[`${k}1`]))) / 2;
     const x = own.length ? mid('x') : p.x, y = own.length ? mid('y') : p.y;
@@ -141,11 +142,12 @@ export function fabFiles(c: Circuit, name: string): FabFile[] {
   });
   const csv = (l: string[][]) => l.map((r) => r.map(csvField).join(',')).join('\r\n') + '\r\n';
   add('pos.csv', 'Places of the parts (pos, CPL)', csv([['Designator', 'Val', 'Package', 'Mid X', 'Mid Y', 'Rotation', 'Layer'], ...rows]));
-  add('bom.csv', 'Parts list for assembly', csv([['Comment', 'Designator', 'Footprint', 'Quantity'], ...bom({ ...c, parts: c.parts.filter((p) => !offBoard(p.type)) }).lines.filter((l) => l.section === 'parts').map((l) => [l.value || l.item, l.refs.join(','), l.pkg, String(l.qty)])]));
+  add('bom.csv', 'Parts list for assembly', csv([['Comment', 'Designator', 'Footprint', 'Quantity', 'LCSC Part #', 'Manufacturer Part Number'], ...bom({ ...c, parts: c.parts.filter((p) => !offBoard(p.type)) }).lines.filter((l) => l.section === 'parts').map((l) => [l.value || l.item, l.refs.join(','), l.pkg, String(l.qty), l.lcsc ?? '', l.mpn ?? ''])]));
   // For the electrical test, for makers that take one file instead of many, and for putting the parts on by hand.
   const extra = (file: string, what: string, data: string) => out.push({ name: `${name}-${file}`, what, data, extra: true });
   extra('netlist.ipc', 'Netlist for the electrical test (IPC-D-356A)', ipc356(c, name));
   extra('ipc2581.xml', 'The whole board in one file (IPC-2581)', ipc2581(c, name));
+  extra('assembly.html', 'Parts list with a drawing to click, for putting the parts on', assemblyPage(c, name));
   extra('assembly.pdf', 'Assembly drawing (PDF)', assemblyPdf(c, name));
   return out;
 }

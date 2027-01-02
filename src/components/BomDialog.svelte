@@ -50,7 +50,7 @@
         {#each sections as [section, lines]}
           <h3>{tr(SECTION_NAMES[section])}</h3>
           <table data-section={section}>
-            <thead><tr><th class="n">{tr('Qty')}</th>{#if section === 'parts'}<th>{tr('Ref.')}</th>{/if}<th>{tr('Description')}</th><th>{tr('Package')}</th><th>{tr('Notes')}</th></tr></thead>
+            <thead><tr><th class="n">{tr('Qty')}</th>{#if section === 'parts'}<th>{tr('Ref.')}</th>{/if}<th>{tr('Description')}</th><th>{tr('Package')}</th><th>{tr('Notes')}</th>{#if lines.some((l) => l.mpn || l.lcsc)}<th>{tr('Part number')}</th>{/if}</tr></thead>
             <tbody>
               {#each lines as l}
                 <tr>
@@ -59,6 +59,7 @@
                   <td>{itemText(l)}</td>
                   <td class="pkg">{tr(l.pkg)}</td>
                   <td class="notes">{tr(l.notes)}</td>
+                  {#if lines.some((l) => l.mpn || l.lcsc)}<td class="refs">{l.mpn ?? ''} {#if l.lcsc}<a href="https://www.lcsc.com/search?q={l.lcsc}" target="_blank" rel="noopener noreferrer">{l.lcsc}</a>{/if}</td>{/if}
                 </tr>
               {/each}
             </tbody>

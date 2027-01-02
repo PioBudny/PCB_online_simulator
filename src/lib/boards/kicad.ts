@@ -85,6 +85,9 @@ export function readKicad(text: string): RawBoard {
     const put = (p: Pt): Pt => ({ x: o.x + p.x * Math.cos(a) + p.y * Math.sin(a), y: o.y - p.x * Math.sin(a) + p.y * Math.cos(a) });
     const text = (kind: string) => word(all(f, 'property').find((p) => word(p) === kind), 2) || word(all(f, 'fp_text').find((p) => word(p) === kind.toLowerCase()), 2);
     const part: RawPart = { ref: text('Reference'), value: text('Value'), lib: `${word(f)} ${word(one(f, 'descr'))}`, x: o.x, y: o.y, rot, back, pads: [] };
+    const field = (names: RegExp) => word(all(f, 'property').find((p) => names.test(word(p)) && word(p, 2)), 2), lcsc = field(/^(LCSC|JLC(PCB)?)( ?(Part|PN|P\/N)?( ?#| Number)?)?$/i), mpn = field(/^(MPN|Manufacturer[ _]Part[ _]Number|Mfr[ .]*(Part|PN).*)$/i);
+    if (lcsc || mpn) part.buy = { ...(mpn && { mpn: mpn.slice(0, 60) }), ...(/^C\d{1,12}$/.test(lcsc) && { lcsc }) };
+    if (one(f, 'attr')?.includes('dnp')) part.out = true;
     for (const p of all(f, 'pad')) {
       const type = word(p, 2), form = word(p, 3), layers = on(one(p, 'layers')), size = one(p, 'size'), place = one(p, 'at'), drill = one(p, 'drill'), oval = word(drill) === 'oval';
       const dia = oval ? [num(drill, 2), num(drill, 3) || num(drill, 2)] : [num(drill), num(drill)], hole = Math.min(...dia), pr = num(place, 3), t = (pr * Math.PI) / 180, c = put(pt(place));

@@ -6,8 +6,9 @@
   import { nameOf } from '../lib/parts/names';
   import { PART } from '../lib/parts';
   import { casesOf, mainOf, rangeText, readNumber, showNumber } from '../lib/bulk';
+  import { refList, setBuy } from '../lib/bom';
   import { caseName, footprintOf, footprintsOf, offBoard } from '../lib/pcb/footprints';
-  import type { Circuit, PartInst } from '../lib/circuit';
+  import { fitted, type Circuit, type PartInst } from '../lib/circuit';
   import type { BoardTool } from '../lib/pcb/tool.svelte';
   import type { Series } from '../lib/units';
 
@@ -17,7 +18,7 @@
     rename: (id: string, to: string) => string | undefined; choose: (ids: string[]) => void; numberAgain: () => void;
   } = $props();
   let query = $state(''), sort = $state<'id' | 'type' | 'value'>('id'), ticked = $state<string[]>([]), wrong = $state('');
-  $effect(() => { if (open) (ticked = []), (wrong = ''); });
+  $effect(() => { if (open) (ticked = []), (wrong = ''), (told = ''); });
   const valueOf = (p: PartInst) => { const m = mainOf(p); return m ? +p.p[m[0]] : 0; };
   const natural = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
   const list = $derived.by(() => {
@@ -43,16 +44,71 @@
     snapshot();
     for (const q of to) if (fp === '-') delete q.fp; else q.fp = fp;
   }
+  /** The numbers go to the ticked rows and to all parts just like them that have none. */
+  function setNumber(p: PartInst, key: 'mpn' | 'lcsc', field: HTMLInputElement) {
+    let v = field.value.trim();
+    if (key === 'lcsc') {
+      v = /C\d+/i.exec(v)?.[0].toUpperCase() ?? v;
+      if (v && !/^C\d{1,12}$/.test(v)) return void ((wrong = tr('An LCSC number looks like C25804.')), (field.value = p.buy?.lcsc ?? ''));
+    }
+    wrong = '';
+    snapshot();
+    const done = setBuy(circuit, rowsOf(p).map((q) => q.id), { [key]: v });
+    field.value = p.buy?.[key] ?? '';
+    if (done.length > 1) told = tr`Given to ${done.length} parts of the same kind: ${refList(done)}`; else told = '';
+  }
+  let told = $state('');
+  // Versions of the board, which differ in the parts that are put on.
+  const versions = $derived(circuit.pcb?.variants ?? []), version = $derived(circuit.pcb?.variant ?? '');
+  const setVersion = (id: string) => { snapshot(); if (id) circuit.pcb!.variant = id; else delete circuit.pcb!.variant; };
+  function addVersion() {
+    snapshot();
+    const b = circuit.pcb!, list = b.variants ?? [];
+    let n = 1;
+    while (list.some((v) => v.id === `e${n}`)) n++;
+    // It starts as the one that is shown.
+    for (const p of circuit.parts) if (p.out?.includes(b.variant ?? '')) p.out = [...p.out, `e${n}`];
+    b.variants = [...list, { id: `e${n}`, name: tr`Version ${list.length + 2}` }];
+    b.variant = `e${n}`;
+  }
+  function dropVersion() {
+    snapshot();
+    const b = circuit.pcb!, id = b.variant!;
+    for (const p of circuit.parts) if (p.out) { p.out = p.out.filter((v) => v !== id); if (!p.out.length) delete p.out; }
+    b.variants = b.variants!.filter((v) => v.id !== id);
+    if (!b.variants.length) delete b.variants;
+    delete b.variant;
+  }
+  function setFitted(p: PartInst, on: boolean) {
+    snapshot();
+    for (const q of rowsOf(p)) {
+      const out = (q.out ?? []).filter((v) => v !== version);
+      if (!on) out.push(version);
+      if (out.length) q.out = out; else delete q.out;
+    }
+  }
   const all = $derived(list.length > 0 && list.every((p) => ticked.includes(p.id)));
 </script>
 
-<Dialog title={tr('Table of parts')} bind:open wide>
+<Dialog title={tr('Table of parts')} bind:open wide="full">
   <div class="bar">
     <input type="search" bind:value={query} placeholder={tr('Find in the table…')} aria-label={tr('Find in the table…')} data-table-find />
     <span class="n">{tr`${list.length} parts`}{ticked.length ? ` · ${tr`${ticked.length} ticked`}` : ''}</span>
     <button onclick={() => ((open = false), choose(ticked))} disabled={!ticked.length} data-table-show>{tr('Select them on the drawing')}</button>
     <button onclick={numberAgain} title={tr('Names from 1 for each kind, from the top left to the bottom right; the board and the schematic change together')} data-table-number>{tr('Number again')}</button>
   </div>
+  {#if tool}
+    <div class="bar">
+      <label title={tr('The same board put together in different ways: each version has its own ticks under On the board, in the parts list, the files and the simulation.')}>{tr('Version of the board')}
+        <select value={version} data-version onchange={(e) => setVersion(e.currentTarget.value)}><option value="">{tr('First version')}</option>{#each versions as v (v.id)}<option value={v.id}>{v.name}</option>{/each}</select></label>
+      {#if version}
+        <input class="vname" value={versions.find((v) => v.id === version)?.name} aria-label={tr('Name of this version')} maxlength="24" onchange={(e) => { const name = e.currentTarget.value.trim(); if (name) { snapshot(); circuit.pcb!.variants!.find((v) => v.id === version)!.name = name; } }} />
+        <button onclick={dropVersion}>{tr('Remove this version')}</button>
+      {/if}
+      <button onclick={addVersion} disabled={versions.length >= 20} data-version-new>{tr('New version')}</button>
+    </div>
+  {/if}
+  {#if told && !wrong}<p class="note" role="status">{told}</p>{/if}
   {#if wrong}<p class="error" role="alert">{wrong}</p>{/if}
   <div class="scroll">
     <table>
@@ -63,6 +119,7 @@
         <th>{tr('Model')}</th>
         <th><button onclick={() => (sort = 'value')} aria-pressed={sort === 'value'}>{tr('Value')}</button></th>
         <th>{tr('Case')}</th>{#if tool}<th>{tr('Side')}</th>{/if}
+        <th title={tr('The maker’s number of exactly this part, for the parts list')}>{tr('Part number')}</th><th title={tr('The number at LCSC and JLCPCB (C25804), for assembly there')}>LCSC</th>{#if tool}<th title={tr('Unticked: it is left off this version of the board')}>{tr('On the board')}</th>{/if}
       </tr></thead>
       <tbody>
         {#each list as p (p.id)}
@@ -79,6 +136,9 @@
               {#if p.fp && !feet.some((f) => f.id === p.fp)}<option value={p.fp}>{footprintOf(p).name}</option>{/if}
             </select>{/if}</td>
             {#if tool}<td>{offBoard(p.type) ? tr('beside') : p.side ? tr('Bottom') : tr('Top')}</td>{/if}
+            <td>{#if !offBoard(p.type)}<input class="mpn" value={p.buy?.mpn ?? ''} maxlength="60" aria-label={tr`Part number of ${p.id}`} spellcheck="false" onchange={(e) => setNumber(p, 'mpn', e.currentTarget)} />{/if}</td>
+            <td>{#if !offBoard(p.type)}<input class="lcsc" value={p.buy?.lcsc ?? ''} aria-label={tr`LCSC number of ${p.id}`} spellcheck="false" onchange={(e) => setNumber(p, 'lcsc', e.currentTarget)} />{/if}</td>
+            {#if tool}<td>{#if !offBoard(p.type)}<input type="checkbox" checked={fitted(circuit, p)} aria-label={tr`${p.id} on the board`} onchange={(e) => setFitted(p, e.currentTarget.checked)} />{/if}</td>{/if}
           </tr>
         {/each}
       </tbody>
@@ -103,6 +163,7 @@
   td input.name:not([type]) { width: 4.5rem; }
   td input.value:not([type]) { width: 6rem; }
   td select { min-width: 8rem; }
+  .mpn { width: 9rem; } .lcsc { width: 5.5rem; } .bar .vname { flex: none; width: 9rem; }
   .error { color: var(--error); font-size: 0.84rem; margin: 0 0 0.4rem; }
   .note { color: var(--muted); font-size: 0.82rem; }
 </style>

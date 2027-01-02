@@ -3,6 +3,7 @@
 // tracks, vias, areas and texts. What cannot be kept is told in `notes`.
 import { rotate, type Circuit, type Doc, type PartInst, type Pt } from '../circuit';
 import { emptySch } from '../circuit';
+import { boughtAs } from '../bom';
 import { tr } from '../i18n';
 import { PART } from '../parts';
 import { addParts, validatePart } from '../partfile';
@@ -17,6 +18,8 @@ export type RawPad = { num: string; /** what its pin does ("K", "B"), when the f
 export type RawPart = {
   ref: string; value: string; /** name of the footprint and other words about the part */ lib: string; x: number; y: number; rot: number; back: boolean; pads: RawPad[];
   /** Its body: middle on the board, size along the part's own directions; height. */
+  /** Numbers to buy it by; not put on the board. */
+  buy?: { mpn?: string; lcsc?: string }; out?: boolean;
   body?: { x: number; y: number; w: number; h: number }; tall?: number;
 };
 export type RawBoard = {
@@ -242,6 +245,8 @@ export function build(raw: RawBoard): Made {
       continue;
     }
     if (m) known++;
+    if (p.buy) inst.buy = { ...p.buy, of: boughtAs(inst) };
+    if (p.out) inst.out = [''];
     parts.push(inst);
     // Pins of the nets, in the order of the pads of the part here.
     const pads = m ? m.order : (PART[inst.type].imported!.file as PartFile).pads!.map((l, k) => ({ pin: l.pin, pad: p.pads[k] }));

@@ -3,7 +3,7 @@
 // instrument leads, and the instruments themselves (listed apart: tools, not parts). Pure: no DOM, so it is tested
 // directly; the window is BomDialog.svelte. Exports: CSV (Excel-friendly), a plain text table and printable HTML.
 import { lang, tr } from './i18n';
-import type { Circuit, PartInst, Wire } from './circuit';
+import { fitted, type Circuit, type PartInst, type Wire } from './circuit';
 import { PART } from './parts';
 import type { PartDef, Params } from './parts/types';
 import { si } from './parts/format';
@@ -19,7 +19,7 @@ import { SERIES } from './units';
 export type BomSection = 'parts' | 'wiring' | 'tools';
 /** One line: `item` is the full shopping description ("Resistor 330 Ω 0.25 W 5% (E24)"); `kind` and `value` are its
  *  parts for spreadsheets. `refs` are the designators (parts only). */
-export type BomLine = { section: BomSection; qty: number; refs: string[]; item: string; kind: string; value: string; pkg: string; notes: string };
+export type BomLine = { section: BomSection; qty: number; refs: string[]; item: string; kind: string; value: string; pkg: string; notes: string; mpn?: string; lcsc?: string };
 export type Bom = { lines: BomLine[]; designators: Record<string, string> };
 
 export const SECTION_NAMES: Record<BomSection, string> = { parts: 'Components', wiring: 'Board and wiring', tools: 'Tools / instruments' };
@@ -276,6 +276,18 @@ export function specOn(inst: PartInst): Spec {
   return s;
 }
 
+/** What a part is, as `Buy.of` keeps it. */
+export const boughtAs = (inst: PartInst) => { const s = specOn(inst); return `${itemOf(s)}${s.pkg ? `, ${s.pkg}` : ''}`.slice(0, 160); };
+/** Gives a part its numbers ('' takes one away); the other parts just like it that have none get them too. Returns the names of all changed. */
+export function setBuy(c: Circuit, ids: string[], set: { mpn?: string; lcsc?: string }): string[] {
+  const kinds = new Set(c.parts.filter((p) => ids.includes(p.id)).map(boughtAs)), key = 'lcsc' in set ? 'lcsc' : 'mpn', to = c.parts.filter((p) => ids.includes(p.id) || (!p.buy?.[key] && kinds.has(boughtAs(p))));
+  for (const p of to) {
+    const { mpn, lcsc } = { ...p.buy, ...set };
+    if (mpn || lcsc) p.buy = { ...(mpn && { mpn }), ...(lcsc && { lcsc }), of: boughtAs(p) }; else delete p.buy;
+  }
+  return to.map((p) => p.id);
+}
+
 /** The bill of materials of a circuit. */
 export function bom(c: Circuit): Bom {
   const refs = designators(c);
@@ -290,10 +302,10 @@ export function bom(c: Circuit): Bom {
   // Parts and tools.
   for (const inst of c.parts) {
     const s = specOn(inst);
-    if (s.skip) continue;
-    const item = itemOf(s);
+    if (s.skip || !fitted(c, inst)) continue;
+    const item = itemOf(s), { mpn, lcsc } = inst.buy ?? {};
     const section: BomSection = s.tool ? 'tools' : 'parts';
-    add(`${section}|${item}|${s.pkg ?? ''}|${s.notes ?? ''}`, { section, item, kind: s.kind, value: s.value ?? '', pkg: s.pkg ?? '', notes: s.notes ?? '' }, refs[inst.id], prefixRank(s.prefix));
+    add(`${section}|${item}|${s.pkg ?? ''}|${s.notes ?? ''}|${mpn ?? ''}|${lcsc ?? ''}`, { ...(mpn && { mpn }), ...(lcsc && { lcsc }), section, item, kind: s.kind, value: s.value ?? '', pkg: s.pkg ?? '', notes: s.notes ?? '' }, refs[inst.id], prefixRank(s.prefix));
     if (inst.type === 'battery') add('wiring|clip', { section: 'wiring', item: '9 V battery clip with leads', kind: 'Battery clip', value: '9 V', pkg: '', notes: 'tinned ends soldered to the board' }, undefined, 3);
   }
 
@@ -355,10 +367,10 @@ export function csvField(v: string | number) {
   return /[",;\n\r]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-const HEAD = ['Section', 'Qty', 'Designators', 'Description', 'Type', 'Value', 'Package', 'Notes'];
+const HEAD = ['Section', 'Qty', 'Designators', 'Description', 'Type', 'Value', 'Package', 'Notes', 'Part number', 'LCSC'];
 /** CSV with a byte order mark and CRLF line ends, so Excel opens it as UTF-8 (Ω, µ). */
 export function bomCsv(b: Bom) {
-  const rows = [HEAD.map((h) => tr(h)), ...b.lines.map((l) => [tr(SECTION_NAMES[l.section]), l.qty, l.refs.join(' '), itemText(l), tr(l.kind), tr(l.value), tr(l.pkg), tr(l.notes)])];
+  const rows = [HEAD.map((h) => tr(h)), ...b.lines.map((l) => [tr(SECTION_NAMES[l.section]), l.qty, l.refs.join(' '), itemText(l), tr(l.kind), tr(l.value), tr(l.pkg), tr(l.notes), l.mpn ?? '', l.lcsc ?? ''])];
   return '\uFEFF' + rows.map((r) => r.map(csvField).join(',')).join('\r\n') + '\r\n';
 }
 

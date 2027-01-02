@@ -1,7 +1,7 @@
 // Writes a board as a KiCad project: `.kicad_pcb` in the form of KiCad 8 (which 8, 9 and 10 open) and `.kicad_pro` with the
 // rules and the classes of nets. Described at dev-docs.kicad.org (Board File Format). kicad.ts reads it back.
 import type { Circuit, PartInst, Pt } from '../circuit';
-import { toBoard } from '../circuit';
+import { fitted, toBoard } from '../circuit';
 import { specOf } from '../bom';
 import { PART } from '../parts';
 import { area } from '../place';
@@ -76,7 +76,8 @@ export function kicadPcb(c: Circuit, title: string): string {
     const lib = libraryName(p), [where, name] = lib.split(':');
     return ['footprint', lib, ['layer', `${S}.Cu`], uuid(), ['at', toMm(p.x), toMm(p.y), turn], ['descr', `${PART[p.type].name}${f.name ? `, ${f.name}` : ''}`],
       text('Reference', p.id, [toMm(over.x), toMm(over.y)], `${S}.SilkS`), text('Value', s.value || s.item || s.kind || PART[p.type].name, [toMm(under.x), toMm(under.y)], `${S}.Fab`),
-      ['attr', word(f.pads.every((q) => !q.drill) ? 'smd' : 'through_hole')],
+      ...([['LCSC', p.buy?.lcsc], ['MPN', p.buy?.mpn]] as const).flatMap(([k, v]) => (v ? [text(k, v, [0, 0], `${S}.Fab`, true)] : [])),
+      ['attr', word(f.pads.every((q) => !q.drill) ? 'smd' : 'through_hole'), ...(fitted(c, p) ? [] : [word('dnp')])],
       frame(`${S}.SilkS`, 0.12, 0.1),
       ...marksOf(p).flatMap((l) => l.slice(1).map((q, k): List => ['fp_line', xy('start', into(l[k])), xy('end', into(q)), stroke(0.12), ['layer', `${S}.SilkS`], uuid()])),
       frame(`${S}.Fab`, 0.1), frame(`${S}.CrtYd`, 0.05, 0.25),

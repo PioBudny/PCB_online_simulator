@@ -7,7 +7,7 @@
   import { tr } from '../lib/i18n';
   import { pinched, touch, type TouchOptions } from '../lib/touch';
   import { nameOf, pinText } from '../lib/parts/names';
-  import { pinPositions, syncEnds, transformOf, wireBows, wireMid, wirePath, type Circuit, type End, type PartInst, type Pt, type Wire } from '../lib/circuit';
+  import { fitted, pinPositions, syncEnds, transformOf, wireBows, wireMid, wirePath, type Circuit, type End, type PartInst, type Pt, type Wire } from '../lib/circuit';
   import { PART } from '../lib/parts';
   import { viewOf, type Result } from '../lib/simulate';
   import type { Settings } from '../lib/settings';
@@ -776,6 +776,7 @@
         class:blocked={tool.drag?.kind === 'parts' && tool.drag.blocked && tool.drag.ids.has(inst.id)}
         class:instrument={def.place === 'top'}
         class:far={onb && !near(inst)}
+        class:unfitted={!fitted(circuit, inst)}
         class:pins-only={settings.showPinsOnly && pinsOnlyHides(def)}
         class:idle={onb && (drawing || !!wireStart || tool.tool === 'cable')}
         transform={transformOf(inst)}
@@ -798,6 +799,7 @@
       >
         {#if onb}<rect class="court" class:thin={alpha === 1} x={b[0]} y={b[1]} width={b[2] - b[0]} height={b[3] - b[1]} />{/if}
         {#if !plate}<g class="body" class:burnt={scorched.has(inst.id)} style:opacity={alpha < 1 ? alpha : undefined}>{@html art2d(inst, { ...viewOf(result, inst), printed: settings.resistorMarking === 'printed', ...useGlow(settings.ledGlow ?? 1) })}</g>{/if}
+        {#if onb && !fitted(circuit, inst)}<path class="gone" d="M{b[0]} {b[1]}L{b[2]} {b[3]}M{b[2]} {b[1]}L{b[0]} {b[3]}" />{/if}
       </g>
       {/if}
       <!-- Legs under the body: their labels while the part is hovered or selected. -->
@@ -1220,6 +1222,8 @@
   .part.pins-only > .body { opacity: 0.08 !important; }
   /* While a tool draws, parts let the mouse through. */
   .part.idle { pointer-events: none; }
+  .unfitted .body { opacity: 0.25; }
+  .gone { stroke: #d6336c; stroke-width: 0.12; opacity: 0.8; pointer-events: none; }
   .part.blocked { filter: url(#bad); }
   /* Burnt parts: scorched (dark, brownish) with a badge; the badge's smoke drifts a little. */
   .burnt { filter: brightness(0.5) sepia(0.7) saturate(1.3) contrast(1.1); }

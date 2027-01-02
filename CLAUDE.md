@@ -49,6 +49,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Rules of a class on each layer, rooms (areas with own rules), groups of equal length, settings of copper areas | data in `lib/pcb/types.ts` (`NetClass.on`, `Room`, `Match`, `Zone`), used by `copper.ts` (`spacing`), `search.ts`, `drc.ts`, `length.ts` | `pcb/rules`, e2e `design` |
 | Units (mm, mil), typed places | `lib/units.svelte.ts` (`shown`, `len`, `typed`) | `units` |
 | Netlist IPC-D-356A, IPC-2581 (valid against the official schema), assembly drawing as PDF | `lib/pcb/ipc356.ts`, `ipc2581.ts`, `assembly.ts`, names `netnames.ts` | `pcb/fab` |
+| Ordering: numbers to buy by (`PartInst.buy`), versions of the board (`PartInst.out`, `Pcb.variant`), summary for the maker, clickable assembly page | `lib/bom.ts` (`setBuy`), `lib/pcb/order.ts`, `ibom.ts`, `components/PartsTable.svelte`, `FabDialog.svelte` | `pcb/fab`, e2e `order` |
 | Gerber, drill, pos, parts list | `lib/pcb/fab.ts`, `lib/zip.ts`, `components/FabDialog.svelte` | `pcb/fab`, e2e `design` |
 | Gerber and drill files read back, the viewer | `lib/pcb/gerber.ts`, `lib/zip.ts`, `components/GerberDialog.svelte` | `pcb/gerber`, e2e `design` |
 | Import of KiCad and Altium boards | `lib/boards/` (`kicad.ts`, `altium.ts` + `cfb.ts` → `raw.ts`, `match.ts`), `components/ImportDialog.svelte` | `boards/boards`, e2e `import` |

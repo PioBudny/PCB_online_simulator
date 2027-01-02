@@ -1,7 +1,7 @@
 // The assembly drawing as a PDF: each side with parts on a page of its own (the bottom as it is seen when the board is
 // turned over), with outline, pads, frames of the parts, marks of pin 1 and polarity and designators, then the parts list.
 // Everything is lines; texts are written with the strokes of the board's own texts, so no font has to be in the file.
-import type { Circuit, PartInst, Pt } from '../circuit';
+import { fitted, type Circuit, type PartInst, type Pt } from '../circuit';
 import { bom, itemText } from '../bom';
 import { tr } from '../i18n';
 import { PART } from '../parts';
@@ -57,6 +57,7 @@ function sidePage(c: Circuit, side: 'F' | 'B', title: string, foot: (p: Page, wh
   for (const p of parts) {
     const a = area(p), [u, v] = [to({ x: a.x0, y: a.y0 }), to({ x: a.x1, y: a.y1 })], w = Math.abs(u.x - v.x), h = Math.abs(u.y - v.y), up = h > w * 1.3;
     page.line(ring([{ x: a.x0, y: a.y0 }, { x: a.x1, y: a.y0 }, { x: a.x1, y: a.y1 }, { x: a.x0, y: a.y1 }]), 0.18, 0.25);
+    if (!fitted(c, p)) page.line([{ x: a.x0, y: a.y0 }, { x: a.x1, y: a.y1 }].map(to), 0.18, 0.25), page.line([{ x: a.x1, y: a.y0 }, { x: a.x0, y: a.y1 }].map(to), 0.18, 0.25);
     for (const l of marksOf(p)) page.line(l.map(to), 0.25);
     const s = Math.max(0.7, Math.min(4, (up ? w : h) * 0.55, (2 * (up ? h : w)) / widthOf(p.id, 2) * 0.85));
     page.text(p.id, (u.x + v.x) / 2, (u.y + v.y) / 2, s, 'middle', up, true);
