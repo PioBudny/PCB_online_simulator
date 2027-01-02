@@ -184,7 +184,7 @@
   let pressed: { id: string; at: Pt; cx: number; cy: number } | null = null;
   let pan: { cx: number; cy: number; x: number; y: number; scale: number; moved: boolean } | null = null;
   /** A box drawn with Shift to select several things. */
-  let box = $state<{ a: Pt; b: Pt } | null>(null);
+  let box = $state<{ a: Pt; b: Pt; ring?: Pt[] } | null>(null);
   /** What was selected when Shift was pressed on something, and that thing: a click without a move adds it (or takes it out). */
   let adding: { was: string[]; id: string | null } | null = null;
   /** Where the press that started a wire was: let go on another pad, it is that wire's end. */
@@ -386,10 +386,10 @@
       tool.move(cursor, { join: e.shiftKey });
       return startPan(e);
     }
-    if (e.shiftKey) {
+    if (e.shiftKey || tool.lasso) {
       const on = (e.target as Element).closest?.('[data-part]')?.getAttribute('data-part');
       adding = { was: tool.group.length ? [...tool.group] : selected && selected !== 'board' ? [selected] : [], id: on ?? tool.under(cursor) ?? null };
-      box = { a: cursor, b: cursor };
+      box = { a: cursor, b: cursor, ...((e.altKey || tool.lasso) && { ring: [cursor] }) };
       svg.setPointerCapture(e.pointerId);
       return;
     }
@@ -406,7 +406,7 @@
 
   function partDown(e: PointerEvent, id: string) {
     if (e.button !== 0 || wireStart || tool.picking || (tool.tool !== 'select' && !(offBoard(partOf(id)!.type) && tool.tool !== 'cable'))) return; // the tool or the pan takes it
-    if (e.shiftKey) return; // a box
+    if (e.shiftKey || tool.lasso) return; // a box
     e.stopPropagation();
     const inst = partOf(id)!, g = toGrid(e);
     const ctl = controlAt(inst, localPoint(inst, g));
@@ -428,7 +428,7 @@
     if (plate && !plate.takes(e)) return;
     cursor = toGrid(e);
     if (endDrag) return dragEnd();
-    if (box) return void (box = { ...box, b: cursor });
+    if (box) return void (box = { ...box, b: cursor, ...(box.ring && { ring: [...box.ring, cursor] }) });
     if (pan) {
       // A few pixels of wobble is still a click.
       if (Math.hypot(e.clientX - pan.cx, e.clientY - pan.cy) > 4) pan.moved = true;
@@ -495,13 +495,13 @@
       if (at && !sameEnd(wireStart, at)) return joinWire(at);
     }
     if (box) {
-      const { a, b } = box;
-      box = null;
+      const { a, b, ring } = box;
+      box = null, (tool.lasso = false);
       if (adding?.id && Math.hypot(a.x - b.x, a.y - b.y) < 0.15) {
         const { was, id } = adding, list = was.includes(id) ? was.filter((x) => x !== id) : [...was, id];
         selected = list.length === 1 ? list[0] : null;
         tool.group = list.length > 1 ? list : [];
-      } else tool.box(a, b);
+      } else tool.box(a, b, ring);
       return;
     }
     if (pan && !pan.moved) {
@@ -918,7 +918,7 @@
         {#if tool.measured}<text class="tag" x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 0.4}>{len(toMm(Math.hypot(a.x - b.x, a.y - b.y)))}</text>{/if}
       {/if}
       {#if wireStart}<line class="rubber" x1={wireStart.x} y1={wireStart.y} x2={cursor.x} y2={cursor.y} />{/if}
-      {#if box}<rect class="lasso" x={Math.min(box.a.x, box.b.x)} y={Math.min(box.a.y, box.b.y)} width={Math.abs(box.a.x - box.b.x)} height={Math.abs(box.a.y - box.b.y)} />{/if}
+      {#if box?.ring}<path class="lasso" d="M{box.ring.map((p) => `${p.x} ${p.y}`).join('L')}Z" />{:else if box}<rect class="lasso" x={Math.min(box.a.x, box.b.x)} y={Math.min(box.a.y, box.b.y)} width={Math.abs(box.a.x - box.b.x)} height={Math.abs(box.a.y - box.b.y)} />{/if}
     </g>
 
     <!-- Overlays drawn over parts and wires (they do not take the mouse). -->

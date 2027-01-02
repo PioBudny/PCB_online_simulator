@@ -179,10 +179,13 @@ export function addClasses(b: Pcb, from: Pick<Pcb, 'rules' | 'classes' | 'betwee
   const own = (x: Pick<Pcb, 'classes'>, id: string) => x.classes?.some((c) => c.id === id);
   const values = ({ id: _, name: __, ...k }: NetClass) => JSON.stringify(Object.entries(k).sort());
   for (const id of used) {
-    const k = classesOf(from).find((c) => c.id === id), here = classesOf(b), there = here.find((c) => c.id === id);
+    let k = classesOf(from).find((c) => c.id === id);
+    const here = classesOf(b), there = here.find((c) => c.id === id);
     if (!k) { to.set(id, ''); continue; }
-    if (!own(from, id) && (!own(b, id) || (id !== 'hv' && k.clear <= there!.clear))) continue;
-    const same = here.find((c) => (c.name === k.name || c.name.startsWith(`${k.name}_`)) && values(c) === values(k));
+    // The ready classes follow the general rules of their board: they come along when those are stricter than the ones here.
+    if (!own(from, id) && k.clear <= there!.clear && from.rules.min <= b.rules.min) continue;
+    if (from.rules.min > b.rules.min) k = { ...k, clear: Math.max(k.clear, there?.clear ?? 0), min: Math.max(k.min ?? 0, from.rules.min) };
+    const its = k, same = here.find((c) => (c.name === its.name || c.name.startsWith(`${its.name}_`)) && values(c) === values(its));
     if (same) { to.set(id, same.id); continue; }
     let name = k.name, n = 2;
     while (here.some((c) => c.name === name)) name = `${k.name.slice(0, 20)}_${n++}`;

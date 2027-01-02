@@ -50,7 +50,7 @@
   import Start from './components/Start.svelte';
   import Palette, { type Command } from './components/Palette.svelte';
   import ZoomBox from './components/ZoomBox.svelte';
-  import { placeInside, type Mend } from './lib/mend';
+  import { type Mend } from './lib/mend';
   import { OVERLAYS } from './lib/overlays';
   import { TOOLS } from './lib/pcb/tool.svelte';
   import TopBar from './components/TopBar.svelte';
@@ -439,19 +439,12 @@
   }
   /** The "Fix it" button of a problem. */
   function mend(m: Mend) {
-    const b = doc.pcb.pcb!, inst = 'part' in m ? circuit.parts.find((p) => p.id === m.part) : undefined;
-    if (m.kind === 'route') return void tool.autorun();
-    if (m.kind === 'erase') return tool.remove([m.id]);
-    if (m.kind === 'inside' || m.kind === 'aside') {
-      const now = inst && ($state.snapshot(inst) as PartInst), to = now && (m.kind === 'inside' ? placeInside(plain, now) : nearestFree(plain, now, 15));
-      if (!to || !tool.change(m.part, { x: to.x, y: to.y })) files.tell(tr('There is no free place for it: make the board larger.'), true);
-      return;
-    }
+    if (m.kind !== 'nc' && m.kind !== 'set') return tool.mend(m);
     snapshot();
-    if (m.kind === 'nc') toggleNc(circuit.sch!, m.pins);
-    else if (m.kind === 'set') { if (inst) Object.assign(inst.p, m.p); if (m.reset) tick().then(resetSim); }
-    else if (m.kind === 'width') { const t = b.tracks.find((t) => t.id === m.track); if (t) t.w = mm(m.w); }
-    else { const v = b.vias.find((v) => v.id === m.via); if (v) (v.d = mm(m.d)), (v.h = mm(m.h)); }
+    if (m.kind === 'nc') return toggleNc(circuit.sch!, m.pins);
+    const inst = circuit.parts.find((p) => p.id === m.part);
+    if (inst) Object.assign(inst.p, m.p);
+    if (m.reset) tick().then(resetSim);
   }
   /** A double click on something: a microcontroller opens its program, anything else its window. */
   const onopen = (id: string, x: number, y: number) => {

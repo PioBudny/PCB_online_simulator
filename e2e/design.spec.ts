@@ -343,3 +343,18 @@ test('rules by layer, an area with its own rules, a typed place, mils and a grou
   await page.keyboard.press('Escape');
   await page.locator('[data-unit]').click();
 });
+
+test('a lasso selects what is inside its line; a finding of the check is mended with its button', async ({ page }) => {
+  await board(page, { nets: [{ id: 'n1', name: 'A', pins: ['R1.a'] }, { id: 'n2', name: 'B', pins: ['R1.b'] }], tracks: [{ id: 't1', layer: 'F', w: 0.02, a: { x: 4, y: 12 }, b: { x: 12, y: 12 } }, { id: 't2', layer: 'F', w: 0.1, a: { x: 16, y: 12 }, b: { x: 20, y: 12 } }] });
+  const go = async (...l: [number, number][]) => { for (const [k, p] of l.entries()) { await page.mouse.move(...(await at(page, ...p)), { steps: 3 }); if (!k) await page.mouse.down(); } await page.mouse.up(); };
+  await page.keyboard.down('Shift'), await page.keyboard.down('Alt');
+  await go([3, 11], [13, 11], [13, 13], [3, 13]);
+  await page.keyboard.up('Alt'), await page.keyboard.up('Shift');
+  await page.keyboard.press('Delete');
+  await expect(tracks(page)).toHaveCount(1);
+  await page.keyboard.press('Control+z');
+  await expect(tracks(page)).toHaveCount(2);
+  await menu(page, 'Board', 'Constraints and DRC');
+  await page.locator('[data-group="width"] [data-mend="width"]').click();
+  await expect(page.locator('[data-group="width"]')).toHaveCount(0);
+});

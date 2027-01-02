@@ -37,7 +37,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Unfinished programs kept in the browser | `lib/drafts.ts` | e2e `app.spec.ts` |
 | Copper: data, nets and currents, geometry, areas | `lib/pcb/types.ts`, `copper.ts`, `geom.ts`, `zones.ts`, `ratsnest.ts` (missing connections), `layers.ts` | `pcb/copper` |
 | Pads, holes, surface-mount cases, parts from above | `lib/pcb/footprints.ts`, `lib/pcb/topview.ts` | `parts`, e2e `app.spec.ts` (boxes) |
-| Drawing and pushing tracks, autorouter, placement | `lib/pcb/search.ts`, `router.ts`, `autoroute.ts`, `autoplace.ts`; tools in hand `tool.svelte.ts` | `pcb/router`, `pcb/autoroute`, e2e `board` |
+| Drawing and pushing tracks, autorouter, placement | `lib/pcb/search.ts`, `router.ts`, `autoroute.ts`, `autoplace.ts`; tools in hand `tool.svelte.ts` (`lasso`); a run laid anew for "Fix it": `layAgain` | `pcb/router`, `pcb/autoroute`, e2e `board` |
 | Design rules, limits of classes, what is accepted | `lib/pcb/drc.ts`, texts `drc-text.ts`, fields `RULE_FIELDS` and `CHECKS` in `types.ts`; `components/RulesPane.svelte` | `pcb/drc`, `pcb/autoroute`, e2e `board`, `design` |
 | Layer stack and materials, kinds of vias and own presets | `lib/pcb/stack.ts`, `viatypes.ts`, `components/StackDialog.svelte` | `pcb/stack`, e2e `design` |
 | Teardrops (made from the copper, not kept) | `lib/pcb/teardrop.ts` | `pcb/teardrop`, e2e `design` |
@@ -58,7 +58,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Libraries: search, KiCad's and Altium's files, models for them | `lib/library.ts` (lists in `public/kicad`), `library-files.ts` (opened files), `library-part.ts`, `library-models.ts`, `boards/kicad-lib.ts`, `boards/altium-lib.ts`, `components/LibraryDialog.svelte` | `library-part`, `boards/boards`, e2e `library` |
 | Own footprints, symbols and parts; editors | `lib/pcb/ownfp.ts`, `fpgen.ts`, `fpview.ts`, `lib/schematic/draw.ts`, `components/FootprintEditor.svelte`, `PartEditor.svelte` | `schematic/draw`, e2e `library` |
 | Kinds of parts with their models (right-click in the list), changed pins | `lib/parts/families.ts`, `components/Pinout.svelte`, `lib/pcb/variants.ts` | `families`, `pcb/variants`, e2e `library` |
-| Export to KiCad (board, rules, schematic) | `lib/boards/kicad-out.ts`, `kicad-sch.ts`, `kicad-list.ts`, `lib/schematic/shapes.ts` (`KICAD_OUT=<folder>` keeps the test's files) | `boards/kicad-out`, e2e `design` |
+| Export to KiCad (board, `.kicad_pro`, own rules `.kicad_dru`, schematic, library of symbols and footprints) | `lib/boards/kicad-out.ts`, `kicad-sch.ts`, `kicad-list.ts`, `lib/schematic/shapes.ts` (`KICAD_OUT=<folder>` keeps the test's files) | `boards/kicad-out`, e2e `design` |
 | Export to STEP (solids of the board and parts; `STEP_OUT=<folder>` keeps the test's files) | `lib/pcb/step.ts`, `components/StepDialog.svelte` | `pcb/step`, e2e `design` |
 | 2D board / 3D board (tools and overlays in 3D: the 2D board's SVG laid on the 3D board, `lib/plate.ts`) | `components/Board.svelte`, `BoardTools.svelte` / `components/Board3D.svelte` + `lib/scene3d.ts`, `lib/pcb/paint.ts` (the made board), `lib/wires3d.ts` | e2e `board`, `view3d` |
 | Schematic; sheets with blocks and ports (one list of parts, `Schematic.on` says where each is drawn) | `lib/schematic/*` (`sheets.ts`), `components/Schematic.svelte` | `schematic/*`, e2e `schematic` |

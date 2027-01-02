@@ -5,7 +5,8 @@
   import { tr } from '../lib/i18n';
   import type { Circuit } from '../lib/circuit';
   import { findings, nameOfFinding, type Violation } from '../lib/pcb/drc';
-  import { violationText } from '../lib/pcb/drc-text';
+  import { mendOf, violationText } from '../lib/pcb/drc-text';
+  import { mendText } from '../lib/mend';
   import { CHECKS, PRESETS, RULE_FIELDS, RULE_LIST, classesOf, layersOf, type Between, type Layer, type NetClass, type Pcb, type Rule, type Weight } from '../lib/pcb/types';
   import { layerName } from '../lib/pcb/layers';
   import { cutOf, widthFor } from '../lib/pcb/impedance';
@@ -120,8 +121,10 @@
 {/snippet}
 {#snippet row(v: Violation, on: boolean)}
   {@const t = violationText(plain, v)}
+  {@const m = on ? mendOf(plain, v) : undefined}
   <li class:waived={!on}>
     <button class="go" data-finding={v.rule} title={t.fix} onclick={() => tool.inspect(v)}>{t.text}</button>
+    {#if m}<button class="x" data-mend={m.kind} title={mendText(m)} onclick={() => tool.mend(m)}>{tr('Fix it')}</button>{/if}
     <button class="x" title={on ? tr('Accept: leave this one out') : tr('Count it again')} aria-label={on ? tr('Accept: leave this one out') : tr('Count it again')} onclick={() => accept([v], on)}>{on ? '✓' : '↺'}</button>
   </li>
 {/snippet}

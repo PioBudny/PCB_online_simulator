@@ -282,9 +282,13 @@ export class FileActions {
   async exportKicad() {
     const { pcb, sch } = this.page.doc(), name = this.name, got = await Promise.all([import('./boards/kicad-out'), import('./boards/kicad-sch'), import('./zip')]).catch(() => null);
     if (!got) return this.notLoaded();
-    const [{ kicadPcb, kicadProject }, { kicadSheets }, { zip }] = got;
+    const [{ kicadFootprints, kicadPcb, kicadProject, kicadRules }, { kicadSheets, kicadSymbols }, { zip }] = got, book: Parameters<typeof kicadSymbols>[0] = { lib: new Map(), known: new Map() };
     const file = name.replace(/[\\/:*?"<>|]/g, '_');
-    const files = [{ name: `${file}/${file}.kicad_pro`, data: kicadProject(pcb, file) }, { name: `${file}/${file}.kicad_pcb`, data: kicadPcb(pcb, name) }, ...(sch.parts.length ? kicadSheets(sch, file, pcb).map((f) => ({ ...f, name: `${file}/${f.name}` })) : [])];
+    const files = [{ name: `${file}/${file}.kicad_pro`, data: kicadProject(pcb, file) }, { name: `${file}/${file}.kicad_pcb`, data: kicadPcb(pcb, name) }, ...(sch.parts.length ? kicadSheets(sch, file, pcb, book).map((f) => ({ ...f, name: `${file}/${f.name}` })) : [])];
+    const rules = kicadRules(pcb), feet = kicadFootprints(pcb, sch), table = (kind: string, uri: string) => ({ name: `${file}/${kind}-lib-table`, data: `(${kind}_lib_table\n  (version 7)\n  (lib (name "PCB_simulator")(type "KiCad")(uri "\${KIPRJMOD}/${uri}")(options "")(descr ""))\n)\n` });
+    if (rules) files.push({ name: `${file}/${file}.kicad_dru`, data: rules });
+    if (feet.length) files.push(...feet.map((f) => ({ ...f, name: `${file}/PCB_simulator.pretty/${f.name}` })), table('fp', 'PCB_simulator.pretty'));
+    if (book.lib.size) files.push({ name: `${file}/PCB_simulator.kicad_sym`, data: kicadSymbols(book) }, table('sym', 'PCB_simulator.kicad_sym'));
     download(`${file}-kicad.zip`, new Blob([zip(files)], { type: 'application/zip' }), 'application/zip');
   }
   exportSpice() {

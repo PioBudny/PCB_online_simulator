@@ -45,7 +45,7 @@ export function violationText(c: Circuit, v: Violation): { text: string; fix: st
 }
 
 /** What one click can do about a finding. */
-function mendOf(c: Circuit, v: Violation): Mend | undefined {
+export function mendOf(c: Circuit, v: Violation): Mend | undefined {
   const b = c.pcb!, ref = v.refs[0], via = b.vias.find((x) => x.id === ref), up = (x: number) => Math.ceil(x * 100 - 1e-6) / 100;
   switch (v.rule) {
     case 'width': return b.tracks.some((t) => t.id === ref) ? { kind: 'width', track: ref, w: v.least! } : undefined;
@@ -53,6 +53,10 @@ function mendOf(c: Circuit, v: Violation): Mend | undefined {
       if (!via) return;
       const h = Math.max(toMm(via.h), v.rule === 'drill' ? v.least! : 0);
       return { kind: 'via', via: ref, h: up(h), d: up(Math.max(toMm(via.d), up(h) + 2 * (v.rule === 'ring' ? v.least! : b.rules.ring))) };
+    }
+    case 'clearance': case 'short': case 'edge': case 'holes': case 'layer': case 'angle': {
+      const ids = v.refs.filter((r) => b.tracks.some((t) => t.id === r) || b.vias.some((x) => x.id === r));
+      return ids.length ? { kind: 'again', ids } : undefined;
     }
     case 'dangling': return { kind: 'erase', id: `t:${ref}` };
     case 'outside': return ref.startsWith('c:') ? { kind: 'erase', id: ref } : { kind: 'inside', part: ref };

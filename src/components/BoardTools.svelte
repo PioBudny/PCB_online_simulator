@@ -48,6 +48,7 @@
   const more: Partial<Record<ToolName, DropItem[]>> = $derived({
     select: [
       { label: tr('Select everything'), key: 'Ctrl+A', id: 'all', action: () => (tool.pick('select'), tool.selectAll()) },
+      { label: tr('Lasso: draw a line round them'), key: 'Shift+Alt', id: 'lasso', on: tool.lasso, action: () => (tool.pick('select'), (tool.lasso = !tool.lasso)) },
       { label: tr('What the box (Shift and a drag) takes') },
       ...([['parts', 'Parts'], ['copper', 'Tracks and vias'], ['areas', 'Copper areas'], ['prints', 'Texts and openings']] as const).map(([k, name]) => ({ label: tr(name), id: `only-${k}`, on: tool.only[k], action: () => (tool.only[k] = !tool.only[k]) })),
       { label: tr('Line up the selected parts') },

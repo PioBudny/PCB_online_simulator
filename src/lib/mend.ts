@@ -15,6 +15,8 @@ export type Mend =
   | { kind: 'via'; via: string; d: number; h: number }
   /** Something of the board that serves nothing goes (a selection id). */
   | { kind: 'erase'; id: string }
+  /** These tracks and vias are laid anew by the autorouter. */
+  | { kind: 'again'; ids: string[] }
   /** A part outside the board comes onto it. */
   | { kind: 'inside'; part: string }
   /** A part on another one goes to the nearest free place. */
@@ -29,6 +31,7 @@ export function mendText(m: Mend): string {
     case 'route': return tr('Lay all tracks');
     case 'width': return tr`Make it ${+m.w.toFixed(3)} mm wide`;
     case 'via': return tr`Make it ${+m.d.toFixed(3)} mm with a hole of ${+m.h.toFixed(3)} mm`;
+    case 'again': return tr('Lay it again');
     case 'erase': return tr('Take it off');
     case 'inside': return tr('Put it on the board');
     case 'nc': return tr('Mark as not connected');

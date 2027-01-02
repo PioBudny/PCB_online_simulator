@@ -3,7 +3,8 @@
 // not go on throwing each other out. At the end every net is laid once more, now that the others are there, if that is shorter.
 import type { Circuit } from '../circuit';
 import { copperOf, type Item } from './copper';
-import { apply, kindsOf, merge, type Line, type Plan, type ViaSize } from './router';
+import { drc } from './drc';
+import { apply, chainOf, kindsOf, merge, type Line, type Plan, type ViaSize } from './router';
 import { airwires, family } from './ratsnest';
 import { dist } from './geom';
 import { Space, search, stops, type Found } from './search';
@@ -126,4 +127,22 @@ export function* autoroute(c: Circuit, o: { nets?: ReadonlySet<string>; polish?:
 export function routeAll(c: Circuit, o?: Parameters<typeof autoroute>[1]): Routed {
   const g = autoroute(c, o);
   for (;;) { const s = g.next(); if (s.done) return s.value; }
+}
+
+/** The board with one of these tracks or vias laid anew, so that it breaks fewer rules; null: no such way is found. The
+ *  whole run between two pads or vias goes, and only the connections that are missing then are laid. */
+export function layAgain(c: Circuit, ids: string[]): Pcb | null {
+  const cu = copperOf(c), bad = (x: Circuit) => drc(x).filter((v) => v.severity === 'error').length, was = bad(c), open = airwires(c);
+  let best: Pcb | null = null, least = was;
+  for (const id of ids) {
+    const v = c.pcb!.vias.find((x) => x.id === id), gone = new Set(v ? [id] : []);
+    const run = (t: string) => { for (const q of chainOf(cu, t)?.ids ?? [t]) gone.add(q); };
+    if (v) { for (const t of c.pcb!.tracks) if ([t.a, t.b].some((p) => dist(p, v) < 1e-3) && cu.node.get(t.id) === cu.node.get(id)) run(t.id); } else run(id);
+    const b = structuredClone(c.pcb!);
+    b.tracks = b.tracks.filter((t) => !gone.has(t.id)), b.vias = b.vias.filter((x) => !gone.has(x.id));
+    const now = { ...c, pcb: b }, missing = airwires(now), count = (l: typeof open, n: string) => l.filter((a) => a.net.id === n).length, nets = new Set(missing.map((a) => a.net.id).filter((n) => count(missing, n) > count(open, n)));
+    const done = nets.size ? routeAll(now, { nets }).pcb : b, next = { ...c, pcb: done }, errors = bad(next);
+    if (airwires(next).length <= open.length && errors < least) best = done, least = errors;
+  }
+  return best;
 }

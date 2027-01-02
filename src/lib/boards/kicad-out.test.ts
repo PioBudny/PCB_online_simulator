@@ -6,9 +6,10 @@ import { boardOf, part } from '../testboard';
 import { emptyPcb, mm, toMm, type Pcb } from '../pcb/types';
 import type { Circuit } from '../circuit';
 import { readBoard } from './index';
-import { kicadPcb, kicadProject } from './kicad-out';
+import { footprintOf } from '../pcb/footprints';
+import { kicadFootprints, kicadPcb, kicadProject, kicadRules } from './kicad-out';
 import { collapse, portsOf } from '../schematic/sheets';
-import { kicadSch, kicadSheets, padNumbers } from './kicad-sch';
+import { kicadSch, kicadSheets, kicadSymbols, padNumbers } from './kicad-sch';
 import { symbolOf } from '../schematic/symbols';
 import { groups, schNets } from '../schematic/netlist';
 
@@ -88,4 +89,35 @@ test('numbers to buy by and parts that are not fitted are kept in the board file
   c.parts[1].out = [''];
   const back = readBoard('x.kicad_pcb', bytes(kicadPcb(c, 'x'))).doc.pcb.parts, of = (id: string) => back.find((p) => p.id === id)!;
   expect([of('R1').buy?.mpn, of('R1').buy?.lcsc, of('R1').out, of('R2').out, of('R2').buy]).toEqual(['RC0805-4K7', 'C25803', undefined, [''], undefined]);
+});
+
+test('rules of layers, rooms, pairs and lengths go to KiCad as its own rules, parts as libraries', () => {
+  const c = mixed(), b = c.pcb!;
+  b.classes = [{ id: 'k1', name: "fast 'n'", track: 0.2, clear: 0.3, via: 0.6, drill: 0.3, on: { '1': { track: 0.12, clear: 0.5 } }, only: ['F', '1'], most: 60, vias: 2, skew: 0.5, loose: 5, pair: { w: 0.15, gap: 0.12 } }];
+  b.nets[1].cls = 'k1', b.nets.push({ id: 'n3', name: 'SIG2', pins: ['D1.k'], cls: 'k1' });
+  b.between = [{ a: 'k1', b: 'power', clear: 0.4 }], b.match = [{ id: 'm1', name: 'data', nets: ['n2', 'n3'], tol: 1 }];
+  b.rooms = [{ id: 'r1', name: 'Under U1', layer: 'F', clear: 0.1, track: 0.1, pts: [{ x: 16, y: 7 }, { x: 24, y: 7 }, { x: 24, y: 12 }, { x: 16, y: 12 }] }];
+  c.parts[0].pads = footprintOf(c.parts[0]).pads;
+  const text = kicadRules(c), names = [...text.matchAll(/^\(rule "([^"]+)"/gm)].map((m) => m[1]);
+  // The larger clearance stands later, rooms last: KiCad takes the last rule that fits.
+  expect(names.filter((n) => /clearance|power$/.test(n))).toEqual(["fast 'n' to power", "fast 'n', In1.Cu: clearance", 'Under U1 (1): clearance']);
+  expect(text).toContain("A.NetClass == 'fast ?n?' && B.NetClass == 'power'");
+  expect(text).toContain("A.intersectsArea('Under U1 (1)')");
+  expect(names).toContain("fast 'n': not on B.Cu");
+  const p = JSON.parse(kicadProject(c, 'x'));
+  expect([p.board.design_settings.rules.min_clearance, p.net_settings.classes.find((k: { name: string }) => k.name === "fast 'n'").diff_pair_gap]).toEqual([0.1, 0.12]);
+  const feet = kicadFootprints(c), board = kicadPcb(c, 'x');
+  expect(feet.length).toBeGreaterThan(0);
+  for (const f of feet) expect(board).toContain(`"PCB_simulator:${f.name.replace('.kicad_mod', '')}"`);
+  if (process.env.KICAD_OUT) {
+    const d = `${process.env.KICAD_OUT}/rules`;
+    mkdirSync(`${d}/PCB_simulator.pretty`, { recursive: true });
+    writeFileSync(`${d}/rules.kicad_pcb`, board), writeFileSync(`${d}/rules.kicad_pro`, kicadProject(c, 'rules')), writeFileSync(`${d}/rules.kicad_dru`, text);
+    for (const f of feet) writeFileSync(`${d}/PCB_simulator.pretty/${f.name}`, f.data);
+  }
+  expect(kicadRules({ ...c, pcb: emptyPcb() })).toBe('');
+  // KiCad reads `hide` only after the offset; the other way round it does not open the file.
+  const book = { lib: new Map(), known: new Map() };
+  expect(kicadSheets({ ...c, pcb: undefined, sch: { at: { R1: { x: 2, y: 2, rot: 0 } }, wires: [], power: [] } }, 'x', undefined, book)[0].data).toMatch(/\(pin_names \(offset 0\) hide\)/);
+  expect(kicadSymbols(book)).toContain('(symbol "resistor_0"');
 });

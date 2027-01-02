@@ -134,7 +134,7 @@
         <li>{@html tr('<b>Checking the files:</b> File → Look at Gerber files… reads the production files back and draws them layer by layer, also files and ZIPs of other programs.')}</li>
         <li>{@html tr('<b>Sheets:</b> on the schematic, <i>Selection to a sheet</i> moves the selected symbols to a sheet of their own; what stays is a block with a pin for each net that crosses. Double-click opens it, right-click names it, adds ports or unpacks it. Grounds and supply labels are the same net on every sheet.')}</li>
         <li>{@html tr('<b>3D model:</b> File → Export a 3D model (STEP) makes the board with its parts as solids for mechanical programs such as FreeCAD or Fusion.')}</li>
-        <li>{@html tr('<b>On to KiCad:</b> File → Export a KiCad project makes a ZIP with the board, its rules and the schematic, for KiCad 8 or newer.')}</li>
+        <li>{@html tr('<b>On to KiCad:</b> File → Export a KiCad project makes a ZIP with the board, its rules (those of classes, layers and rooms too), the schematic and a library of the symbols and footprints KiCad does not have, for KiCad 8 or newer.')}</li>
         <li>{@html tr('<b>Bill of materials:</b> File → Bill of materials… lists every part to buy, the board, wires and instruments, as CSV, text or print.')}</li>
         <li>{@html tr('<b>Finding parts:</b> type in the search box at the top of the components panel: a kind (diode, transistor, amplifier) or a part number (1N4148, BC547, TL072). Right-click a part for its window: <b>Model</b> picks the real part (or Generic, with its own settings), the badge says how close the model is, and <i>Not simulated</i> lists what it leaves out.')}</li>
         <li>{@html tr('<b>Models and cases:</b> the panel has one entry for a kind of part. A click places a general one; right-click it to choose the model and the case first. The window of a placed part (right-click) changes both later, and says when the pins are different.')}</li>
@@ -170,6 +170,7 @@
         <dt>G</dt><dd>{tr('next grid')}</dd>
         <dt>Shift+Z</dt><dd>{tr('3D models of the parts on or off (in 2D: their outlines)')}</dd>
         <dt>Shift+F</dt><dd>{tr('look at the board from below')}</dd>
+        <dt>Shift+Alt</dt><dd>{tr('and a drag: a lasso round what is selected (a plain Shift: a box)')}</dd>
         <dt>{tr('Arrows')}</dt><dd>{tr('move the selected parts')}</dd>
         <dt>{tr('Ctrl+A')}</dt><dd>{tr('select everything')}</dd>
         <dt>0–9 . V A k ↵</dt><dd>{tr('keypad of the selected power supply or generator')}</dd>
