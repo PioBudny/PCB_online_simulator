@@ -77,6 +77,7 @@ as part names, need only those lines). The `i18n` test lists missing ones.
 | Keypads, encoder, motors, TFT, WS2812B, MAX7219, scale, IR receiver and IR LED (`lib/parts/light.ts`) | `lib/parts/input-output.ts`, `lib/parts/drives.ts`, `lib/parts/desk.ts` (shared drawing), `lib/ioparts.ts` | `ioparts`, `irled` |
 | FPGA board: compiler of VHDL and SystemVerilog, the board | `lib/hdl/` (`verilog.ts`, `vhdl.ts` → `ir.ts` → `codegen.ts`, pins `pins.ts`), `lib/fpga.ts`, `lib/parts/fpga.ts`, `components/HdlPane.svelte` | `hdl/*`, `fpga`, e2e `fpga` |
 | Overlays, logic levels | `lib/overlays.ts`, `lib/levels.ts`, `components/Overlays.svelte` | `overlays`, `levels` |
+| Overlay of bus lines (I²C, SPI, USB…): which pins lie on which | `lib/buslines.ts`, `components/BusLegend.svelte` | `buslines`, e2e `board` |
 | Scopes, logic analyzer; measured values, spectrum | `lib/scopes.ts`, `lib/measure.ts`, `components/Scope*.svelte`, `LogicPane.svelte` | `scopes`, `measure`, e2e `analysis` |
 | Analyses window: Bode (`Sim.response`), sweeps, Monte Carlo | `lib/analysis.ts`, `components/AnalysisDialog.svelte`, `Plot.svelte` | `analysis`, e2e `analysis` |
 | Imported parts, SPICE | `lib/partfile/*`, `lib/spice.ts` | `partfile/*`, `spice` |

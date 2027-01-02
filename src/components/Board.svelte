@@ -20,6 +20,7 @@
   import { signsOf } from '../lib/pcb/silk';
   import { hiddenPins, pinLabels, pinsOnlyHides } from '../lib/pins';
   import { LEVEL_NAMES, type Levels } from '../lib/levels';
+  import { BUS_COLORS, busLines, busText, type BusLine } from '../lib/buslines';
   import { heatAlpha, heatColor, heatOf, partCurrent, pinWarnings, trackLimit, voltColor, voltRange, wireWidth } from '../lib/overlays';
   import { si } from '../lib/parts/format';
   import { useGlow } from '../lib/parts/light';
@@ -76,6 +77,15 @@
   const logic = $derived(settings.showVoltage ? levels : null);
   // Temperature and voltage-drop maps: worked out again now and then while they are shown.
   const maps = new Maps();
+  /** Lines of buses (their overlay): of each pin, and of each node and cable (`w:<id>`) with one. */
+  const lines = $derived(settings.showBuses ? busLines(plain) : null);
+  const busAt = $derived.by(() => {
+    const out = new Map<string, BusLine>();
+    for (const [ref, l] of lines ?? []) { const n = copper.node.get(ref); if (n) out.set(n, l); }
+    for (const w of lines ? plain.wires : []) { const l = lines!.get(w.a.on ?? '') ?? lines!.get(w.b.on ?? ''); if (l) out.set(`w:${w.id}`, l); }
+    return out;
+  });
+  const busColor = (key: string | undefined) => { const l = key && busAt.get(key); return l ? BUS_COLORS[l.bus] : undefined; };
   $effect(() => {
     const { showTemp, showDrop, showDensity, showField, field, fieldHeight, fieldFast } = settings, below = tool.flipped, ambient = Number.isFinite(settings.ambient) ? settings.ambient : 25;
     void [maps.net, plain];
@@ -95,7 +105,9 @@
   const range = $derived(voltRange(result));
   /** Voltage color of a node, wire (`w:<id>`) or pin's net with the voltage overlay on (none: floating, or off). */
   const vc = (key: string | undefined, v?: number) => {
-    if (!logic || !key) return undefined;
+    const bus = busColor(key);
+    if (bus) return bus;
+    if (!logic || !key) return busAt.size && !real ? '#7a828c' : undefined; // the rest steps back
     const n = logic.of(key);
     if (n?.level === 'Z') return undefined;
     const x = n?.v ?? v;
@@ -120,6 +132,15 @@
     if (!tool.flipped) l.reverse();
     if (real) return l.filter((x) => x === (tool.flipped ? 'B' : tool.layers[0] === 'B' ? 'B' : 'F'));
     return [...l.filter((x) => x !== active), ...l.filter((x) => x === active)];
+  });
+  /** The name of a bus line stands once on each piece of its copper, on the longest track that is seen. */
+  const busTags = $derived.by(() => {
+    const best = new Map<string, { id: string; a: Pt; b: Pt; l: BusLine; d: number }>();
+    if (busAt.size) for (const t of pcb.tracks) {
+      const n = copper.node.get(t.id)!, l = busAt.get(n), d = Math.hypot(t.a.x - t.b.x, t.a.y - t.b.y);
+      if (l && stack.includes(t.layer) && d > (best.get(n)?.d ?? 0)) best.set(n, { id: t.id, a: t.a, b: t.b, l, d });
+    }
+    return [...best.values()];
   });
   const colorOf = (l: Layer) => (real ? '#2f8f5b' : LAYER_COLORS[l]);
   const dimmed = (l: Layer) => !real && settings.otherLayers === 'dim' && l !== active;
@@ -681,11 +702,11 @@
           {@const node = copper.node.get(t.id)}
           {@const load = settings.showLoad ? Math.abs(result.trackI[t.id] ?? 0) / trackLimit(toMm(t.w), isInner(l), copperThick(pcb, l)) : 0}
           <line class="track" class:lit={lit(node)} class:gone={tool.plan?.remove.includes(t.id)} x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} stroke-width={t.w}
-            style:stroke={settings.showLoad ? (load > 0.01 ? heatColor(load) : '#7a828c') : vc(node, nv(node))} data-track={t.id} data-net={netNames.get(node ?? '')} data-logic={lv(node)} />
+            style:stroke={settings.showLoad && !busColor(node) ? (load > 0.01 ? heatColor(load) : '#7a828c') : vc(node, nv(node))} data-track={t.id} data-net={netNames.get(node ?? '')} data-bus={busAt.get(node ?? '')?.bus} data-logic={lv(node)} />
         {/each}
         {#each copper.drops.filter((d) => d.layer === BIT[l]) as d}
           {@const node = copper.node.get(d.track)}
-          <path class="drop" class:lit={lit(node)} d={ringPath(d.pts)} style:fill={settings.showLoad ? '#7a828c' : vc(node, nv(node))} data-drop="{d.track} {d.to}" />
+          <path class="drop" class:lit={lit(node)} d={ringPath(d.pts)} style:fill={settings.showLoad && !busColor(node) ? '#7a828c' : vc(node, nv(node))} data-drop="{d.track} {d.to}" />
         {/each}
         {#each (pcb.texts ?? []).filter((t) => t.layer === l) as t (t.id)}
           <path class="text" d={strokePath(textLines(t))} stroke-width={t.w / 2.54} data-text={t.id} />
@@ -825,7 +846,7 @@
         class="wire"
         class:selected={selected === w.id}
         d={wirePath(w, bows.get(w.id))}
-        stroke={(wl && vc(`w:${w.id}`)) || w.color}
+        stroke={busColor(`w:${w.id}`) ?? ((wl && vc(`w:${w.id}`)) || w.color)}
         data-logic={wl}
         style:stroke-width={ww}
         role="button"
@@ -870,7 +891,7 @@
     {#if settings.showMissing}
       <g class="missing" aria-hidden="true">
         {#each airwires(tool.draft ? { ...shown, pcb: { ...pcb, zones: [] } } : plain) as a}
-          <line x1={a.a.x} y1={a.a.y} x2={a.b.x} y2={a.b.y} class:mine={tool.routing?.net === a.net.id} data-missing={a.net.name} />
+          <line x1={a.a.x} y1={a.a.y} x2={a.b.x} y2={a.b.y} class:mine={tool.routing?.net === a.net.id} style:stroke={busColor(copper.node.get(a.net.pins[0]))} data-missing={a.net.name} />
         {/each}
       </g>
     {/if}
@@ -931,6 +952,12 @@
           <text class="tag heat-tag" class:over={hp.load >= 1} x={a.x0} y={a.y1 + 0.5}>{si(hp.w, 'W')}{hp.load >= 1 ? ' !' : ''}</text>
         {/if}
       {/each}
+      <!-- Lines of buses, seen through the parts that lie over them. -->
+      {#each busAt.size ? pcb.tracks.filter((t) => stack.includes(t.layer)) : [] as t (t.id)}
+        {@const color = busColor(copper.node.get(t.id))}
+        {#if color}<line class="bus" x1={t.a.x} y1={t.a.y} x2={t.b.x} y2={t.b.y} stroke={color} stroke-width={t.w} />{/if}
+      {/each}
+      {#each busTags as t (t.id)}<text class="tag" x={(t.a.x + t.b.x) / 2} y={(t.a.y + t.b.y) / 2 + 0.15} style:fill={BUS_COLORS[t.l.bus]} data-bus-tag>{busText(t.l)}</text>{/each}
       {#if settings.showLoad}
         {#each pcb.tracks.filter((t) => stack.includes(t.layer)) as t (t.id)}
           {@const load = Math.abs(result.trackI[t.id] ?? 0) / trackLimit(toMm(t.w), isInner(t.layer), copperThick(pcb, t.layer))}
@@ -1081,7 +1108,7 @@
     </g>
   </svg>
 
-  {#if settings.showTemp || settings.showDrop || settings.showDensity || settings.showField}<MapLegend {maps} circuit={plain} {settings} />{/if}
+  {#if settings.showTemp || settings.showDrop || settings.showDensity || settings.showField || lines}<MapLegend {maps} circuit={plain} {settings} {lines} />{/if}
   {#if hover}
     <Tip {...hover} notes={notesFor(messages, hover.part, hover.track)} />
   {/if}
@@ -1207,6 +1234,7 @@
   .warn text { font: bold 0.34px sans-serif; text-anchor: middle; fill: #c2410c; stroke: #fff; stroke-width: 0.1px; paint-order: stroke; }
   .warn.floating text { fill: #c2255c; }
   .heat { stroke-width: 0.08; filter: url(#blur); }
+  .bus { stroke-linecap: round; }
   .tag { font: bold 0.45px sans-serif; text-anchor: middle; fill: #111; stroke: #fff; stroke-width: 0.13px; paint-order: stroke; }
   .heat-tag { text-anchor: start; fill: #8a3b00; }
   .tag.over { fill: #d00; }
